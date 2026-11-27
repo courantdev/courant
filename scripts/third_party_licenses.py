@@ -198,6 +198,15 @@ def _stdlib_dirs() -> list[str]:
     return sorted({os.path.realpath(paths[k]) for k in ("stdlib", "platstdlib")})
 
 
+def _cpython_framework(kind: str, name: str, real: str) -> bool:
+    """A resource of the running CPython's macOS framework (`Python.framework/.../Info.plist`),
+    which PyInstaller bundles beside the framework's `Python` library on a python.org build
+    (GitHub's macos-15 runners): part of the CPython runtime, whose licence the file lists."""
+    base = os.path.realpath(sys.base_prefix)
+    return (kind == "datas" and name.startswith("Python.framework/")
+            and "Python.framework" in Path(base).parts and _under(real, [base]))
+
+
 def _own(kind: str, name: str, real: str, root: Path) -> bool:
     """Courant's own file: under this checkout, or the `courant` package (an editable install
     may point at another checkout)."""
@@ -234,6 +243,8 @@ def classify(bundle: dict, root: Path = ROOT) -> Bundle:
                 continue
             if _under(real, stdlib) and "site-packages" not in Path(real).parts:
                 continue                       # the CPython standard library
+            if _cpython_framework(kind, name, real):
+                continue                       # the CPython runtime's framework resources
             if kind == "binaries":
                 if _LIBPYTHON.fullmatch(os.path.basename(real)):
                     continue                   # the CPython runtime itself
