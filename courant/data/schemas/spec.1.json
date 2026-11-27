@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:courant:spec:1",
   "title": "courant.spec/1",
-  "description": "A task specification: the values a task asked for and where each lives in an OpenFOAM case (TRD SPEC-1, SPEC-10, SPEC-12). Every value-bearing field carries its unit in x-unit, or the word dimensionless. Item names are unique within a specification, which JSON Schema cannot state; the reader (courant.spec.load_spec) checks it.",
+  "description": "A task specification: the values a task asked for and where each lives in an OpenFOAM case (TRD SPEC-1, SPEC-10, SPEC-12, APL-11). Every value-bearing field carries its unit in x-unit, or the word dimensionless. Item names are unique within a specification, which JSON Schema cannot state; the reader (courant.spec.load_spec) checks it.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -116,6 +116,20 @@
           "type": "string",
           "description": "Locator: the whole file's SHA-256."
         },
+        "fingerprint": {
+          "enum": [
+            "application",
+            "fork",
+            "mesh",
+            "phases",
+            "regions",
+            "finite_area",
+            "models",
+            "interfaces",
+            "march"
+          ],
+          "description": "Locator (TRD APL-11): a fact of the case's fingerprint (courant.spec.fingerprint_items.SPEC_FACTS), read as its solver reads it; value is the fact in words (a string), compared exactly, under --checks next (spec.fingerprint). A fork item is never compared (VER-5.10 judges the fork)."
+        },
         "value": {
           "oneOf": [
             {
@@ -202,6 +216,11 @@
               "required": [
                 "sha256"
               ]
+            },
+            {
+              "required": [
+                "fingerprint"
+              ]
             }
           ]
         },
@@ -249,6 +268,44 @@
                   "minItems": 1
                 }
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "fingerprint"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "path"
+                  ],
+                  "properties": {
+                    "path": {
+                      "minItems": 1
+                    }
+                  }
+                }
+              ]
             }
           }
         }

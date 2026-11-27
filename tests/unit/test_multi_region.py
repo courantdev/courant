@@ -191,6 +191,7 @@ def test_the_hidden_fluid_is_rejected_under_next_and_the_default_says_it_merged(
     assert sentences.MULTI_REGION_MERGED not in nxt.not_assessed
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_a_healthy_multi_region_run_is_accepted_in_both_modes():
     text = _cht_log(HEALTHY)
     for checks in ("default", "next"):
@@ -357,6 +358,7 @@ def test_the_default_says_it_did_not_read_the_org_prefix():
     assert sentences.MULTI_REGION_MERGED not in v.not_assessed
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_under_next_the_hidden_org_fluid_is_rejected_and_a_healthy_one_accepted():
     nxt = _verify_org(_org_log(ORG_HIDDEN, courant={"bottomAir": 0.3, "topAir": 0.9}), "next")
     assert (nxt.verdict, nxt.rule) == ("reject", "VER-5.3")
@@ -366,6 +368,7 @@ def test_under_next_the_hidden_org_fluid_is_rejected_and_a_healthy_one_accepted(
     assert (ok.verdict, ok.rule) == ("accept", "VER-5.6")
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_a_utilitys_end_ahead_of_a_cut_org_log_is_not_the_runs_end_under_next():
     """`(blockMesh && foamMultiRun) > log.foamMultiRun`, cut mid-run: every `Time =` line sits
     behind the blank prefix, and VER-3a finds the last step there, so blockMesh's End is not the

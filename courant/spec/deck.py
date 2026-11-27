@@ -461,10 +461,12 @@ def expand(text: str, path: Path, case_root: Path) -> str:
     once is not expanded: which writing stands is the mode's. Bounded: past `_Includes`' bounds,
     which only files included again and again reach (a cycle, a fan-out), the includes stay as
     written, and past `MAX_EXPANDED` characters expanded the macros do. Linear in what the bounds
-    let through, the first reading of each file and the repeats up to the bounds, with two
-    exceptions not bounded here and open under T-FOAMGUARD-2 (TRD VER-23): foamlib's parse of a
-    long plain list, quadratic in its items (review 0.7.0, R2-1), and `$name;` merges, bounded
-    only by `MAX_EXPANDED` (R2-2).
+    let through, the first reading of each file and the repeats up to the bounds. foamlib's parse
+    of a long plain list, quadratic in its items on 1.7.10 (review 0.7.0, R2-1), is linear since
+    T-FOAMGUARD-2 under `case.foam_linear` (`courant.case.foamlinear`, TRD VER-23), and quadratic
+    still under the default until it is promoted; `$name;` merges are bounded by `MAX_EXPANDED`
+    alone (R2-2), whose largest expansion the linear foamlib parses within the deadline of
+    `tests/unit/test_foam_backtracking.py`'s slow test.
 
     Deterministic, read-only, no subprocess (INV-5)."""
     try:
@@ -487,10 +489,11 @@ def _where(path: Path) -> str:
 
 #: Five bounds on one expansion's includes, each on a hang and none on what a case holds: the
 #: first reading of a file is never charged, so distinct files of any size are read. They bound
-#: the includes, not the parse: foamlib parses a long plain list in time quadratic in its items
-#: (1.7.10, review 0.7.0, R2-1), and `_macros`' `$name;` merges are bounded only by `MAX_EXPANDED`
-#: (R2-2). Both are on 0.7.0 too, and open under T-FOAMGUARD-2 (TRD VER-23). Measured on 0.7.0's
-#: code under `courant verify` on this repository's laptop under load (security review 0.7.0,
+#: the includes, not the parse: foamlib 1.7.10 parsed a long plain list in time quadratic in its
+#: items (review 0.7.0, R2-1), linear under `case.foam_linear` since T-FOAMGUARD-2
+#: (`courant.case.foamlinear`, TRD VER-23), and `_macros`' `$name;` merges are bounded only by
+#: `MAX_EXPANDED` (R2-2; `test_the_largest_macro_expansion_parses_in_bounded_time`). Measured
+#: on 0.7.0's code under `courant verify` on this repository's laptop under load (security review 0.7.0,
 #: SEC070-16; a cost bound, no physics):
 #:
 #: - the inclusions repeated once the includes form a cycle. A cycle the solver itself cannot end,
@@ -1301,6 +1304,9 @@ def read(case_dir: str | Path, item, *, macros: bool = False, solver: bool = Fal
     """
     case = Path(case_dir)
     rel = item.file                                     # the file being read
+    if getattr(item, "fingerprint", None) is not None:  # TRD APL-11: not a value in a file
+        return Found(None, rel, "a fingerprint item is read by the case fingerprint "
+                                "(courant.spec.fingerprint_items), not by the deck reader")
     try:
         if compressed and item.sha256 is None:
             rel = opened(case, rel)                     # what OpenFOAM opened

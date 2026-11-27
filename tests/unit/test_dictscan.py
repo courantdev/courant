@@ -38,20 +38,27 @@ def _committed_fvschemes() -> list[Path]:
     return [ROOT / f for f in out if f.endswith("fvSchemes")]
 
 
+#: What the module docstring lists as not followed and a committed `fvSchemes` writes: a `$` or
+#: `#` (a macro or a directive), or a brace in a value (a uniform list, `N{value}`:
+#: twoSquaresOutDomain's `searchBoxDivisions 3{(264 264 1)};`, committed with T-FINGERPRINT-1).
+_NOT_FOLLOWED = re.compile(r"[$#]|(?<![\w.])\d+\s*\{")
+
+
 def test_every_committed_fvschemes_is_read_as_foamlib_reads_it_or_holds_a_macro():
     """Every committed `fvSchemes`: the scan gives foamlib's top-level keywords, in order, on every
-    one that writes no `$` or `#`, and refuses the rest, each of which writes a `$macro`
-    (pitzDaily's `$turbulence`, and the like): nothing else is refused. 25 files here (20 read,
-    5 refused, the certification corpus's simpleFoam cases); the public tree holds fewer, since the
-    corpus stays private, so the counts are the tree's own (0.6.0's public release gate, 26 Oct)."""
+    one that writes nothing the scan does not follow, and refuses the rest, each of which writes
+    a `$macro` (pitzDaily's `$turbulence`, and the like) or a uniform list in braces: nothing else
+    is refused. 56 files here on 24 Nov (44 read, 11 refused for a macro, 1 for a uniform list);
+    the public tree holds fewer, since the corpus stays private, so the counts are the tree's own
+    (0.6.0's public release gate, 26 Oct)."""
     from foamlib import FoamFile
 
     from courant.case._foam_reader import _entries_of
 
     files = _committed_fvschemes()
     assert len(files) >= 10
-    with_macro = sum(1 for f in files
-                     if re.search(r"[$#]", deck.strip_comments(f.read_text(errors="replace"))))
+    not_followed = sum(1 for f in files if _NOT_FOLLOWED.search(
+        deck.strip_comments(f.read_text(errors="replace"))))
     followed = 0
     for f in files:
         text = f.read_text(errors="replace")
@@ -60,11 +67,18 @@ def test_every_committed_fvschemes_is_read_as_foamlib_reads_it_or_holds_a_macro(
             top = [k for k, _ in _entries_of(FoamFile(f))]
         keys = _keys(text)
         if keys is None:
-            assert re.search(r"[$#]", deck.strip_comments(text)), f
+            assert _NOT_FOLLOWED.search(deck.strip_comments(text)), f
             continue
         followed += 1
         assert [k for k in keys if k != "FoamFile"] == top, f
-    assert followed == len(files) - with_macro
+    assert followed == len(files) - not_followed
+
+
+def test_a_uniform_list_in_a_value_is_not_followed():
+    """A brace in a value is not followed (the module docstring), so `N{value}`, a uniform list
+    v2406 reads as one, is an answer of no; the same entry as a plain list is followed."""
+    assert _keys("a 3{(264 264 1)};\nb c;\n") is None
+    assert _keys("a 3 ((264 264 1) (264 264 1) (264 264 1));\nb c;\n") == ["a", "b"]
 
 
 # ---------------------------------------------------------------- as v2406 reads it

@@ -52,6 +52,24 @@ check "reports itself as packaged" \
 check "help lists the verifier's commands" \
     bash -c "'$BINARY' --help | grep -q convergence && '$BINARY' --help | grep -q verify"
 
+# --- 1b. TLS: the bundled OpenSSL loads, offline -----------------------------
+# No command below imports ssl (only `courant update` and the model door reach HTTPS), so the
+# packaging's self-check does (packaging/entrypoint.py): a verifying context from certifi's
+# bundle, and on Linux the libssl and libcrypto the process mapped, which must come from the
+# binary's own archive. The release job runs this with the build's OpenSSL moved aside.
+set +e
+tls="$(env -i HOME="$WORK" PATH=/usr/bin:/bin COURANT_PACKAGING_SELFCHECK=tls "$BINARY" 2>&1)"
+code=$?
+set -e
+sed 's/^/        /' <<<"$tls"
+[[ $code -eq 0 ]] || { echo "  FAIL  the TLS self-check exited $code" >&2; exit 1; }
+echo "  ok    TLS: the bundled ssl verifies with certifi's bundle, offline"
+pass=$((pass + 1))
+if [[ "$(uname -s)" == Linux ]]; then
+    check "TLS: OpenSSL 3, loaded from the binary's own archive" \
+        bash -c "grep -q '^ssl: OpenSSL 3\.' <<<\"\$1\" && grep -q '^selfcheck: libssl and libcrypto loaded from' <<<\"\$1\"" _ "$tls"
+fi
+
 # --- 2. the server's dependencies are genuinely absent ----------------------
 # If these are in the bundle the excludes in courant.spec have stopped working,
 # and the agent is carrying a web server to an HPC login node.

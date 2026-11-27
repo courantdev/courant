@@ -1,0 +1,1012 @@
+{
+ "kinds": {
+  "buoyantPimpleFoam_hotRoom": {
+   "membership": {
+    "application": "buoyantPimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "26e004df97e126bcf6d43e29eda987db40a388ef515442a952700c77b80af613",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  },
+  "icoFoam_cavity": {
+   "membership": {
+    "application": "icoFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "dc376222673f3260684512d415274781feba1b106fc2ff78a2a5aa857a24b193",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  },
+  "interFoam_damBreak": {
+   "membership": {
+    "application": "interFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 2,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "7bd0073d463d4f3a47c16241d94f5b6d897f41d259834cdf9244281c78215ce4",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  },
+  "pimpleFoam_planarContraction": {
+   "membership": {
+    "application": "pimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "3f1bce70b5ff9d6b2a66cc8f2bba2b15bd3e8cfe3776d8b041a529c9d210c63a",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  },
+  "pisoFoam_RAS_cavity": {
+   "membership": {
+    "application": "pisoFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "1f968faff33318cce52282b1769792a9aec096050504c3cc400495b8b04a46ce",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  },
+  "rhoPimpleFoam_RAS_cavity": {
+   "membership": {
+    "application": "rhoPimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "c4673ed04a86af9a60424eda32eaa099002f1b128da0cdc3a5b9e847128f2c65",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  },
+  "simpleFoam_pitzDaily": {
+   "membership": {
+    "application": "simpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "steady"
+   },
+   "membership_digest": "fd8ab6a1ff4b75977efc5a6551885dd7e0ad8d8d614512333653d6ab45675595",
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_regime": [
+     "certification/RESULTS.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "physics.nu": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.growth": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-35 v2",
+     "certification/RESULTS.json"
+    ]
+   }
+  }
+ },
+ "membership": [
+  "application",
+  "fork",
+  "mesh",
+  "phases",
+  "regions",
+  "finite_area",
+  "models",
+  "interfaces",
+  "time_class"
+ ],
+ "practice": {
+  "bounding.<field>": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "bounding.<field>.startup": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "bounds.turbulence": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "cfl.absurd_at_start": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "cfl.climbing": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "cfl.max@default": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "cfl.max@own": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "convergence.residual@default": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "convergence.residual@stability": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "flow.reversed_outflow": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "mesh.aspect_ratio": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "mesh.non_orthogonality": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "mesh.skewness": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "physics.laminar_regime": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "physics.laminar_unstable": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "physics.nu": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "residual.growth": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "residual.not_converged@default": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "residual.plateau": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "residual.stalled": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "scheme.fixed_dt": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "scheme.relaxation": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "scheme.unbounded_div": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ],
+  "solver.loose_tolerance": [
+   "buoyantPimpleFoam_hotRoom",
+   "icoFoam_cavity",
+   "interFoam_damBreak",
+   "pimpleFoam_planarContraction",
+   "pisoFoam_RAS_cavity",
+   "rhoPimpleFoam_RAS_cavity",
+   "simpleFoam_pitzDaily"
+  ]
+ },
+ "schema": "courant.envelope/1",
+ "source": "tests/fixtures/fingerprint/certification.json"
+}

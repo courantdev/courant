@@ -70,11 +70,13 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import sys
 from typing import Any, cast
 
 import numpy as np
 
+from courant.case.fingerprint import SOURCE_FILES
 from courant.case.reads import may_read, plain_or_gz, reading
 from courant.verification.fields import FieldData, FluxSource
 
@@ -87,10 +89,11 @@ _FLUX_KINDS: dict[tuple[float, ...], str] = {(1, 0, -1, 0, 0, 0, 0): "mass",
                                              (0, 3, -1, 0, 0, 0, 0): "volume"}
 #: A patch type holding one of these names couples two sets of interior faces (VER-18).
 _COUPLED = ("cyclic", "processor")
-#: Where a case declares its own sources, as the solver reads them: OpenFOAM.org's
-#: `constant/fvModels` (9 on), and `fvOptions` in `constant/` or `system/` (ESI; OpenFOAM.org to
-#: 8). Each is read plain or `.gz`. `fvConstraints` is not read.
-_SOURCE_FILES = (("constant", "fvModels"), ("constant", "fvOptions"), ("system", "fvOptions"))
+#: Where a case declares its own sources, as the solver reads them: the one list,
+#: `courant.case.fingerprint.SOURCE_FILES` (OpenFOAM.org's `constant/fvModels`, `fvOptions` in
+#: `constant/` or `system/`). `fvConstraints` is not read here (T-APPLIES-1 decides whether it
+#: should be: reading it would move verdicts).
+_SOURCE_FILES = SOURCE_FILES
 #: fvModels and fvOptions types that act on momentum, energy or turbulence alone, in either
 #: fork's spelling, so leave the continuity the solver keeps as it was (VER-18). Any other type
 #: may not: a mass or volume source (`massSource`, `volumeSource`), phase change
@@ -193,7 +196,7 @@ def _internal(path: str, vector: bool) -> np.ndarray | None:
 
     from courant.case import foamguard
 
-    foamguard.check_path(path)          # a field cut mid-write: refused, never parsed for ever
+    foamguard.check_path(path)          # foamlib in linear time: a cut field fails (VER-23)
     f = FoamFieldFile(path)
     if str(f.format) == "binary":
         # a header that is not a dictionary raises here, which the caller reports as not read
@@ -440,8 +443,129 @@ def _ranks(procs: list[str], time: str) -> tuple[dict[str, np.ndarray], tuple[st
     return merged, unread, partial
 
 
+#: The subdirectories of a time directory that are never a region's: what the solver and its
+#: function objects write beside the fields of one region (`uniform/`: the time, function-object
+#: state; `polyMesh/`: a moving or changing mesh; `lagrangian/`: clouds; `finite-area/` and
+#: `faMesh/`: area fields; `expressions/`: the expression function objects' stored results,
+#: `exprResultGlobals`).
+NOT_REGIONS = frozenset({"uniform", "polyMesh", "lagrangian", "finite-area", "faMesh",
+                         "expressions"})
+#: The header of a field file: a FoamFile whose class is a volume, surface or point field
+#: (`volScalarField`, `surfaceScalarField`, `pointVectorField`, ...).
+_FIELD_CLASS = re.compile(rb"\bclass\s+(?:vol|surface|point)\w*Field\s*;")
+#: How much of a file is read to see its header.
+_HEADER_BYTES = 4096
+
+
+def _holds_a_field(where: str) -> bool:
+    """Whether the directory `where` holds a field file (`_FIELD_CLASS` in the first
+    `_HEADER_BYTES` of a file, plain or gzipped, in name order, stopping at the first). Each
+    header is read through `reads.reading` (the one way a reader opens a case file: confined,
+    MCP-3; a regular file only; noted in the manifest once its bytes are read, VER-14), so the
+    files whose bytes decide whether a directory is a region are listed as read (the third
+    review of 0.8.0, C3, C4). A file that cannot be read, or does not inflate, holds no field,
+    and never costs the run its field reading (every exception caught per file, as
+    `_read_one` does; C5)."""
+    import gzip
+
+    try:
+        names = sorted(e.name for e in os.scandir(where)
+                       if e.is_file() and not e.name.startswith("."))
+    except OSError:
+        return False
+    for name in names:
+        path = plain_or_gz(os.path.join(where, name))
+        try:
+            with reading(path):
+                opener = gzip.open if path.endswith(".gz") else open
+                with opener(path, "rb") as fh:
+                    head = fh.read(_HEADER_BYTES)
+        except Exception:                               # noqa: BLE001 - holds no field
+            continue
+        if _FIELD_CLASS.search(head):
+            return True
+    return False
+
+
+def _named_regions(case: str) -> frozenset[str] | None:
+    """The regions `constant/regionProperties` names, read whole by its one reader
+    (`_foam_reader.read_region_properties`), or None when the case has no such file or it
+    cannot be read whole (a `#include`, a `$macro`)."""
+    from courant.case._foam_reader import read_region_properties
+
+    try:
+        kinds = read_region_properties(case)
+    except (OSError, ValueError):
+        return None
+    if not kinds:
+        return None
+    return frozenset(r for listed in kinds.values() for r in listed)
+
+
+def region_files(case: str, time: str | None, *, label: str = "",
+                 regions_from: str | None = None) -> tuple[str, ...]:
+    """The files the run wrote under `<time>/<region>/`, as `<label><time>/<region>/<name>`,
+    sorted, for each region's subdirectory of the time directory, never one `NOT_REGIONS` names
+    (or a dot name). Which subdirectories are regions' is read off the case, not off
+    `CaseConfig.regions` (the review of 0.8.0, C1: that is empty when the solver is not on the
+    multi-region list, or the file is not read whole): those `constant/regionProperties` names
+    when its one reader reads it whole (`_named_regions`), whatever the solver; otherwise (no
+    such file, or a `#include` or `$macro` in it) each subdirectory that holds a field file
+    (`_holds_a_field`: a vol, surface or point field's header), so a function object's storage
+    (`expressions/exprResultGlobals`) is no region (the re-judging of RRD RM-40's kept tutorials:
+    rhoSimpleFoam/squareBend). `label` is the directory's path from the case (`processor0/`
+    when the ranks are read); `case` holds the time directory, and `regions_from` the
+    `constant/` that names the regions (the case itself, also for a rank's time).
+
+    The internal-field reader (`_read_one`) reads a time directory's own files, never a
+    region's. Another check may judge on some of these (`conservation.energy.flow`, an open
+    region's `phi`, `T` and `U`, VER-22 (c)), so this is what the run wrote there, not what was
+    left unread: `courant.verify.pipeline._regions_unread` subtracts the files a judged heat
+    balance names (`Balance.files`), not the manifest's notes, before the reading check's item
+    (e) names the rest. Nothing for a time of 0 (rule 2: `0/` is not the result), a directory that cannot be
+    listed, or one a confinement refuses (MCP-3: listed, so confined like a read, as
+    `_numeric_time_dirs`)."""
+    if time is None:
+        return ()
+    try:
+        if float(time) <= 0.0:
+            return ()
+    except ValueError:
+        return ()
+    root = os.path.join(case, time)
+    if not may_read(root):
+        return ()
+    try:
+        regions = sorted(e.name for e in os.scandir(root)
+                         if e.is_dir() and e.name not in NOT_REGIONS
+                         and not e.name.startswith("."))
+    except OSError:
+        return ()
+    named = _named_regions(regions_from or case)
+    out: list[str] = []
+    for region in regions:
+        where = os.path.join(root, region)
+        if not may_read(where):         # MCP-3: a region linked out of the roots is not listed
+            continue
+        if (region not in named) if named is not None else not _holds_a_field(where):
+            continue
+        try:
+            names = sorted(e.name for e in os.scandir(where)
+                           if e.is_file() and not e.name.startswith("."))
+        except OSError:
+            continue
+        out.extend(f"{label}{time}/{region}/{name}" for name in names)
+    return tuple(out)
+
+
+def _rank_label(case_dir: str, rank: str) -> str:
+    """`processor0/` (or the collated directory's name): where the ranks' files are, from the
+    case, so a rank's region file is named as the manifest names a read (VER-14)."""
+    return os.path.relpath(rank, case_dir).replace(os.sep, "/") + "/"
+
+
 def read_fields(case_dir: str, time: str | None = None, *, fluxes: bool = False,
-                until: float | None = None) -> FieldData:
+                until: float | None = None, regions: bool = True) -> FieldData:
     """The solution at the latest time (or `time`). With `until`, the log's last time step (TRD
     VER-7b; only `courant verify --checks next` passes it, GATE-13): a time directory later than
     it is not the run the log records, so it is not read (`after_log` names it), and the ranks
@@ -450,7 +574,12 @@ def read_fields(case_dir: str, time: str | None = None, *, fluxes: bool = False,
 
     With `fluxes`, also the boundary flux from the `phi` of the time read (TRD VER-18): only
     `courant verify --checks next` asks for it (GATE-13), so under the default `phi` is not
-    opened and the manifest is v0.5.0's."""
+    opened and the manifest is v0.5.0's.
+
+    `regions_unread` lists the files the run wrote under the time read's region directories
+    (`region_files`), which the internal-field reader here does not read; with `regions` False
+    nothing is listed and nothing is opened for it (`constant/regionProperties` is not read, so
+    a mode with no reading check keeps its manifest)."""
     procs = processor_dirs(case_dir)
     root_times = _numeric_time_dirs(case_dir)
     # Rank 0's clock: every rank writes the same times.
@@ -528,4 +657,8 @@ def read_fields(case_dir: str, time: str | None = None, *, fluxes: bool = False,
     return FieldData(time=t, internal=internal, nu=nu, inlet_speed=inlet_speed,
                      patch_fluxes=patch_fluxes, flux_source=source, flux_note=note,
                      source_time=latest, unread=tuple(unread), partial=partial,
-                     later_ranks=later_ranks, after_log=after_log)
+                     later_ranks=later_ranks, after_log=after_log,
+                     regions_unread=() if not regions else region_files(
+                         procs[0] if from_ranks else case_dir, latest,
+                         label=_rank_label(case_dir, procs[0]) if from_ranks else "",
+                         regions_from=case_dir))

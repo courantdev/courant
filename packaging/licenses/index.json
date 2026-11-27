@@ -1,0 +1,86 @@
+{
+  "about": "Licence texts of native libraries a binary may bundle from its build host outside any wheel (H-LICENSE). scripts/third_party_licenses.py uses an entry when the build host has no /usr/share/licenses/<rpm package> for the library; a bundled native library matching no entry, on a host without one, fails the build. Each text was copied verbatim from the licence file the conda package named in `origin` installs (the upstream project's own licence file); zlib's is the licence block at the top of its zlib.h. A library's licence text can change between versions; add or update an entry when a build host bundles a version this does not match.",
+  "libraries": [
+    {
+      "key": "openssl-3",
+      "name": "OpenSSL 3",
+      "match": "lib(ssl|crypto)(\\.so)?\\.3(\\.\\d+)*(\\.dylib)?",
+      "license": "Apache-2.0",
+      "source": "https://www.openssl.org/source/",
+      "text": "openssl-3.txt",
+      "origin": "info/licenses/LICENSE.txt of the conda package openssl-3.0.12-h1a28f6b_0"
+    },
+    {
+      "key": "zlib",
+      "name": "zlib",
+      "match": "libz(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "Zlib",
+      "source": "https://zlib.net/",
+      "text": "zlib.txt",
+      "origin": "the licence block of info/licenses/zlib.h in the conda package zlib-1.2.13-h5a0b063_0"
+    },
+    {
+      "key": "bzip2",
+      "name": "bzip2",
+      "match": "libbz2(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "bzip2-1.0.6",
+      "source": "https://sourceware.org/bzip2/",
+      "text": "bzip2.txt",
+      "origin": "info/licenses/LICENSE of the conda package bzip2-1.0.8-h620ffc9_4"
+    },
+    {
+      "key": "libffi",
+      "name": "libffi",
+      "match": "libffi(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "MIT",
+      "source": "https://github.com/libffi/libffi/releases",
+      "text": "libffi.txt",
+      "origin": "info/licenses/LICENSE of the conda package libffi-3.4.4-hca03da5_0"
+    },
+    {
+      "key": "readline",
+      "name": "GNU Readline",
+      "match": "lib(readline|history)(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "GPL-3.0-or-later",
+      "source": "https://ftp.gnu.org/gnu/readline/",
+      "text": "readline.txt",
+      "origin": "info/licenses/COPYING of the conda package readline-8.2-h1a28f6b_0"
+    },
+    {
+      "key": "ncurses",
+      "name": "ncurses",
+      "match": "lib(ncurses|tinfo|panel|form|menu)w?(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "X11-distribute-modifications-variant",
+      "source": "https://invisible-island.net/ncurses/",
+      "text": "ncurses.txt",
+      "origin": "info/licenses/COPYING of the conda package ncurses-6.4-h313beb8_0"
+    },
+    {
+      "key": "xz",
+      "name": "XZ Utils (liblzma)",
+      "match": "liblzma(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "0BSD OR LicenseRef-public-domain (by version; see the text)",
+      "source": "https://tukaani.org/xz/",
+      "text": "xz.txt",
+      "origin": "info/licenses/COPYING of the conda package xz-5.4.2-h80987f9_0"
+    },
+    {
+      "key": "expat",
+      "name": "Expat",
+      "match": "libexpat(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "MIT",
+      "source": "https://github.com/libexpat/libexpat/releases",
+      "text": "expat.txt",
+      "origin": "info/licenses/COPYING of the conda package libexpat-2.7.3-haf25636_0"
+    },
+    {
+      "key": "sqlite",
+      "name": "SQLite",
+      "match": "libsqlite3(\\.so)?(\\.\\d+)*(\\.dylib)?",
+      "license": "blessing (public domain)",
+      "source": "https://www.sqlite.org/download.html",
+      "text": "sqlite.txt",
+      "origin": "info/licenses/LICENSE.md of the conda package sqlite-3.41.2-h80987f9_0"
+    }
+  ]
+}

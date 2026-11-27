@@ -9,8 +9,10 @@ Seventh instance in this codebase of one fact with two implementations. The
 fact now lives in `courant.RELEASE_REPO`; this is what keeps the shell script
 honest about it, since a POSIX `sh` installer cannot import Python. The same holds
 for the release key (`courant.release.RELEASE_PUBLIC_KEY`): the installer checks the
-release's SHA256SUMS against its Ed25519 signature under that key, with python3 and
-`cryptography` or with OpenSSL 3, and says so plainly when it has neither.
+release's SHA256SUMS against its Ed25519 signature under that key: on macOS first with the
+system's own JavaScript (`osascript`), refusing if it cannot unless COURANT_REQUIRE_SIGNATURE=0
+(PKG-13, tests/unit/test_install_mac_sig.py); elsewhere with python3 and `cryptography` or with
+OpenSSL 3, and says so plainly when it has neither.
 """
 
 from __future__ import annotations
@@ -147,6 +149,11 @@ def test_without_a_verifier_it_says_only_the_checksum_was_checked(release, tmp_p
         found = shutil.which(name, path="/usr/bin:/bin")
         if found:
             (tools / name).symlink_to(found)
+    # The platform is Linux, whatever runs the test: on macOS the installer refuses instead
+    # (PKG-13, tests/unit/test_install_mac_sig.py).
+    uname = tools / "uname"
+    uname.write_text('#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n')
+    uname.chmod(0o755)
     run = f'verify_release "{d / crel.SUMS}" "{d / crel.SUMS_SIG}"'
     r = _sh(run, str(tools))
     assert r.returncode == 0, r.stderr

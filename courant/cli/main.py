@@ -7,6 +7,7 @@ The product:
   preflight    a broken setup, caught before the solver spends anything
   audit        what a folder of runs cost, and how much of it bought nothing
   precheck     every run under a directory, verified here into one archive to send
+  report       the Validation Report of a checked archive or evidence pack (HTML and Markdown)
   watch        a read-only advisory while the solver runs
   test         the Courant Test: score a judge, including an AI model
   demo         four real runs, offline, in seconds
@@ -33,6 +34,7 @@ from courant.cli.commands import live as live_cmds
 from courant.cli.commands import mcp as mcp_cmds
 from courant.cli.commands import precheck as precheck_cmds
 from courant.cli.commands import preflight as preflight_cmds
+from courant.cli.commands import report as report_cmds
 from courant.cli.commands import spec as spec_cmds
 from courant.cli.commands import tour as tour_cmds
 from courant.cli.commands import update as update_cmds
@@ -82,6 +84,7 @@ app.command()(convergence_cmds.convergence)
 app.command()(preflight_cmds.preflight)
 app.command()(audit_cmds.audit)
 app.command()(precheck_cmds.precheck)
+app.command()(report_cmds.report)
 app.command()(live_cmds.watch)
 app.command()(tour_cmds.demo)
 app.command()(mcp_cmds.mcp)

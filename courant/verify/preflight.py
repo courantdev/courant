@@ -172,7 +172,18 @@ def setup_findings(config, mesh, checks: str = "default") -> list:
 def preflight_views(run_id: str, config_view: dict | None, mesh_view: dict | None,
                     inputs: tuple[InputFile, ...] = (), solver: str | None = None, *,
                     checks: str = "default", computed_here: bool = False,
-                    regions_partial: bool = False) -> Preflight:
+                    regions_partial: bool = False, fingerprint=None) -> Preflight:
+    """The preflight on captured views (`_views`); `fingerprint` is the case directory's, under
+    `decide.applicability` (TRD APL-4)."""
+    return _views(run_id, config_view, mesh_view, inputs, solver, checks=checks,
+                  computed_here=computed_here, regions_partial=regions_partial,
+                  fingerprint=fingerprint)[0]
+
+
+def _views(run_id: str, config_view: dict | None, mesh_view: dict | None,
+           inputs: tuple[InputFile, ...] = (), solver: str | None = None, *,
+           checks: str = "default", computed_here: bool = False,
+           regions_partial: bool = False, fingerprint=None, case_dir: str | None = None):
     """The preflight on captured views. `checks` is `--checks` (GATE-13): under the default, a
     mesh view computed from the mesh files (VER-7a) is not read, as v0.5.0 did not compute it.
     `computed_here`: the mesh view is `preflight_path`'s own reading of the case directory, so
@@ -186,7 +197,7 @@ def preflight_views(run_id: str, config_view: dict | None, mesh_view: dict | Non
     from courant import __version__
     from courant.case.config import CaseConfig
     from courant.case.mesh import MeshQuality
-    from courant.verify.checks import enabled
+    from courant.verify.checks import DECIDE_APPLICABILITY, enabled
     from courant.verify.pipeline import _finding_input, _kb, limitations
     from courant.verify import sentences
     from courant.verify.sentences import (
@@ -202,13 +213,34 @@ def preflight_views(run_id: str, config_view: dict | None, mesh_view: dict | Non
             not enabled("mesh.aspect_ratio.polymesh", checks):
         mesh = mesh_view = None
     run = PreflightRun(id=run_id, solver=solver or getattr(config, "solver", None), inputs=inputs)
-    tool = ToolInfo(version=__version__, checks="next" if checks == "next" else None)
+    from courant.case.foamguard import not_linear
+    from courant.verify.checks import FOAM_LINEAR
+
+    tool = ToolInfo(version=__version__, checks="next" if checks == "next" else None,
+                    foamlib=not_linear(enabled(FOAM_LINEAR, checks)))
     every = _found(config, mesh, checks)
     unread = limitations(every, config)         # what could not be read, as verify says
     if config is None or config.nothing_read():   # PRE-1: no case dictionary was read at all
         return Preflight(tool=tool, run=run, verdict="NOT_ASSESSABLE", reasons=(),
                          probable_causes=(), not_checked=(NO_CONFIG, *unread, needs_the_run(checks)),
-                         next_action="Run preflight on a case directory with system/ and constant/.")
+                         next_action="Run preflight on a case directory with system/ and constant/."
+                         ), None
+    decision = None
+    held: list[tuple[str, str]] = []
+    if enabled(DECIDE_APPLICABILITY, checks):
+        # TRD APL-4: a setup fault is a finding that may decide (`policy.deciding`, the one
+        # definition): a rule of practice outside the measured envelope is not one.
+        decision = _decision(every, config, solver, checks, fingerprint, case_dir)
+        every = list(decision.findings)
+    else:
+        # Without the decision, a law is still asked its own condition, as `courant verify`
+        # asks it (`policy.held_by_own_condition`, the one place): a supersonic inlet's p and U
+        # are no setup fault.
+        from courant.verify import policy
+
+        every, held = policy.held_by_own_condition(
+            every, config=config, solver=solver or getattr(config, "solver", None),
+            case_dir=case_dir, checks=checks)
     found = _setup(every)
     reasons = tuple(Reason(
         code=f.id, kind="finding", severity="critical" if f.severity.value == "critical" else "warn",
@@ -236,19 +268,59 @@ def preflight_views(run_id: str, config_view: dict | None, mesh_view: dict | Non
     if skew_set_aside:
         not_checked.append(skew_set_aside)
     not_checked += setup_not_checked(config, checks)
+    not_checked += [sentences.finding_held(code, why) for code, why in held]
     verdict: PreflightValue = "SETUP_FAULT" if reasons else "NO_SETUP_FAULT_FOUND"
     if reasons and action is None:
         action = "Correct the setup above before spending compute on this run."
     return Preflight(tool=tool, run=run, verdict=verdict, reasons=reasons,
-                     probable_causes=causes, not_checked=tuple(not_checked), next_action=action)
+                     probable_causes=causes, not_checked=tuple(not_checked),
+                     next_action=action), decision
+
+
+def _decision(findings, config, solver: str | None, checks: str, fingerprint=None,
+              case_dir: str | None = None):
+    """What may decide among the pre-run findings (TRD APL-4, `policy.deciding`): with the case
+    directory's fingerprint, or, with none (a sidecar, an MCP `case_json`), the view's, on which
+    applicability is not assessed."""
+    from courant.case.fingerprint import fingerprint_of
+    from courant.verify import policy
+
+    if fingerprint is None:
+        fingerprint = fingerprint_of(config, solver=solver)
+    return policy.deciding(findings, (), fingerprint, config=config,
+                           solver=solver or getattr(config, "solver", None), checks=checks,
+                           case_dir=case_dir)
+
+
+def preflight_decision(path: str | Path, case_json: str | Path | None = None, *,
+                       checks: str = "default"):
+    """The pre-run check's decision (TRD APL-4) under `decide.applicability`, else None: what
+    decided, what abstained and why, the advisories. `preflight_path`'s verdict rests on it; the
+    document does not hold it (T-COVERAGE-SCHEMA emits it)."""
+    from courant.verify.checks import DECIDE_APPLICABILITY, enabled
+
+    if not enabled(DECIDE_APPLICABILITY, checks):
+        return None
+    return _path(path, case_json, checks=checks)[1]
 
 
 def preflight_path(path: str | Path, case_json: str | Path | None = None, *,
                    checks: str = "default") -> Preflight:
+    """A case directory (read with foamlib), or a corpus sidecar's captured views (`_path`)."""
+    return _path(path, case_json, checks=checks)[0]
+
+
+def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str = "default"):
     """A case directory (read with foamlib), or a corpus sidecar's captured views. With
     `checks="next"` (GATE-13) a case with no checkMesh log has its aspect ratio computed from
     `constant/polyMesh` (VER-7a)."""
-    from courant.verify.checks import CASE_MERGE_WITH_VALUE, FOAM_GUARD, enabled
+    from courant.verify.checks import (
+        CASE_MERGE_WITH_VALUE,
+        DECIDE_APPLICABILITY,
+        FOAM_GUARD,
+        FOAM_LINEAR,
+        enabled,
+    )
     from courant.verify.ingest import InputError, read_sidecar
 
     enabled("", checks)                                 # refuse an unknown mode first
@@ -256,11 +328,11 @@ def preflight_path(path: str | Path, case_json: str | Path | None = None, *,
     path = Path(path)
     if case_json is not None:
         meta = read_sidecar(case_json)
-        return preflight_views(Path(case_json).name.replace(".case.json", ""),
-                               meta.get("config") or meta.get("config_view"),
-                               meta.get("mesh") or meta.get("mesh_view"),
-                               (InputFile.of(Path(case_json), Path(case_json).name),),
-                               meta.get("solver"), checks=checks)
+        views = (meta.get("config") or meta.get("config_view"),
+                 meta.get("mesh") or meta.get("mesh_view"))
+        return _views(Path(case_json).name.replace(".case.json", ""), *views,
+                      (InputFile.of(Path(case_json), Path(case_json).name),),
+                      meta.get("solver"), checks=checks)
     if not path.is_dir():
         raise InputError(f"preflight needs a case directory (or --case-json): {path}")
     from courant.case.config import CaseConfig
@@ -268,7 +340,9 @@ def preflight_path(path: str | Path, case_json: str | Path | None = None, *,
     from courant.case.mesh import read_mesh_quality, regions_checkmesh_partial
     from courant.case.reads import recording
 
-    with recording(path) as reads, guarded(enabled(FOAM_GUARD, checks)):  # VER-14's recorder
+    fingerprint = None
+    with recording(path) as reads, guarded(enabled(FOAM_GUARD, checks),  # VER-14's recorder
+                                           linear=enabled(FOAM_LINEAR, checks)):
         try:
             config_view = CaseConfig.from_foam(
                 str(path), buoyancy=enabled("physics.laminar_regime", checks),
@@ -288,14 +362,19 @@ def preflight_path(path: str | Path, case_json: str | Path | None = None, *,
                                  polymesh=enabled("mesh.aspect_ratio.polymesh", checks),
                                  regions=regions,
                                  by_solver=enabled("case.regions.whole", checks))  # VER-3e
+        if enabled(DECIDE_APPLICABILITY, checks):     # APL-3: the case's kind, as it is read
+            from courant.case.fingerprint import read_fingerprint
+
+            fingerprint = read_fingerprint(
+                str(path), config=CaseConfig.from_view(config_view, read_here=True))
     # VER-3e (`case.regions.whole`): some regions have a checkMesh log and not all, as verify
     # says it (`mesh.regions_checkmesh_partial`, the one predicate).
     partial = enabled("case.regions.whole", checks) and regions_checkmesh_partial(str(path),
                                                                                     regions)
-    return preflight_views(path.name, config_view,
-                           mesh.model_dump(mode="json") if mesh is not None else None,
-                           manifest(path, reads.paths()), checks=checks, computed_here=True,
-                           regions_partial=partial)
+    return _views(path.name, config_view,
+                  mesh.model_dump(mode="json") if mesh is not None else None,
+                  manifest(path, reads.paths()), checks=checks, computed_here=True,
+                  regions_partial=partial, fingerprint=fingerprint, case_dir=str(path))
 
 
 def render_text(p: Preflight) -> str:

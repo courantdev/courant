@@ -240,23 +240,27 @@ def _verify(case: Path, rel: str) -> None:
             render_markdown(v)
 
 
-def _with_the_guard() -> None:
-    """Every reader in this process asks the guard, in both modes: a mutant foamlib hangs on would
-    otherwise hang this lane under the default, where A6-1 is open until T-FOAMGUARD-2. So the lane
-    holds each mode's readers on what the guard leaves them. Its budget of seconds per mutant is a
-    test's: the guard's bounds of a hang, about ten minutes, are lowered to fit it."""
-    from courant.case import foamguard
+def _with_the_guard(linear: bool = True) -> None:
+    """With `linear`, foamlib in linear time in this process, in both modes
+    (`courant.case.foamlinear`, TRD VER-23; `case.foam_linear` is behind `--checks next` in
+    0.8.0): a mutant foamlib 1.7.10 hangs on (A6-1) fails with its own error, so the lane holds
+    each mode's readers on the mutants as they are, and its budget of seconds per mutant holds.
+    The readers it calls directly read linear too (`foamlinear._ON`). Without (`<lane>:shipped`),
+    the readers run as they ship: the default with foamlib as it ships, where such a mutant
+    still hangs."""
+    from courant.case import foamlinear
     from courant.verify import checks
 
-    checks.NEXT.pop(checks.FOAM_GUARD)
-    foamguard._ASKED.set(True)
-    foamguard.MAX_MISMATCHED = 512
-    foamguard.MAX_EXPONENT_READ = 24
+    assert foamlinear.install(), foamlinear.WHY_NOT
+    if linear:
+        checks.NEXT.pop(checks.FOAM_LINEAR)
+        foamlinear._ON.set(True)
 
 
 def main(argv: list[str]) -> int:
-    _with_the_guard()
     lane, start, stop = argv[0], int(argv[1]), int(argv[2])
+    lane, _, shipped = lane.partition(":")
+    _with_the_guard(linear=shipped != "shipped")
     run = _readers if lane == "readers" else _verify
     for k in range(start, stop):
         mid, rel, written, data = mutant(k)

@@ -377,11 +377,626 @@ def is_known(solver: str | None, checks: str = "default") -> bool:
     return _base(solver) in _known_set(checks)
 
 
+# ------------------------------------------------------------------ APL-8: what each solver solves
+#
+# TRD APL-8: per v2406 solver, the fields its own equations solve and the criteria its source
+# stops on, read from the pinned image's sources by the same scan as VER-21's tables above
+# (`scripts/v2406_solvers.py`, `tests/fixtures/solvers/v2406.json`: each solver's `solves`,
+# `outer_loop`, `stops_on`, `outer_stops_on`, and the `controls`, `turbulence_fields` and
+# `families` sections). `tests/unit/test_solver_tables2.py` holds every table below to that file.
+# Nothing here decides a verdict yet: APL-7 and APL-9 (T-READING-1) will ask it, behind
+# `--checks next`.
+#
+# A field is named as a log prints it after `Solving for`, as a template: `{phase}`, `{specie}`
+# and `{word}` are words the case decides (a phase in `transportProperties`, a specie in the
+# thermophysical model, a film region's name), `{energy}` one of the energy names v2406's thermo
+# gives `he` (`h`, `e`, `ha`, `ea`: specie/thermo/{sensible,absolute}{Enthalpy,InternalEnergy}),
+# `{n}` a number, `[...]` optional. A region adds no suffix (the log names it in a header or a
+# prefix, `courant.watcher.parser`). A vector or tensor field is printed per component, `Ux`
+# (`FIELD_TYPES`, `COMPONENTS`).
+#
+# What static reading cannot give, and the tables say so rather than guess:
+# - the turbulence model's fields (k, epsilon, omega, nuTilda...) are the selected model's, not
+#   the solver's: `V2406_TURBULENT` names the solvers that correct a model and
+#   `TURBULENCE_FIELDS` what v2406's models solve;
+# - sixteen solvers solve some of their equations in a library the scan does not read
+#   (`V2406_SOLVES_OPEN`: a phase system's `fluid.solve()`, multiphaseMixture's
+#   `mixture.solve()`, the optimisationManager's `om.solvePrimalEquations()`, a cloud's
+#   `.evolve()`): their set is a floor, not the whole;
+# - which listed fields a given log shows depends on the case (`momentumPredictor`, `MULESCorr`:
+#   interFoam solves `alpha.<phase>` with a matrix only under `MULESCorr yes`; an isoAdvection
+#   solver never does), so the set is what a flow residual can be, not what every log must hold;
+# - a field a function object solves (`scalarTransport`, `energyTransport`) is in no table here.
+#
+# So a name the tables do not place is not known (None), never "not the flow's": a miss in a
+# reading must read as a reading incomplete (APL-7), not as a residual set aside (APL-9). False
+# is said only of a name no solver's equations use (`UNAMBIGUOUS_FAMILIES`: mesh motion, the
+# finite-area film's `<field>_<region>`, radiation, wall distance, pcorr). Pyrolysis and the
+# surface film solve flow names (`rho`, `h`, `Uf`, `deltaf`) on a region model's own mesh
+# (`REGION_FAMILIES`): they decide only when the case is known to have that region
+# (`region_families=`). A function object's `T` on simpleFoam therefore reads None; APL-7 decides
+# what None means.
+#
+# Stopping criteria, read in the image's `src` (`controls` in the generated file):
+# `simpleControl::loop` (simpleControl.C) calls `runTime.writeAndEnd()` once `criteriaSatisfied()`
+# holds, so `SIMPLE/residualControl` ends the run of every solver that loops on `simple.loop()`;
+# `pimpleControl::loop` (pimpleControl.C) checks `PIMPLE/residualControl` (a `tolerance` and a
+# `relTol` per field) only to end the outer-corrector loop of the time step (`return false`, never
+# `writeAndEnd`), so it ends no run; `Time::run` (Time.C) ends every time loop at `endTime`; no
+# file of v2406 reads `outerCorrectorResidualControl` (OpenFOAM.org's keyword).
+
+#: Per v2406 solver, the fields its own equations solve (generated `solves.fields`).
+V2406_SOLVES: dict[str, tuple[str, ...]] = {
+    "DPMDyMFoam": ("U[.{phase}]", "p"),
+    "DPMFoam": ("U[.{phase}]", "p"),
+    "MPPICDyMFoam": ("U[.{phase}]", "p"),
+    "MPPICFoam": ("U[.{phase}]", "p"),
+    "MPPICInterFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "PDRFoam": ("U", "b", "ft", "p", "rho", "{energy}", "{energy}u"),
+    "SRFPimpleFoam": ("Urel", "p"),
+    "SRFSimpleFoam": ("Urel", "p"),
+    "XiDyMFoam": ("Su", "U", "Xi", "b", "ft", "p", "{energy}", "{energy}u"),
+    "XiEngineFoam": ("Su", "U", "Xi", "b", "ft", "p", "{energy}", "{energy}u"),
+    "XiFoam": ("Su", "U", "Xi", "b", "ft", "p", "{energy}", "{energy}u"),
+    "acousticFoam": ("pa",),
+    "adjointOptimisationFoam": (),
+    "adjointShapeOptimizationFoam": ("U", "Ua", "p", "pa"),
+    "boundaryFoam": ("U",),
+    "buoyantBoussinesqPimpleFoam": ("T", "U", "p_rgh"),
+    "buoyantBoussinesqSimpleFoam": ("T", "U", "p_rgh"),
+    "buoyantPimpleFoam": ("U", "p_rgh", "{energy}"),
+    "buoyantSimpleFoam": ("U", "p_rgh", "{energy}"),
+    "cavitatingDyMFoam": ("U", "p", "rho"),
+    "cavitatingFoam": ("U", "p", "rho"),
+    "chemFoam": ("{specie}",),
+    "chtMultiRegionFoam": ("U", "p_rgh", "{energy}", "{specie}"),
+    "chtMultiRegionSimpleFoam": ("U", "p_rgh", "{energy}"),
+    "chtMultiRegionTwoPhaseEulerFoam": ("p_rgh", "{energy}"),
+    "coalChemistryFoam": ("U", "p", "rho", "{energy}", "{specie}"),
+    "coldEngineFoam": ("U", "p", "{energy}"),
+    "compressibleInterDyMFoam": ("T", "U", "alpha.{phase}", "p_rgh"),
+    "compressibleInterFilmFoam": ("T", "U", "alpha.{phase}", "p_rgh"),
+    "compressibleInterFoam": ("T", "U", "alpha.{phase}", "p_rgh"),
+    "compressibleInterIsoFoam": ("T", "U", "p_rgh"),
+    "compressibleMultiphaseInterFoam": ("T", "U", "p_rgh", "rho"),
+    "dnsFoam": ("U", "p"),
+    "driftFluxFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "dsmcFoam": (),
+    "electrostaticFoam": ("phi", "rho"),
+    "engineFoam": ("U", "p", "rho", "{energy}", "{specie}"),
+    "financialFoam": ("V",),
+    "fireFoam": ("U", "p_rgh", "ph_rgh", "rho", "{energy}", "{specie}"),
+    "icoFoam": ("U", "p"),
+    "icoReactingMultiphaseInterFoam": ("T", "U", "p_rgh"),
+    "icoUncoupledKinematicParcelDyMFoam": (),
+    "icoUncoupledKinematicParcelFoam": (),
+    "interCondensatingEvaporatingFoam": ("T", "U", "alpha.{phase}", "p_rgh"),
+    "interFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "interIsoFoam": ("U", "p_rgh"),
+    "interMixingFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "interPhaseChangeDyMFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "interPhaseChangeFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "kinematicParcelFoam": ("U", "p"),
+    "laplacianFoam": ("T",),
+    "liquidFilmFoam": ("Us", "h"),
+    "magneticFoam": ("psi",),
+    "mdEquilibrationFoam": (),
+    "mdFoam": (),
+    "mhdFoam": ("B", "U", "p", "pB"),
+    "multiphaseEulerFoam": ("U.{phase}", "p_rgh"),
+    "multiphaseInterFoam": ("U", "p_rgh"),
+    "nonNewtonianIcoFoam": ("U", "p"),
+    "overBuoyantPimpleDyMFoam": ("U", "p_rgh", "{energy}"),
+    "overCompressibleInterDyMFoam": ("T", "U", "alpha.{phase}", "p_rgh"),
+    "overInterDyMFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "overInterPhaseChangeDyMFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "overLaplacianDyMFoam": ("T",),
+    "overPimpleDyMFoam": ("U", "p"),
+    "overPotentialFoam": ("Phi", "p"),
+    "overRhoPimpleDyMFoam": ("U", "p", "{energy}"),
+    "overRhoSimpleFoam": ("U", "p", "{energy}"),
+    "overSimpleFoam": ("U", "p"),
+    "pimpleFoam": ("U", "p"),
+    "pisoFoam": ("U", "p"),
+    "porousSimpleFoam": ("U", "p"),
+    "potentialFoam": ("Phi", "p"),
+    "potentialFreeSurfaceDyMFoam": ("U", "p_gh"),
+    "potentialFreeSurfaceFoam": ("U", "p_gh"),
+    "reactingFoam": ("U", "p", "{energy}", "{specie}"),
+    "reactingHeterogenousParcelFoam": ("U", "p_rgh", "rho", "{energy}", "{specie}"),
+    "reactingMultiphaseEulerFoam": ("p_rgh",),
+    "reactingParcelFoam": ("U", "p_rgh", "rho", "{energy}", "{specie}"),
+    "reactingTwoPhaseEulerFoam": ("p_rgh",),
+    "rhoCentralFoam": ("U", "rho", "rhoE", "rhoU", "{energy}"),
+    "rhoPimpleAdiabaticFoam": ("U", "p"),
+    "rhoPimpleFoam": ("U", "p", "{energy}"),
+    "rhoPorousSimpleFoam": ("U", "p", "{energy}"),
+    "rhoReactingBuoyantFoam": ("U", "p_rgh", "{energy}", "{specie}"),
+    "rhoReactingFoam": ("U", "p", "{energy}", "{specie}"),
+    "rhoSimpleFoam": ("U", "p", "{energy}"),
+    "scalarTransportFoam": ("T",),
+    "shallowWaterFoam": ("h", "hU"),
+    "simpleCoalParcelFoam": ("U", "p", "{energy}", "{specie}"),
+    "simpleFoam": ("U", "p"),
+    "simpleReactingParcelFoam": ("U", "p", "{energy}", "{specie}"),
+    "simpleSprayFoam": ("U", "p", "{energy}", "{specie}"),
+    "solidDisplacementFoam": ("D", "T"),
+    "solidEquilibriumDisplacementFoam": ("Dcorr",),
+    "solidFoam": ("{energy}",),
+    "sonicDyMFoam": ("U", "p", "{energy}"),
+    "sonicFoam": ("U", "p", "{energy}"),
+    "sonicLiquidFoam": ("U", "p", "rho"),
+    "sphereSurfactantFoam": ("Cs",),
+    "sprayDyMFoam": ("U", "p", "rho", "{energy}", "{specie}"),
+    "sprayFoam": ("U", "p", "rho", "{energy}", "{specie}"),
+    "surfactantFoam": ("Cs",),
+    "thermoFoam": ("{energy}",),
+    "twoLiquidMixingFoam": ("U", "alpha.{phase}", "p_rgh"),
+    "twoPhaseEulerFoam": ("U.{phase}", "p_rgh", "{energy}[.{phase}]"),
+    "uncoupledKinematicParcelDyMFoam": (),
+    "uncoupledKinematicParcelFoam": (),
+}
+
+#: The solvers whose set is open, by the calls that open it (generated `solves.library`): a
+#: library solves some of their equations (`fluid.solve()`, `mixture.solve()`,
+#: `om.solvePrimalEquations()`), or, with no field of their own, they advance a library's cloud
+#: (`.evolve()`). A residual not in their set may still be theirs.
+V2406_SOLVES_OPEN: dict[str, tuple[str, ...]] = {
+    "adjointOptimisationFoam": ("om.solveAdjointEquations()", "om.solvePrimalEquations()"),
+    "chtMultiRegionTwoPhaseEulerFoam": ("fluid.solve()",),
+    "compressibleMultiphaseInterFoam": ("mixture.solve()",),
+    "dsmcFoam": ("dsmc.evolve()",),
+    "icoReactingMultiphaseInterFoam": ("fluid.solve()", "phase.solveYi()"),
+    "icoUncoupledKinematicParcelDyMFoam": ("kinematicCloud.evolve()",),
+    "icoUncoupledKinematicParcelFoam": ("kinematicCloud.evolve()",),
+    "mdEquilibrationFoam": ("molecules.evolve()",),
+    "mdFoam": ("molecules.evolve()",),
+    "multiphaseEulerFoam": ("fluid.solve()",),
+    "multiphaseInterFoam": ("mixture.solve()",),
+    "reactingMultiphaseEulerFoam": ("fluid.solve()",),
+    "reactingTwoPhaseEulerFoam": ("fluid.solve()",),
+    "twoPhaseEulerFoam": ("fluid.solve()",),
+    "uncoupledKinematicParcelDyMFoam": ("kinematicCloud.evolve()",),
+    "uncoupledKinematicParcelFoam": ("kinematicCloud.evolve()",),
+}
+
+#: The solvers that correct a turbulence model (generated `solves.turbulence`): the
+#: model's fields are theirs too, whichever model the case selects.
+V2406_TURBULENT = frozenset({
+    "DPMDyMFoam", "DPMFoam", "MPPICDyMFoam", "MPPICFoam", "MPPICInterFoam", "PDRFoam",
+    "SRFPimpleFoam", "SRFSimpleFoam", "XiDyMFoam", "XiEngineFoam", "XiFoam",
+    "adjointShapeOptimizationFoam", "boundaryFoam", "buoyantBoussinesqPimpleFoam",
+    "buoyantBoussinesqSimpleFoam", "buoyantPimpleFoam", "buoyantSimpleFoam", "cavitatingDyMFoam",
+    "cavitatingFoam", "chtMultiRegionFoam", "chtMultiRegionSimpleFoam",
+    "chtMultiRegionTwoPhaseEulerFoam", "coalChemistryFoam", "coldEngineFoam",
+    "compressibleInterDyMFoam", "compressibleInterFilmFoam", "compressibleInterFoam",
+    "compressibleInterIsoFoam", "compressibleMultiphaseInterFoam", "driftFluxFoam", "engineFoam",
+    "fireFoam", "icoReactingMultiphaseInterFoam", "interCondensatingEvaporatingFoam", "interFoam",
+    "interIsoFoam", "interMixingFoam", "interPhaseChangeDyMFoam", "interPhaseChangeFoam",
+    "kinematicParcelFoam", "multiphaseEulerFoam", "multiphaseInterFoam",
+    "overBuoyantPimpleDyMFoam", "overCompressibleInterDyMFoam", "overInterDyMFoam",
+    "overInterPhaseChangeDyMFoam", "overPimpleDyMFoam", "overRhoPimpleDyMFoam",
+    "overRhoSimpleFoam", "overSimpleFoam", "pimpleFoam", "pisoFoam", "porousSimpleFoam",
+    "potentialFreeSurfaceDyMFoam", "potentialFreeSurfaceFoam", "reactingFoam",
+    "reactingHeterogenousParcelFoam", "reactingMultiphaseEulerFoam", "reactingParcelFoam",
+    "reactingTwoPhaseEulerFoam", "rhoCentralFoam", "rhoPimpleAdiabaticFoam", "rhoPimpleFoam",
+    "rhoPorousSimpleFoam", "rhoReactingBuoyantFoam", "rhoReactingFoam", "rhoSimpleFoam",
+    "simpleCoalParcelFoam", "simpleFoam", "simpleReactingParcelFoam", "simpleSprayFoam",
+    "sonicDyMFoam", "sonicFoam", "sprayDyMFoam", "sprayFoam", "twoLiquidMixingFoam",
+    "twoPhaseEulerFoam",
+})
+
+#: What v2406's turbulence models solve (`src/TurbulenceModels`; generated
+#: `turbulence_fields`). A model built for a phase adds `.<phase>`.
+TURBULENCE_FIELDS: tuple[str, ...] = (
+    "R[.{phase}]", "ReThetat[.{phase}]", "epsilon", "epsilon[.{phase}]", "epsilonm", "f[.{phase}]",
+    "flm[.{phase}]", "fmm[.{phase}]", "gammaInt[.{phase}]", "k", "k[.{phase}]", "kl[.{phase}]",
+    "km", "kt[.{phase}]", "nuTilda", "omega[.{phase}]", "phit[.{phase}]", "q[.{phase}]",
+    "sigma[.{phase}]", "zeta[.{phase}]",
+)
+
+#: Solves a log can report that are no solver's flow, by family (generated `families`):
+#: mesh motion (src/fvMotionSolver: cellDisplacement, cellMotionU), the finite-area
+#: film and shells (src/regionFaModels: hf_<region>, Uf_<region>), the surface film
+#: (src/regionModels/surfaceFilmModels), pyrolysis (src/regionModels/pyrolysisModels),
+#: radiation (src/thermophysicalModels/radiation: fvDOM's ILambda_<ray>_<band>, P1's
+#: G), wall distance (Poisson's yPsi) and pcorr (src/.../CorrectPhi/CorrectPhi.C, and
+#: the over* solvers' own correctPhi.H).
+NON_FLOW_FAMILIES: dict[str, tuple[str, ...]] = {
+    "finiteAreaFilm": ("Ts_{word}", "Uf_{word}", "hf_{word}", "ws_{word}"),
+    "motion": ("cellDisplacement", "cellDisplacement{word}", "cellMotionU", "cellMotionU{word}"),
+    "pcorr": ("pcorr",),
+    "pyrolysis": ("rho", "{energy}[.{phase}]", "{specie}"),
+    "radiation": ("G", "ILambda_{n}_{n}"),
+    "surfaceFilm": ("Uf", "deltaf", "hf", "{word}*{word}"),
+    "wallDistance": ("yPsi",),
+}
+
+#: The templates of the tables above that are not scalar fields, and their type.
+FIELD_TYPES: dict[str, str] = {
+    "B": "vector",
+    "D": "vector",
+    "Dcorr": "vector",
+    "R[.{phase}]": "symmTensor",
+    "U": "vector",
+    "U.{phase}": "vector",
+    "U[.{phase}]": "vector",
+    "Ua": "vector",
+    "Uf": "vector",
+    "Uf_{word}": "vector",
+    "Urel": "vector",
+    "Us": "vector",
+    "cellDisplacement": "vector",
+    "cellMotionU": "vector",
+    "hU": "vector",
+    "rhoU": "vector",
+    "sigma[.{phase}]": "symmTensor",
+}
+
+#: v2406 solvers whose main loop ends on a library object's own condition, which is not read
+#: (generated `stops_on` null, `loop_unread`): adjointOptimisationFoam's `!om.end()`.
+V2406_LOOP_UNREAD = frozenset({"adjointOptimisationFoam"})
+
+#: v2406 solvers with no time loop (generated `time_loop` null): no criterion ends them, but for
+#: those in `V2406_LOOP_UNREAD`, whose end is not known.
+V2406_NO_TIME_LOOP = frozenset({
+    "adjointOptimisationFoam", "magneticFoam", "overPotentialFoam", "potentialFoam",
+})
+
+#: v2406 solvers that loop on `pimple.loop()` (generated `outer_loop`): their
+#: `PIMPLE/residualControl` ends a time step's outer correctors, not the run.
+V2406_PIMPLE_OUTER = frozenset({
+    "DPMDyMFoam", "DPMFoam", "MPPICDyMFoam", "MPPICFoam", "MPPICInterFoam", "PDRFoam",
+    "SRFPimpleFoam", "XiDyMFoam", "XiEngineFoam", "XiFoam", "buoyantBoussinesqPimpleFoam",
+    "buoyantPimpleFoam", "cavitatingDyMFoam", "cavitatingFoam", "coalChemistryFoam",
+    "coldEngineFoam", "compressibleInterDyMFoam", "compressibleInterFilmFoam",
+    "compressibleInterFoam", "compressibleInterIsoFoam", "compressibleMultiphaseInterFoam",
+    "driftFluxFoam", "engineFoam", "fireFoam", "icoReactingMultiphaseInterFoam",
+    "interCondensatingEvaporatingFoam", "interFoam", "interIsoFoam", "interMixingFoam",
+    "interPhaseChangeDyMFoam", "interPhaseChangeFoam", "kinematicParcelFoam",
+    "multiphaseEulerFoam", "multiphaseInterFoam", "overBuoyantPimpleDyMFoam",
+    "overCompressibleInterDyMFoam", "overInterDyMFoam", "overInterPhaseChangeDyMFoam",
+    "overPimpleDyMFoam", "overRhoPimpleDyMFoam", "pimpleFoam", "potentialFreeSurfaceDyMFoam",
+    "potentialFreeSurfaceFoam", "reactingFoam", "reactingHeterogenousParcelFoam",
+    "reactingMultiphaseEulerFoam", "reactingParcelFoam", "reactingTwoPhaseEulerFoam",
+    "rhoPimpleAdiabaticFoam", "rhoPimpleFoam", "rhoReactingBuoyantFoam", "rhoReactingFoam",
+    "shallowWaterFoam", "solidFoam", "sonicDyMFoam", "sonicFoam", "sonicLiquidFoam",
+    "sprayDyMFoam", "sprayFoam", "twoLiquidMixingFoam", "twoPhaseEulerFoam",
+})
+
+#: The v2406 solvers whose sources live under `applications/solvers/lagrangian` (generated
+#: `dir`): each advances a Lagrangian cloud, whose parcels may exchange mass, momentum and heat
+#: with the flow inside the solver (the steady parcel solvers add evaporated mass to continuity),
+#: which no boundary carries. Read by TRD APL-3's conditions of the balances (T-APPLIES-1).
+V2406_LAGRANGIAN = frozenset({
+    "DPMDyMFoam", "DPMFoam", "MPPICDyMFoam", "MPPICFoam", "coalChemistryFoam", "engineFoam",
+    "icoUncoupledKinematicParcelDyMFoam", "icoUncoupledKinematicParcelFoam",
+    "kinematicParcelFoam", "reactingHeterogenousParcelFoam", "reactingParcelFoam",
+    "simpleCoalParcelFoam", "simpleReactingParcelFoam", "simpleSprayFoam", "sprayDyMFoam",
+    "sprayFoam", "uncoupledKinematicParcelDyMFoam", "uncoupledKinematicParcelFoam",
+})
+#: The v2406 solvers whose sources live under `applications/solvers/combustion` (generated `dir`):
+#: a reaction's heat release enters their energy equation inside the solver, which no wall
+#: carries (TRD APL-3, `conservation.energy`'s condition).
+V2406_COMBUSTION = frozenset({
+    "PDRFoam", "XiDyMFoam", "XiEngineFoam", "XiFoam", "chemFoam", "coldEngineFoam", "fireFoam",
+    "reactingFoam", "rhoReactingBuoyantFoam", "rhoReactingFoam",
+})
+
+
+def advances_a_cloud(solver: str | None) -> bool | None:
+    """Whether `solver` advances a Lagrangian cloud (`V2406_LAGRANGIAN`); None for a solver v2406
+    does not build, whose sources were not read."""
+    if not solver or _base(solver) not in V2406_SOLVES:
+        return None
+    return _base(solver) in V2406_LAGRANGIAN
+
+
+def releases_reaction_heat(solver: str | None) -> bool | None:
+    """Whether `solver` is a combustion solver (`V2406_COMBUSTION`); None for a solver v2406 does
+    not build."""
+    if not solver or _base(solver) not in V2406_SOLVES:
+        return None
+    return _base(solver) in V2406_COMBUSTION
+
+#: v2406 solvers whose own sources ask `<control>.momentumPredictor()`, which guards their
+#: momentum solve (`if (pimple.momentumPredictor()) { solve(UEqn == ...); }`), and the
+#: `fvSolution` dictionary that control reads (generated `momentum_predictor`; the dictionaries
+#: are each control's constructor default, pisoControl.H "PISO", pimpleControl.H "PIMPLE",
+#: simpleControl.H "SIMPLE"). A solver not here never asks it (rhoCentralFoam, the Euler-Euler
+#: solvers): whether it solves a velocity is not decided by the entry. APL-7 asks it.
+V2406_MOMENTUM_PREDICTOR: dict[str, str] = {
+    "DPMDyMFoam": "PIMPLE", "DPMFoam": "PIMPLE", "MPPICDyMFoam": "PIMPLE", "MPPICFoam":
+    "PIMPLE", "MPPICInterFoam": "PIMPLE", "PDRFoam": "PIMPLE", "SRFSimpleFoam": "SIMPLE",
+    "XiDyMFoam": "PIMPLE", "XiEngineFoam": "PIMPLE", "XiFoam": "PIMPLE",
+    "buoyantBoussinesqPimpleFoam": "PIMPLE", "buoyantBoussinesqSimpleFoam": "SIMPLE",
+    "buoyantPimpleFoam": "PIMPLE", "buoyantSimpleFoam": "SIMPLE", "cavitatingDyMFoam": "PIMPLE",
+    "cavitatingFoam": "PIMPLE", "coalChemistryFoam": "PIMPLE", "coldEngineFoam": "PIMPLE",
+    "compressibleInterDyMFoam": "PIMPLE", "compressibleInterFilmFoam": "PIMPLE",
+    "compressibleInterFoam": "PIMPLE", "compressibleInterIsoFoam": "PIMPLE",
+    "compressibleMultiphaseInterFoam": "PIMPLE", "driftFluxFoam": "PIMPLE", "engineFoam":
+    "PIMPLE", "fireFoam": "PIMPLE", "icoFoam": "PISO", "icoReactingMultiphaseInterFoam":
+    "PIMPLE", "interCondensatingEvaporatingFoam": "PIMPLE", "interFoam": "PIMPLE",
+    "interIsoFoam": "PIMPLE", "interMixingFoam": "PIMPLE", "interPhaseChangeDyMFoam": "PIMPLE",
+    "interPhaseChangeFoam": "PIMPLE", "kinematicParcelFoam": "PIMPLE", "mhdFoam": "PISO",
+    "multiphaseInterFoam": "PIMPLE", "nonNewtonianIcoFoam": "PISO", "overBuoyantPimpleDyMFoam":
+    "PIMPLE", "overCompressibleInterDyMFoam": "PIMPLE", "overInterDyMFoam": "PIMPLE",
+    "overInterPhaseChangeDyMFoam": "PIMPLE", "overPimpleDyMFoam": "PIMPLE",
+    "overRhoPimpleDyMFoam": "PIMPLE", "overRhoSimpleFoam": "SIMPLE", "overSimpleFoam": "SIMPLE",
+    "pimpleFoam": "PIMPLE", "pisoFoam": "PISO", "potentialFreeSurfaceDyMFoam": "PIMPLE",
+    "potentialFreeSurfaceFoam": "PIMPLE", "reactingFoam": "PIMPLE",
+    "reactingHeterogenousParcelFoam": "PIMPLE", "reactingParcelFoam": "PIMPLE",
+    "rhoPimpleAdiabaticFoam": "PIMPLE", "rhoPimpleFoam": "PIMPLE", "rhoReactingBuoyantFoam":
+    "PIMPLE", "rhoReactingFoam": "PIMPLE", "shallowWaterFoam": "PIMPLE", "simpleFoam": "SIMPLE",
+    "sonicDyMFoam": "PIMPLE", "sonicFoam": "PIMPLE", "sprayDyMFoam": "PIMPLE", "sprayFoam":
+    "PIMPLE", "twoLiquidMixingFoam": "PIMPLE"
+}
+#: The default `solutionControl::read` reads `momentumPredictor` with when the dictionary does not
+#: write it (solutionControl.C: `solutionDict.getOrDefault("momentumPredictor", true)`;
+#: generated `controls.solutionControl.momentumPredictor_default`).
+MOMENTUM_PREDICTOR_DEFAULT = True
+
+#: TRD APL-13 (T-BASELINE-1): what an unwritten value is when the solver reads it, from v2406's
+#: own sources (generated `defaults.values`, `scripts/v2406_solvers.py`): {value: (its default,
+#: the file and line that read it)}. `REQUIRED`: read with `get`/`readEntry`, no default (the
+#: solver stops without it); `UNBOUNDED`: a default that is a name, never a number (`GREAT`),
+#: which bounds nothing. `PISO` reads its correctors in `pimpleControl::read` (`pisoControl::read`
+#: returns it); every loop's `nNonOrthogonalCorrectors` and `momentumPredictor` are
+#: `solutionControl::read`'s (`loop.`); `solver.` is a linear solver's own dictionary, `alpha.` a
+#: VoF solver's phase-fraction dictionary.
+REQUIRED, UNBOUNDED = "required", "unbounded"
+_SC = "src/finiteVolume/cfdTools/general/solutionControl/"
+_INC = "src/finiteVolume/cfdTools/general/include/"
+_LDU = "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:"
+V2406_DEFAULTS: dict[str, tuple[object, str]] = {
+    "PIMPLE.nCorrectors": (1, _SC + "pimpleControl/pimpleControl.C:49"),
+    "PIMPLE.nOuterCorrectors": (1, _SC + "pimpleControl/pimpleControl.C:48"),
+    "PISO.nCorrectors": (1, _SC + "pimpleControl/pimpleControl.C:49"),
+    "alpha.MULESCorr": (False, _INC + "alphaControls.H:7"),
+    "alpha.cAlpha": (REQUIRED, "src/transportModels/interfaceProperties/interfaceProperties.C:186"),
+    "alpha.nAlphaCorr": (REQUIRED, _INC + "alphaControls.H:3"),
+    "alpha.nAlphaSubCycles": (REQUIRED, _INC + "alphaControls.H:5"),
+    "alpha.nLimiterIter": (3, "src/finiteVolume/fvMatrices/solvers/MULES/MULESTemplates.C:217"),
+    "controlDict.adjustTimeStep": (False, _INC + "readTimeControls.H:36"),
+    "controlDict.maxAlphaCo": (REQUIRED, "applications/solvers/multiphase/VoF/alphaCourantNo.H:36"),
+    "controlDict.maxCo": (1, _INC + "readTimeControls.H:39"),
+    "controlDict.maxDeltaT": (UNBOUNDED, _INC + "readTimeControls.H:42"),
+    "loop.momentumPredictor": (True, _SC + "solutionControl/solutionControl.C:49"),
+    "loop.nNonOrthogonalCorrectors": (0, _SC + "solutionControl/solutionControl.C:47"),
+    "solver.maxIter": (1000, _LDU + "205"),
+    "solver.minIter": (0, _LDU + "204"),
+    "solver.relTol": (0, _LDU + "207"),
+    "solver.tolerance": (1e-06, _LDU + "206"),
+}
+#: The v2406 solvers that read the general `alphaControls.H` (generated `defaults.alpha_controls`;
+#: the others read their own copy, whose defaults are not in `V2406_DEFAULTS`).
+V2406_ALPHA_CONTROLS_GENERAL = frozenset({
+    "MPPICInterFoam", "compressibleInterDyMFoam", "compressibleInterFilmFoam",
+    "compressibleInterFoam", "interFoam", "overCompressibleInterDyMFoam", "overInterDyMFoam",
+})
+#: The v2406 solvers whose sources read `maxAlphaCo` (`alphaCourantNo.H`; generated
+#: `defaults.max_alpha_co`).
+V2406_MAX_ALPHA_CO = frozenset({
+    "MPPICInterFoam", "compressibleInterDyMFoam", "compressibleInterFilmFoam",
+    "compressibleInterFoam", "compressibleInterIsoFoam", "compressibleMultiphaseInterFoam",
+    "icoReactingMultiphaseInterFoam", "interCondensatingEvaporatingFoam", "interFoam",
+    "interMixingFoam", "multiphaseInterFoam", "overCompressibleInterDyMFoam", "overInterDyMFoam",
+    "twoLiquidMixingFoam",
+})
+#: OpenFOAM's `Switch` words and what each switches (Switch.C: its `names`, and the
+#: one-character forms `Switch::parse` reads; case-sensitive; generated `defaults.switch`).
+SWITCH_WORDS: dict[str, bool] = {
+    "0": False, "1": True, "any": True, "f": False, "false": False, "n": False, "no": False,
+    "none": False, "off": False, "on": True, "t": True, "true": True, "y": True, "yes": True,
+}
+#: The interpolation schemes whose constructor from a face flux and a stream reads nothing from
+#: the stream (generated `defaults.stream_ignoring_schemes`, e.g. upwind.H:101): in a convection
+#: term (`Gauss <scheme>`, given the term's flux) a trailing word after them is never read.
+STREAM_IGNORING_SCHEMES = frozenset({
+    "cubic", "downwind", "linear", "midPoint", "pointLinear", "reverseLinear", "upwind",
+})
+#: Where v2406 resolves what the baseline compares (generated `defaults.citations`).
+BASELINE_CITATIONS: dict[str, str] = {
+    "piso.final": "applications/solvers/incompressible/icoFoam/icoFoam.C:144",
+    "piso.read": "src/finiteVolume/cfdTools/general/solutionControl/pisoControl/pisoControl.C:59",
+    "relax.compat": "src/OpenFOAM/matrices/solution/solution.C:82",
+    "relax.equation": "src/OpenFOAM/matrices/solution/solution.C:333",
+    "relax.field": "src/OpenFOAM/matrices/solution/solution.C:326",
+    "relax.final": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1250",
+    "scheme.default": "src/OpenFOAM/matrices/schemes/schemesLookupDetail.C:81",
+    "scheme.none": "src/OpenFOAM/matrices/schemes/schemesLookupDetail.C:114",
+    "solver.final": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1540",
+    "time.setDeltaT": "src/finiteVolume/cfdTools/general/include/setDeltaT.H:38",
+}
+
+#: How a log names each component of a field of a type: `psi.name() +
+#: pTraits<Type>::componentNames[cmpt]` (src/finiteVolume/fvMatrices/fvMatrix/fvMatrixSolve.C).
+COMPONENTS: dict[str, tuple[str, ...]] = {
+    "scalar": (), "vector": ("x", "y", "z"),
+    "symmTensor": ("xx", "xy", "xz", "yy", "yz", "zz"),
+    "tensor": ("xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"),
+    "sphericalTensor": ("ii",),
+}
+
+#: The criteria a run can be stopped on, as `stops_on` names them.
+END_TIME = "endTime"
+SIMPLE_RESIDUAL_CONTROL = "SIMPLE/residualControl"
+PIMPLE_RESIDUAL_CONTROL = "PIMPLE/residualControl"
+
+#: What `residual_kind` answers besides a family of `NON_FLOW_FAMILIES`.
+SOLVED, TURBULENCE, UNKNOWN, UNDETERMINED = "solved", "turbulence", "unknown", "undetermined"
+
+#: The families whose fields live on a region model's own mesh under names a flow uses too
+#: (pyrolysis's `rho` and `h`, the surface film's `Uf`, `hf`, `deltaf`): a name of theirs is
+#: theirs only where the case is known to hold that region (`residual_kind(region_families=)`).
+REGION_FAMILIES = frozenset({"pyrolysis", "surfaceFilm"})
+#: The families whose names no solver's own equations or turbulence model use
+#: (`tests/unit/test_solver_tables2.py` holds that): a name of theirs is not the flow's on any
+#: solver.
+UNAMBIGUOUS_FAMILIES = frozenset(NON_FLOW_FAMILIES) - REGION_FAMILIES
+
+
+@dataclass(frozen=True)
+class SolvedFields:
+    """What a v2406 solver's own equations solve (APL-8): `fields`, name templates; `complete`,
+    False when a library solves some of its equations (`open_by`, the calls); `turbulence`,
+    whether it corrects a turbulence model, whose fields (`TURBULENCE_FIELDS`) are then the
+    flow's too."""
+
+    solver: str
+    fields: tuple[str, ...]
+    complete: bool
+    open_by: tuple[str, ...]
+    turbulence: bool
+
+
+def solved_fields(solver: str | None) -> SolvedFields | None:
+    """The fields `solver` (decoration removed, `_base`) solves; None for a solver v2406 does not
+    build (a custom solver, OpenFOAM.org's `foamRun`): its equations were not read."""
+    if not solver:
+        return None
+    base = _base(solver)
+    if base not in V2406_SOLVES:
+        return None
+    open_by = V2406_SOLVES_OPEN.get(base, ())
+    return SolvedFields(base, V2406_SOLVES[base], not open_by, open_by, base in V2406_TURBULENT)
+
+
+_PLACEHOLDER = re.compile(r"(\{\w+\}|\[|\])")
+
+
+def _template_regex(template: str, phases, species) -> str:
+    """The regular expression a template stands for, its type's components optional."""
+    out = []
+    for part in _PLACEHOLDER.split(template):
+        if part == "[":
+            out.append("(?:")
+        elif part == "]":
+            out.append(")?")
+        elif part == "{phase}":
+            out.append("(?:" + "|".join(map(re.escape, phases)) + ")" if phases else r"\w+")
+        elif part == "{specie}":
+            out.append("(?:" + "|".join(map(re.escape, species)) + ")" if species else r"\w+")
+        elif part == "{energy}":
+            out.append("(?:ha|ea|h|e)")
+        elif part == "{word}":
+            out.append(r"\w+")
+        elif part == "{n}":
+            out.append(r"\d+")
+        else:
+            out.append(re.escape(part))
+    components = COMPONENTS[FIELD_TYPES.get(template, "scalar")]
+    if components:
+        out.append("(?:" + "|".join(components) + ")?")
+    return "".join(out)
+
+
+def names_field(template: str, name: str, phases=None, species=None) -> bool | None:
+    """Whether the log name `name` (`Solving for <name>`) is the field `template` names, or one of
+    its components. None when only the case's species could tell: a `{specie}` template and no
+    `species` given. `phases` and `species`, when given, are the case's own names."""
+    if "{specie}" in template and species is None:
+        return None if re.fullmatch(_template_regex(template, phases, ()), name) else False
+    return re.fullmatch(_template_regex(template, phases, species), name) is not None
+
+
+def residual_kind(solver: str | None, name: str, *, phases=None, species=None,
+                  region_families=()) -> str:
+    """What the log's `Solving for <name>` is, for `solver`: `SOLVED` (a field its own equations
+    solve), `TURBULENCE` (a field of a turbulence model it corrects), a family of
+    `NON_FLOW_FAMILIES` (an `UNAMBIGUOUS_FAMILIES` one on any solver; a `REGION_FAMILIES` one
+    only when named in `region_families`, the region models the case is known to hold),
+    `UNDETERMINED` (it could be a specie, and the case's species were not given), or `UNKNOWN`
+    (none of these, or a solver not read). A name the solver's own set names comes first, so
+    `rho` is fireFoam's own and not its pyrolysis region's."""
+    fields = solved_fields(solver)
+    if fields is None:
+        return UNKNOWN
+    undecided = False
+    for template in fields.fields:
+        if "{specie}" in template and species is None:
+            undecided = undecided or names_field(template, name, phases) is None
+            continue
+        if names_field(template, name, phases, species):
+            return SOLVED
+    if fields.turbulence and any(names_field(t, name, phases) for t in TURBULENCE_FIELDS):
+        return TURBULENCE
+    for family, templates in NON_FLOW_FAMILIES.items():
+        if family in REGION_FAMILIES and family not in region_families:
+            continue
+        for template in templates:
+            if "{specie}" in template and species is None:
+                continue
+            if names_field(template, name, phases, species):
+                return family
+    return UNDETERMINED if undecided else UNKNOWN
+
+
+def is_flow_residual(solver: str | None, name: str, *, phases=None, species=None,
+                     region_families=()) -> bool | None:
+    """Whether `Solving for <name>` is a residual of the flow `solver` solves (its own fields, or
+    its turbulence model's). True or False only on a positive reading: False for a name of a
+    non-flow family (`residual_kind`). None for everything the tables do not place: a solver not
+    read, a name not in its set (a set a library leaves open, a function object's field), a name
+    that could be a specie. A miss is never "not the flow's" (APL-7 reads None as a reading
+    incomplete)."""
+    kind = residual_kind(solver, name, phases=phases, species=species,
+                         region_families=region_families)
+    if kind in (SOLVED, TURBULENCE):
+        return True
+    if kind in NON_FLOW_FAMILIES:
+        return False
+    return None
+
+
+def stops_on(solver: str | None) -> frozenset[str] | None:
+    """The criteria that end a run of `solver`. For a v2406 solver, as its source has them:
+    `END_TIME` for every solver with a time loop (`Time::run`), and `SIMPLE_RESIDUAL_CONTROL` for
+    those that loop on `simple.loop()`; the empty set for one with no time loop (potentialFoam
+    ends after its own fixed iterations); None for one whose loop ends on a library object's own
+    condition (`V2406_LOOP_UNREAD`). For OpenFOAM.org's `foamRun` and `foamMultiRun`
+    (`PIMPLE_CONVERGENCE_SOLVERS`), `END_TIME` and `PIMPLE_RESIDUAL_CONTROL`. The residual
+    criterion is always `residual_control_loop`'s, the one reading of that fact. None for any
+    other solver."""
+    if not solver:
+        return None
+    base = _base(solver)
+    loop = residual_control_loop(base)
+    if base in V2406_SOLVES:
+        if base in V2406_LOOP_UNREAD:
+            return None
+        criteria = set() if base in V2406_NO_TIME_LOOP else {END_TIME}
+    elif base in PIMPLE_CONVERGENCE_SOLVERS:
+        criteria = {END_TIME}
+    else:
+        return None
+    if loop:
+        criteria.add(f"{loop}/residualControl")
+    return frozenset(criteria)
+
+
+def outer_stops_on(solver: str | None) -> frozenset[str] | None:
+    """The criteria that end the outer-corrector loop of a time step of `solver`, and not the
+    run: `PIMPLE_RESIDUAL_CONTROL` for a solver that loops on `pimple.loop()`
+    (`pimpleControl::loop`). None for a solver v2406 does not build."""
+    if not solver or _base(solver) not in V2406_SOLVES:
+        return None
+    return frozenset({PIMPLE_RESIDUAL_CONTROL} if _base(solver) in V2406_PIMPLE_OUTER else ())
+
+
+def stops_on_criterion(solver: str | None, criterion: str) -> bool | None:
+    """Whether a run of `solver` ends when `criterion` (`END_TIME`, `SIMPLE_RESIDUAL_CONTROL`,
+    `PIMPLE_RESIDUAL_CONTROL`) is met: a contract the run is held to (APL-1's `contract`). None
+    for a solver v2406 does not build."""
+    criteria = stops_on(solver)
+    return None if criteria is None else criterion in criteria
+
+
 # ---------------------------------------------------------------- the log's Exec lines
 #: An OpenFOAM banner's `Exec   : <program> <arguments>` line.
-_EXEC_LINE = re.compile(r"^Exec[ \t]*:[ \t]*(\S+)([^\n]*)$", re.M)
+_EXEC_LINE = re.compile(r"^Exec[ \t]*:[ \t]*(\S+)([^\n]*)$", re.MULTILINE)
 #: `nProcs : N` in a banner: printed by a parallel run only.
-_NPROCS = re.compile(r"^nProcs[ \t]*:[ \t]*(\d{1,9})", re.M)
+_NPROCS = re.compile(r"^nProcs[ \t]*:[ \t]*(\d{1,9})", re.MULTILINE)
 #: How far past its Exec line a banner's `nProcs` is looked for (a banner is about 12 lines).
 _BANNER = 2000
 

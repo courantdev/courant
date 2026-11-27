@@ -85,9 +85,91 @@ class RunInfoV2(BaseModel):
     inputs: tuple[InputFile, ...]
 
 
+class Advisory(BaseModel):
+    """TRD APL-5: a rule of practice that found something and did not decide this run, with what
+    it found and why it did not decide (`courant.verify.applicability.Advisory`). `value` and
+    `threshold` are numbers written as the reasons write them (`schema.num`)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    bar: str | None
+    severity: str
+    value: str | None
+    threshold: str | None
+    why: str
+
+
+class CoverageItem(BaseModel):
+    """A check that decided: its code and its bar (null for a one-bar id)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    bar: str | None
+
+
+class AbstainedItem(BaseModel):
+    """A check that abstained, and why (`applies`' reason)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    bar: str | None
+    reason: str
+
+
+class ApartField(BaseModel):
+    """A residual of a family that is not the flow's, and its family (APL-9)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    field: str
+    family: str
+
+
+class ReadingBlock(BaseModel):
+    """The gate's own reading of the run (APL-7, `courant.verify.reading.Reading`): whether it is
+    complete, what was not read, the residuals the solver tables do not place, and those set
+    apart."""
+
+    model_config = ConfigDict(frozen=True)
+
+    complete: bool
+    missing: tuple[str, ...]
+    unplaced: tuple[str, ...]
+    apart: tuple[ApartField, ...]
+
+
+class CoverageBlock(BaseModel):
+    """TRD APL-5 (docs/specs/spec-applicability.md D5, D7): what the verdict rests on. The case's
+    fingerprint (`courant.fingerprint/1`, or `{"source": "view"}` with no case directory); the
+    zone (3: the reading incomplete; else null where applicability was not assessed, which
+    `not_assessed` says; else 1, a measured kind, or 2, the reading complete and the kind not
+    measured); the measured kind, why (`envelope_reason`, the reason every rule of practice the
+    envelope kept from deciding gives), whose membership facts it was asked of
+    (`membership_source`: the run's, or a binding specification's pinned ones) and which of the
+    kind's facts were not read and matched as wildcards (`membership_unread`); the checks that
+    decided and those that abstained with their reasons; the reading."""
+
+    model_config = ConfigDict(frozen=True)
+
+    fingerprint: dict
+    zone: Literal[1, 2, 3] | None
+    envelope_kind: str | None
+    envelope_reason: str | None
+    membership_source: Literal["run", "specification"] | None
+    membership_unread: tuple[str, ...]
+    decided: tuple[CoverageItem, ...]
+    abstained: tuple[AbstainedItem, ...]
+    not_assessed: str | None
+    reading: ReadingBlock
+
+
 class VerdictV2(BaseModel):
     """The verdict, version 2 (§32). Field for field version 1, plus `basis`, `run.fork` and
-    `run.solver_version`, with `verdict` in version 2's words."""
+    `run.solver_version`, with `verdict` in version 2's words; under `verdict.coverage`
+    (`--checks next`, TRD APL-5) also `advisories` and `coverage`, absent otherwise."""
 
     model_config = ConfigDict(frozen=True, populate_by_name=True)
 
@@ -105,6 +187,10 @@ class VerdictV2(BaseModel):
     stats: Stats
     convergence: ConvergenceBlock | None = None
     conformance: ConformanceBlock | None = None
+    #: TRD APL-5, under `verdict.coverage` only: absent, never null, from a default verdict, so
+    #: its bytes do not change (GATE-13).
+    advisories: tuple[Advisory, ...] | None = None
+    coverage: CoverageBlock | None = None
 
     @property
     def accepted(self) -> bool:
@@ -116,19 +202,23 @@ class VerdictV2(BaseModel):
 
     def to_json(self) -> str:
         """Canonical JSON (VER-9). An absent convergence or conformance block is left out, as in
-        version 1."""
+        version 1, and so are absent advisories and coverage (APL-5)."""
         data = self.model_dump(mode="json", by_alias=True)
-        for key in ("convergence", "conformance"):
+        for key in ("convergence", "conformance", "advisories", "coverage"):
             if data.get(key) is None:
                 data.pop(key, None)
         return canonical_json(data)
 
     def to_v1(self) -> Verdict:
-        """The same decision as `courant.verdict/1`, byte for byte what version 1 wrote."""
+        """The same decision as `courant.verdict/1`, byte for byte what version 1 wrote: version
+        2's own fields (the insufficient reason, and APL-5's advisories, coverage and each
+        reason's bar and criterion) are not carried."""
         not_assessed = self.not_assessed
         if self.basis == "validity" and not_assessed and not_assessed[-1] == sentences.NO_SPEC:
             not_assessed = not_assessed[:-1]
-        reasons = tuple(r for r in self.reasons if r.kind != "insufficient")
+        reasons = tuple(r if r.bar is None and r.criterion is None
+                        else r.model_copy(update={"bar": None, "criterion": None})
+                        for r in self.reasons if r.kind != "insufficient")
         return Verdict(
             tool=self.tool,
             run=RunInfo(id=self.run.id, source=self.run.source, solver=self.run.solver,
@@ -169,7 +259,8 @@ TRUNCATED_LOG_VALUE = "exit code unknown, inferred: the log does not end in End"
 
 
 def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, *,
-                        fork: str | None = None, solver_version: str | None = None) -> Reason:
+                        fork: str | None = None, solver_version: str | None = None,
+                        not_read: str | None = None) -> Reason:
     """GATE-4. The one reason an `insufficient` verdict carries: a code from the closed table
     in `sentences.INSUFFICIENT`, its fixed sentence, and (where the evidence is in the verdict)
     the hashes, the items or the version it rests on. A rule outside the table raises."""
@@ -183,8 +274,11 @@ def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, 
         threshold, value = conformance.locked_sha256, conformance.spec_sha256
     elif conformance is not None and entry.name == "spec_value_unreadable":
         value = ", ".join(i.name for i in conformance.items if i.conforms is None) or None
-    elif entry.name == "unsupported_version":          # VER-5.10: what was read, against the set
+    elif entry.name in ("unsupported_version", "unread_version"):
+        # VER-5.10 and VER-5.18: what was read (None, or half of it, when unread), against the set
         threshold, value = forks.measured_label(), forks.label(fork, solver_version)
+    elif entry.name == "reading_incomplete":           # VER-5.17: what was not read (APL-7)
+        value = not_read
     return Reason(code=entry.code, kind="insufficient", severity="major", summary=entry.sentence,
                   input=entry.input, method=entry.method, threshold=threshold, value=value)
 
@@ -201,8 +295,10 @@ def to_v2(v1: Verdict, *, extracted: bool = False, fork: str | None = None,
     if v1.verdict == "NOT_ASSESSABLE":
         # After the conformance reasons, which VER-6 sorts first, and before everything else.
         lead = sum(1 for _ in itertools.takewhile(lambda r: r.kind == "conformance", reasons))
-        reasons = (*reasons[:lead], insufficient_reason(v1.rule, v1.conformance, fork=fork,
-                                                        solver_version=solver_version),
+        reasons = (*reasons[:lead], insufficient_reason(
+            v1.rule, v1.conformance, fork=fork, solver_version=solver_version,
+            not_read=sentences.reading_missing_in(v1.not_assessed)
+            if v1.rule == "VER-5.17" else None),
                    *reasons[lead:])
     return VerdictV2(
         tool=v1.tool,
@@ -245,6 +341,8 @@ def load_verdict(data: str | bytes | Mapping) -> VerdictV2:
 #: Version 1's model, under the name readers of both majors use.
 VerdictV1 = Verdict
 
-__all__ = ["EXIT", "FROM_V1", "SCHEMAS", "SCHEMA_V1", "SCHEMA_V2", "TO_V1", "AnyVerdict", "Basis",
-           "Decision", "RunInfoV2", "VerdictV1", "VerdictV2", "VerdictValue", "as_v1", "as_v2",
-           "basis_of", "extracted_unconfirmed", "in_schema", "load_verdict", "to_v2"]
+__all__ = ["EXIT", "FROM_V1", "SCHEMAS", "SCHEMA_V1", "SCHEMA_V2", "TO_V1", "AbstainedItem",
+           "Advisory", "AnyVerdict", "ApartField", "Basis", "CoverageBlock", "CoverageItem",
+           "Decision", "ReadingBlock", "RunInfoV2", "VerdictV1", "VerdictV2", "VerdictValue",
+           "as_v1", "as_v2", "basis_of", "extracted_unconfirmed", "in_schema", "load_verdict",
+           "to_v2"]

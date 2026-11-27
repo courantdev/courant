@@ -9,7 +9,7 @@ from courant.ctest.judges import make
 from courant.ctest.judges.llm import PROMPT_VERSION, LLMJudge, judge_request
 from courant.ctest.schema import JudgeAnswer
 from courant.ctest.score import misses, score
-from courant.ctest.splits import HELD_OUT_FAMILIES_V0, split_of
+from courant.ctest.splits import HELD_OUT_FAMILIES, split_of
 
 
 def run(judge_spec: str, split: str = "all", client=None, measurement: str | None = None,
@@ -47,7 +47,7 @@ def run(judge_spec: str, split: str = "all", client=None, measurement: str | Non
         "benchmark": "courant-test/judge-v0",
         "judge": judge.name,
         "split": split,
-        "held_out_families": list(HELD_OUT_FAMILIES_V0),
+        "held_out_families": list(HELD_OUT_FAMILIES),  # the split split_of scores by (CERT-2)
         "scorecard": score(tasks, labels, answers),
         "misses": misses(tasks, labels, answers),
         "answers": [a.model_dump(mode="json") for a in answers],

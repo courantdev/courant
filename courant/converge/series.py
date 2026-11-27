@@ -52,8 +52,6 @@ _IGNORED = re.compile(r"minmax", re.I)
 _ENTRY = re.compile(r"\(([^()]*)\)|(\S+)")
 _GROUP = re.compile(r"(\w+)\(([^()]*\s[^()]*)\)")
 _COMPONENT = re.compile(r"^(.+)_([xyz])$")
-_NPROCS = re.compile(r"^nProcs\s*:\s*(\d+)", re.M)
-_EXEC = re.compile(r"^Exec\s*:\s*(\S+)", re.M)
 
 
 def _is_number(name: str) -> bool:
@@ -391,16 +389,24 @@ def from_events(events, *, first_solve: bool = False) -> tuple[dict[str, list[fl
     return residuals, Clock(times, clock_s, exec_s), len(times)
 
 
-def ranks_from_log(log_text: str) -> tuple[int, str]:
-    m = _NPROCS.search(log_text[:20000])
-    if m:
-        return int(m.group(1)), "log_nprocs"
+def ranks_from_log(log_text: str, *, deep: bool = False) -> tuple[int, str]:
+    """The banner's `nProcs` (`courant.forks.nprocs`: in the log's first 20,000 characters, as
+    in 0.7.x; with `deep`, `version.banner_depth` behind `--checks next`, in the banner's own
+    lines past a cluster's preamble too), else a serial run's 1."""
+    from courant import forks
+
+    n = forks.nprocs(log_text, deep=deep)
+    if n is not None:
+        return n, "log_nprocs"
     return 1, "serial"
 
 
-def solver_from_log(log_text: str) -> str | None:
-    m = _EXEC.search(log_text[:20000])
-    return m.group(1) if m else None
+def solver_from_log(log_text: str, *, deep: bool = False) -> str | None:
+    """The program the log's first `Exec :` line names (`courant.forks.exec_program`, `deep` as
+    for `ranks_from_log`)."""
+    from courant import forks
+
+    return forks.exec_program(log_text, deep=deep)
 
 
 def regime_of(config, solver: str | None, clock: Clock,
@@ -504,12 +510,14 @@ def assess_case(case_dir: str | Path | None, *, log_text: str, events, config=No
     from courant.verify.schema import manifest, merge
 
     from courant.verification.convergence import reads_first_solve
+    from courant.verify.checks import BANNER_DEPTH, enabled
 
     residuals, clock, steps = from_events(
         events, first_solve=reads_first_solve(config, checks, events=events))
-    solver = solver or solver_from_log(log_text)
+    deep = enabled(BANNER_DEPTH, checks)           # P-BANNER-DEPTH, behind --checks next
+    solver = solver or solver_from_log(log_text, deep=deep)
     regime, basis, conflict = regime_of(config, solver, clock, checks)
-    ranks, ranks_basis = ranks_from_log(log_text)
+    ranks, ranks_basis = ranks_from_log(log_text, deep=deep)
     how, last = ended_by(events, exit_code)
     if case_dir:
         with recording(case_dir) as reads:

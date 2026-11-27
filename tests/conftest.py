@@ -27,21 +27,87 @@ def pytest_configure(config):
 os.environ["COURANT_NO_DOTENV"] = "1"
 
 
+#: The names 0.7.x shipped behind `--checks next` tagged "0.7.0" (on 24 Nov 2026, 10); every other
+#: name 0.8.0 promoted was tagged "0.8.0" (`checks_as_070`).
+NEXT_070_TAGGED_070 = frozenset({
+    "cfl.steady", "residual.control.floor", "physics.laminar_unstable.regime",
+    "conservation.energy.wallheatflux", "spec.directives", "case.zero_unlisted", "case.regions",
+    "log.post_process", "monitors.per_patch", "silentbench.executed.verdict_end"})
+
+
 @pytest.fixture
-def checks_as_060(monkeypatch):
+def checks_as_070(monkeypatch):
+    """0.7.x's default, for a test of the behaviour a name promoted at 0.8.0 had switched off
+    (GATE-13), as `checks_as_060` is for 0.7.0's promotions.
+
+    0.8.0 turned on by default 29 of the 31 names RRD RM-40 measured under `--checks next`
+    (`courant.verify.checks.PROMOTED`, tagged "0.8.0"; S, 25 Nov 2026). `NEXT` still holds 6,
+    and they stay there under this fixture: `decide.applicability` and `verdict.coverage`
+    (applicability stays opt-in, S's decision of the same day) and the four merged after
+    RM-40's freeze, which it did not measure. Each code
+    path still asks `enabled` and still has its off branch; the tests of that branch, and the
+    tests of another behaviour written against 0.7.x's default, run with those names put back in
+    `NEXT` with the tag 0.7.x gave them ("0.7.0" or "0.8.0") and `PROMOTED` as 0.7.x had it
+    (`tests/unit/test_checks_next.py` holds that this gives 0.7.x's `NEXT`). What 0.8.0's
+    default gives on the committed runs is `test_checks_next.py`'s; each name's `next` tests are
+    its on-by-default tests."""
+    apply_checks_as_070(monkeypatch)
+
+
+def apply_checks_as_070(monkeypatch) -> None:
+    """`checks_as_070`'s patch, for a fixture of a wider scope (`pytest.MonkeyPatch.context()`)."""
+    from courant.verify import checks
+
+    back = {name: ("0.7.0" if name in NEXT_070_TAGGED_070 else "0.8.0")
+            for name, v in checks.PROMOTED.items() if v == "0.8.0"}
+    monkeypatch.setattr(checks, "NEXT", {**back, **checks.NEXT})
+    monkeypatch.setattr(checks, "PROMOTED",
+                        {name: v for name, v in checks.PROMOTED.items() if v != "0.8.0"})
+
+
+@pytest.fixture
+def checks_as_060(checks_as_070, monkeypatch):
     """0.6.0's default, for a test of the behaviour a promoted name had switched off (GATE-13).
 
     0.7.0 turned on by default every name 0.6.0 shipped behind `--checks next`
-    (`courant.verify.checks.PROMOTED`). Each code path still asks `enabled` and still has its
-    off branch, which `checks.PROMOTE_MASS_FLUX_PHI` (or any later hold) reaches; the tests of
-    that branch, written as "under the default", run with the promoted names put back in `NEXT`,
-    tagged "0.6.0", exactly as 0.6.0 shipped them (`tests/unit/test_checks_next.py` holds that
-    this gives 0.6.0's `NEXT`). What 0.7.0's default gives on the committed runs is
+    (`courant.verify.checks.PROMOTED`, tagged "0.7.0"). Each code path still asks `enabled` and
+    still has its off branch, which `checks.PROMOTE_MASS_FLUX_PHI` (or any later hold) reaches;
+    the tests of that branch, written as "under the default", run with the promoted names put
+    back in `NEXT`, tagged "0.6.0", exactly as 0.6.0 shipped them, on top of 0.7.x's `NEXT`
+    (`checks_as_070`: the names 0.8.0 promoted are off too, as they were in 0.6.0, where none
+    existed or each was off; `tests/unit/test_checks_next.py` holds that this gives 0.6.0's
+    `NEXT` beside 0.7.x's). What 0.7.0's default gave on the committed runs is
     `test_checks_next.py`'s; each name's `next` tests are its on-by-default tests."""
     from courant.verify import checks
 
     monkeypatch.setattr(checks, "NEXT", {**{name: "0.6.0" for name in checks.PROMOTED},
                                          **checks.NEXT})
+
+
+#: The wheel identity `released_wheel` stands in for (`courant.verify.checks.wheel_sha256`).
+RELEASED_WHEEL = "e" * 64
+#: The harness identity it stands in for (`courant.verify.checks.harness_sha256`).
+RELEASED_HARNESS = "d" * 64
+
+
+@pytest.fixture
+def released_wheel(monkeypatch):
+    """This build as a released wheel, installed, for a test that draws, judges or scores a
+    SilentBench version 2 round (TRD SB-27): the round pins the check set of a released version
+    and its wheel (`courant.verify.checks.check_set`), and a development build, a source checkout
+    or an editable install, which every test runs from, names none. The version is the release
+    this build is or leads to (`courant.release.release_base`, unchanged on a release), the
+    wheel's identity `RELEASED_WHEEL` and the harness beside it `RELEASED_HARNESS`; `tests/unit/test_sb_rounds.py` tests `wheel_sha256`
+    itself, on an installed distribution, and the refusals this fixture steps past. Returns the
+    identity."""
+    import courant
+    from courant.release import release_base
+    from courant.verify import checks
+
+    monkeypatch.setattr(courant, "__version__", release_base(courant.__version__))
+    monkeypatch.setattr(checks, "wheel_sha256", lambda: RELEASED_WHEEL)
+    monkeypatch.setattr(checks, "harness_sha256", lambda: RELEASED_HARNESS)
+    return RELEASED_WHEEL
 
 
 @pytest.fixture(autouse=True)
@@ -63,3 +129,35 @@ def _isolated_environment(tmp_path_factory):
     yield
     os.environ.clear()
     os.environ.update(snapshot)
+
+
+@pytest.fixture
+def without_applicability(monkeypatch):
+    """`--checks next` with `decide.applicability` (TRD APL-3, APL-4; T-APPLIES-1) off, for a test of
+    another behaviour that observes it through a rule of practice on a case no measured kind has
+    (a CHT case, a buoyant or passive-scalar solver's case, a synthetic box): there the switch
+    makes such a rule an advisory, by design (docs/specs/spec-applicability.md D7, zone 2;
+    `tests/unit/test_applies.py`). A law or a contract decides with the switch on, so a test
+    whose reject rests on one is not marked (a search for `without_applicability` lists each test
+    marked)."""
+    from courant.verify import checks
+
+    real = checks.enabled
+    monkeypatch.setattr(checks, "enabled", lambda name, mode="default": (
+        False if name == checks.DECIDE_APPLICABILITY else real(name, mode)))
+
+
+@pytest.fixture
+def without_version_unread(monkeypatch):
+    """`--checks next` with `version.unread` (TRD VER-5.18, P-BANNER-DEPTH) off, for a test of
+    another behaviour whose synthetic log carries no OpenFOAM banner: under the switch such a log's
+    accept is `insufficient` (an unread version is not the measured set), by design. A
+    Foundation-shaped log cannot take an ESI banner either: a read version 11 is outside the
+    measured set (VER-5.10). VER-5.18 itself is tested in `tests/unit/test_banner_depth.py` and
+    `tests/unit/test_banner_readers.py` (a search for `without_version_unread` lists each test
+    marked)."""
+    from courant.verify import checks
+
+    real = checks.enabled
+    monkeypatch.setattr(checks, "enabled", lambda name, mode="default": (
+        False if name == checks.VERSION_UNREAD else real(name, mode)))

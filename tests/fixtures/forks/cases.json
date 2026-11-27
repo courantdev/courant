@@ -1,0 +1,140 @@
+{
+  "schema": "courant.fork-fixtures/1",
+  "about": "TRD ADP-2 (T-FORK-FIX): the runs whose logs become tests/fixtures/forks/<version>/<run>/, per fork and version, healthy and faulted. scripts/fork_fixtures.py reads this file and nothing else to decide what to run. Every path, file name, key and log form here was read from the version's own sources on the date below (the `sources` of each version); none is assumed from another version. Faults are the certification fault catalog's, by id; where a Foundation version keeps the same entry in a renamed file (transportProperties is physicalProperties, turbulenceProperties is momentumTransport, read from each version's tutorial), `remap` names the file and `set` the value in that file's own form.",
+  "read_on": "2026-11-23",
+  "in_scope_because": "TRD ADP-2: ESI v2406 (measured) and v2606 (current ESI release, 26 Jun 2026); the Foundation version FoamBench pins (10: 'We use OpenFOAM v10 for all experiments', CFDLLMBench, arXiv 2509.20374v2, section 4.1; Foam-Agent's README: 'Foundation v10 by default') and the Foundation's current release (14: github.com/OpenFOAM/OpenFOAM-14 exists, OpenFOAM-dev's next).",
+  "runs": [
+    {"id": "laminar_cavity__healthy", "case": "laminar_cavity", "fault": null, "expect_end": true},
+    {"id": "laminar_cavity__cfl_blowup", "case": "laminar_cavity", "fault": "cfl_blowup", "expect_end": null},
+    {"id": "laminar_cavity__missing_dict", "case": "laminar_cavity", "fault": "missing_dict", "expect_end": false},
+    {"id": "laminar_cavity__transport_units", "case": "laminar_cavity", "fault": "transport_units", "expect_end": null},
+    {"id": "ras_cavity__healthy", "case": "ras_cavity", "fault": null, "expect_end": true},
+    {"id": "ras_cavity__laminar_on_turbulent", "case": "ras_cavity", "fault": "laminar_on_turbulent", "expect_end": null},
+    {"id": "steady_pitzdaily__healthy", "case": "steady_pitzdaily", "fault": null, "expect_end": true},
+    {"id": "steady_pitzdaily__over_relaxation", "case": "steady_pitzdaily", "fault": "over_relaxation", "expect_end": null},
+    {"id": "compressible_cavity__healthy", "case": "compressible_cavity", "fault": null, "expect_end": true},
+    {"id": "vof_dambreak__healthy", "case": "vof_dambreak", "fault": null, "expect_end": true},
+    {"id": "vof_dambreak__max_co_too_high", "case": "vof_dambreak", "fault": "max_co_too_high", "expect_end": null},
+    {"id": "buoyant_hotroom__healthy", "case": "buoyant_hotroom", "fault": null, "expect_end": true}
+  ],
+  "versions": {
+    "esi-v2406": {
+      "fork": "esi",
+      "solver_version": "v2406",
+      "image": {
+        "reference": "opencfd/openfoam-default:2406",
+        "lock_name": "openfoam-esi-2406",
+        "how": "already pinned in packaging/images.lock; pulled on the box by that digest",
+        "compressed_bytes": {"linux/amd64": 470831045, "linux/arm64": 380638714}
+      },
+      "bashrc": "/usr/lib/openfoam/openfoam2406/etc/bashrc",
+      "tutorials": {"in_image": true},
+      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam"]},
+      "sources": [
+        "the certification harness's environment script and certification/corpus/ (the committed v2406 runs); the time line read_in: the first `Time = ` line of each solver's healthy corpus log (certification/corpus/<matrix_case>__healthy.log.gz), bare for all six",
+        "hub.docker.com/v2/repositories/opencfd/openfoam-default/tags (2406, read 2026-11-23)"
+      ],
+      "cases": {
+        "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},
+        "ras_cavity": {"matrix_case": "pisoFoam_RAS_cavity", "tutorial": "incompressible/pisoFoam/RAS/cavity", "pre": ["blockMesh", "topoSet"], "solver": "pisoFoam", "end_time": "0.5", "write_interval": "100"},
+        "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
+        "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": "100"},
+        "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"}
+      },
+      "faults": {}
+    },
+    "esi-v2606": {
+      "fork": "esi",
+      "solver_version": "v2606",
+      "image": {
+        "reference": "opencfd/openfoam-run:2606",
+        "lock_name": "openfoam-esi-2606",
+        "how": "pulled on the box by tag, then pinned by the digest docker reports (fork_fixtures.py lock-entry); opencfd/openfoam-default has no 2606 tag (its newest is 2512, 2026-01-23), so the runtime image is the only v2606 image OpenCFD publishes",
+        "compressed_bytes": {"linux/amd64": 279045672, "linux/arm64": 263266124}
+      },
+      "bashrc": "/usr/lib/openfoam/openfoam2606/etc/bashrc",
+      "tutorials": {
+        "in_image": false,
+        "why": "Docker Hub's description of opencfd/openfoam-run: 'NO source code or build tools', 'NO tutorials'",
+        "source": "gitlab.com/openfoam/core/openfoam, tag OpenFOAM-v2606, commit 481094fdf34f11ed6d0d603ee59a858a0124236d: its tutorials/ tree, fetched on the box and mounted read-only at /tutorials (--tutorials)",
+        "commit": "481094fdf34f11ed6d0d603ee59a858a0124236d"
+      },
+      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam"]},
+      "sources": [
+        "gitlab.com/openfoam/core/openfoam @ OpenFOAM-v2606: applications/solvers/incompressible/icoFoam/icoFoam.C:97 'Info<< \"Time = \" << runTime.timeName()'; src/OpenFOAM/global/argList/argList.C:1330 'Build  : '; META-INFO/api-info 'api=2606'; the same `Info<< \"Time = \" << runTime.timeName()` in applications/solvers/incompressible/pisoFoam/pisoFoam.C, incompressible/simpleFoam/simpleFoam.C, compressible/rhoPimpleFoam/rhoPimpleFoam.C, multiphase/interFoam/interFoam.C and heatTransfer/buoyantPimpleFoam/buoyantPimpleFoam.C (read 2026-11-23)",
+        "gitlab.com/openfoam/core/openfoam @ OpenFOAM-v2606: the six tutorial directories below listed through the repository tree API (2026-11-23), each as the v2406 matrix names it",
+        "hub.docker.com/v2/repositories/opencfd/openfoam-run/tags (2606, 2026-06-23) and opencfd/openfoam-default/tags (newest 2512)"
+      ],
+      "cases": {
+        "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},
+        "ras_cavity": {"matrix_case": "pisoFoam_RAS_cavity", "tutorial": "incompressible/pisoFoam/RAS/cavity", "pre": ["blockMesh", "topoSet"], "solver": "pisoFoam", "end_time": "0.5", "write_interval": "100"},
+        "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
+        "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": "100"},
+        "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"}
+      },
+      "faults": {}
+    },
+    "foundation-10": {
+      "fork": "foundation",
+      "solver_version": "10",
+      "image": {
+        "reference": "openfoam/openfoam10-paraview510:10",
+        "lock_name": "openfoam-foundation-10",
+        "platforms": ["linux/amd64"],
+        "compressed_bytes": {"linux/amd64": 967266176},
+        "how": "pulled on the box by tag, then pinned by the digest docker reports (fork_fixtures.py lock-entry). Tags 10 and latest name one image, linux/amd64 only (Docker Hub, read 2026-11-23), so the box must be x86_64. The image the Foundation's own launcher runs: dl.openfoam.org/docker/openfoam10-linux, docker_image=\"openfoam/openfoam$ver-paraview$paraview_vers\" with paraview_vers=510 by default"
+      },
+      "bashrc": "/opt/openfoam10/etc/bashrc",
+      "tutorials": {"in_image": true},
+      "time_line": {"suffix": "s", "form": "Time = 0.005s", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantFoam"]},
+      "sources": [
+        "github.com/OpenFOAM/OpenFOAM-10 @ 89f925dc708d068f84f51e8317e3bebcda64f5cb: applications/solvers/incompressible/icoFoam/icoFoam.C:33 'Info<< \"Time = \" << runTime.userTimeName()'; src/OpenFOAM/db/Time/Time.C:694 userTimeName() = timeName(userTimeValue()) + userTime_->unit(); src/OpenFOAM/db/Time/userTime/realTime/realTime.C:39 unit() returns \"s\"; src/OpenFOAM/global/argList/argList.C:553 'Build  : '; the same `Info<< \"Time = \" << runTime.userTimeName()` in applications/solvers/incompressible/pisoFoam/pisoFoam.C, incompressible/simpleFoam/simpleFoam.C, compressible/rhoPimpleFoam/rhoPimpleFoam.C, multiphase/interFoam/interFoam.C and heatTransfer/buoyantFoam/buoyantFoam.C (read 2026-11-23)",
+        "github.com/OpenFOAM/OpenFOAM-10 @ 89f925dc: the tutorial directories below; constant/physicalProperties 'nu [0 2 -1 0 0 0 0] 0.01;' (icoFoam/cavity/cavity); constant/momentumTransport 'simulationType RAS;' (pisoFoam/RAS/cavity, no topoSetDict); system/fvSolution relaxationFactors/equations U and \".*\" (simpleFoam/pitzDaily); pitzDaily/Allrun 'runApplication blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily'; damBreak/damBreak ships 0/alpha.water.orig, and the Foundation's own damBreak/Allrun copies it to 0/alpha.water before setFields (damBreakFine); buoyantFoam/hotRoom/Allrun runs blockMesh, setFields, buoyantFoam; damBreak controlDict has maxCo 1",
+        "openfoam.org/download/10-ubuntu: 'source /opt/openfoam10/etc/bashrc'"
+      ],
+      "cases": {
+        "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},
+        "ras_cavity": {"matrix_case": "pisoFoam_RAS_cavity", "tutorial": "incompressible/pisoFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "pisoFoam", "end_time": "0.5", "write_interval": "100"},
+        "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
+        "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": null},
+        "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "stage": [{"copy_if_missing": ["0/alpha.water.orig", "0/alpha.water"]}], "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantFoam", "end_time": null, "write_interval": "200"}
+      },
+      "faults": {
+        "transport_units": {"remap": {"constant/transportProperties": "constant/physicalProperties"}},
+        "laminar_on_turbulent": {"remap": {"constant/turbulenceProperties": "constant/momentumTransport"}}
+      }
+    },
+    "foundation-14": {
+      "fork": "foundation",
+      "solver_version": "14",
+      "image": {
+        "reference": null,
+        "lock_name": "openfoam-foundation-14",
+        "how": "built on the box from tests/fixtures/forks/foundation-14.Dockerfile (Ubuntu by digest plus the Foundation's openfoam14 apt package, at a version given as a build argument and recorded as a label), and run by its local image id. The Foundation publishes no OpenFOAM image after 11 on Docker Hub (hub.docker.com/v2/repositories/openfoam: openfoam11-paraview510 is the newest, 2024-06-12); openfoam.org/download/14-ubuntu installs it with 'sudo apt -y install openfoam14' into /opt/openfoam14"
+      },
+      "bashrc": "/opt/openfoam14/etc/bashrc",
+      "tutorials": {"in_image": true},
+      "time_line": {"suffix": "s", "form": "Time = 0.005s", "read_in": ["icoFoam", "foamRun"]},
+      "sources": [
+        "github.com/OpenFOAM/OpenFOAM-14 @ 64cfdf5481e156d52872271e913b273260375e84: applications/solvers/foamRun/foamRun.C 'Info<< \"Time = \" << runTime.userTimeName()'; src/OpenFOAM/db/Time/Time.C:707 userTimeName() = timeName(userTimeValue()) + userTime_->unitName(); src/OpenFOAM/db/Time/userTime/realTime/realTime.C:39 unitName() returns \"s\"; src/OpenFOAM/global/argList/argList.C:548 'Build  : '; applications/legacy/incompressible/icoFoam/icoFoam.C prints the same `Info<< \"Time = \" << runTime.userTimeName()` (read 2026-11-23)",
+        "github.com/OpenFOAM/OpenFOAM-14 @ 64cfdf5: the tutorial directories below; controlDicts name 'solver incompressibleFluid;' / 'solver fluid;' / 'solver incompressibleVoF;' and no application, so foamRun runs them (bin/tools/RunFunctions getApplication: 'solver' means foamRun); a case with no Allrun runs blockMesh then the application (bin/foamRunTutorials); legacy/incompressible/icoFoam/cavity/cavity constant/physicalProperties 'nu 0.01;' with no dimensions; incompressibleFluid/cavity constant/momentumTransport 'simulationType RAS;'; incompressibleFluid/pitzDailySteady/Allrun 'runApplication blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily' and its fvSolution relaxationFactors/equations U and \".*\"; incompressibleVoF/damBreakLaminar controlDict maxCo 1 and no setFieldsDict; fluid/hotRoom has no setFieldsDict",
+        "openfoam.org/download/14-ubuntu: package openfoam14, '. /opt/openfoam14/etc/bashrc', Ubuntu 22.04, 24.04 and 26.04"
+      ],
+      "cases": {
+        "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "legacy/incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},
+        "ras_cavity": {"matrix_case": "pisoFoam_RAS_cavity", "tutorial": "incompressibleFluid/cavity", "pre": ["blockMesh"], "solver": "foamRun", "end_time": "0.5", "write_interval": "100"},
+        "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressibleFluid/pitzDailySteady", "pre": ["blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily"], "solver": "foamRun", "end_time": "300", "write_interval": "300"},
+        "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "fluid/cavity", "pre": ["blockMesh"], "solver": "foamRun", "end_time": "1", "write_interval": null},
+        "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "incompressibleVoF/damBreakLaminar", "pre": ["blockMesh"], "solver": "foamRun", "end_time": "0.3", "write_interval": null},
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "fluid/hotRoom", "pre": ["blockMesh"], "solver": "foamRun", "end_time": null, "write_interval": "200"}
+      },
+      "faults": {
+        "transport_units": {"remap": {"constant/transportProperties": "constant/physicalProperties"}, "set": {"nu": "1e-9"}},
+        "laminar_on_turbulent": {"remap": {"constant/turbulenceProperties": "constant/momentumTransport"}}
+      }
+    }
+  }
+}

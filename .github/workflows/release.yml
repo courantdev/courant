@@ -110,11 +110,16 @@ jobs:
         if: ${{ !matrix.container }}
         with:
           python-version: "3.11"
+      # OpenSSL 3 built from source: Rocky 8's python3.11 links OpenSSL 1.1.1, whose licence is
+      # widely held to be incompatible with GPL-3.0, under which each binary is conveyed (it
+      # carries foamlib; NOTICE). The script builds the pinned OpenSSL LTS and a shared CPython
+      # 3.11 against it on the glibc 2.28 floor, every download checked against
+      # packaging/linux-python.lock.
       - name: Install a shared Python (RHEL 8 container)
         if: ${{ matrix.container }}
         run: |
-          dnf install -y -q python3.11 python3.11-devel binutils
-          python3.11 -m venv /opt/build-venv
+          dnf install -y -q binutils
+          bash packaging/linux-python.sh
           echo "/opt/build-venv/bin" >> "$GITHUB_PATH"
       - name: Install (every file checked by hash)
         run: |
@@ -133,6 +138,17 @@ jobs:
             GLIBC_2.1?|GLIBC_2.2[0-8]) ;;
             *) echo "::error::binary requires $floor; RHEL 8 has 2.28"; exit 1 ;;
           esac
+          # objdump sees the onefile bootloader only; the libraries it unpacks, from the archive
+          python packaging/check_openssl.py --glibc-max 2.28 dist/agent/courant
+      # The only OpenSSL in the binary's own archive is OpenSSL 3, nothing in it needs or
+      # carries OpenSSL 1.x, and no bundled library has an absolute rpath to a host's copy.
+      - name: Confirm OpenSSL 3
+        if: ${{ matrix.container }}
+        run: python packaging/check_openssl.py dist/agent/courant
+      # The test then loads the OpenSSL the binary unpacks, not the build's copy.
+      - name: Hide the build's OpenSSL and Python
+        if: ${{ matrix.container }}
+        run: mv /opt/courant-build /opt/courant-build.hidden
       - name: Test the binary
         run: ./packaging/test_binary.sh dist/agent/courant
       - name: Name and checksum
@@ -140,6 +156,10 @@ jobs:
         run: |
           mkdir -p artifacts
           cp dist/agent/courant "artifacts/courant-${{ matrix.target }}"
+          # The licences of everything the binary carries (packaging/courant.spec writes it beside
+          # the binary), one per target because the four artefacts are merged into one directory;
+          # SHA256SUMS then covers it and packaging/install.sh installs it next to the binary.
+          cp dist/agent/THIRD-PARTY-LICENSES.txt "artifacts/THIRD-PARTY-LICENSES-${{ matrix.target }}.txt"
           cd artifacts
           if command -v sha256sum >/dev/null; then
             sha256sum "courant-${{ matrix.target }}" > "courant-${{ matrix.target }}.sha256"

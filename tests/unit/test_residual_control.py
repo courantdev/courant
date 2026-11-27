@@ -112,15 +112,23 @@ def _relaxed(tmp_path: Path, relaxation: str) -> CaseConfig:
 
 def _verify(log: Path, config: dict, tmp_path: Path, checks: str = CHECKS):
     """`courant verify <log> --case-json <sidecar> --checks next`, the certification corpus's
-    path."""
+    path. A log with no banner (Courant-10K's and the synthetic ones here are made without one)
+    is given the ESI v2406 banner the corpus's runs print: under `next` an unread version makes
+    an accept insufficient (VER-5.18), which these tests are not about."""
+    from courant import forks
     from courant.verify.ingest import from_log
     from courant.verify.pipeline import verify_inputs_v1
+    from tests.unit.test_forks import esi
 
     meta = json.loads((CORPUS / "simpleFoam_pitzDaily__healthy.case.json").read_text())
     meta["config"] = config
     side = tmp_path / (log.name.split(".log")[0] + ".case.json")
     side.write_text(json.dumps(meta))
-    return verify_inputs_v1(from_log(log, side).model_copy(update={"checks": checks}))
+    inputs = from_log(log, side)
+    text = inputs.log_text
+    if forks.read(text).measured is None:
+        text = esi("2406") + text
+    return verify_inputs_v1(inputs.model_copy(update={"checks": checks, "log_text": text}))
 
 
 def _codes(verdict) -> set[str]:
@@ -213,6 +221,7 @@ class TestTheBarFollowsOpenFOAMsMatching:
         cfg = _steady({"p": 1.0})
         assert residual_bar(cfg, "p") == RESIDUAL_LOOSE
 
+    @pytest.mark.usefixtures("checks_as_070")
     def test_a_tighter_declared_tolerance_never_tightens_the_bar(self):
         """VER-16c (`residual.control.floor`, S's decision on H-VER16-ENDTIME): a tolerance below
         the target leaves the field on the flat bar. Without the floor (`residual_bar`'s default
@@ -236,6 +245,7 @@ class TestTheDictionaryIsTheSolversAlgorithms:
         cfg = cfg.model_copy(update={"solver": "pimpleFoam", "ddt_scheme": "steadyState"})
         assert residual_bar(cfg, "p") == RESIDUAL_TARGET
 
+    @pytest.mark.usefixtures("checks_as_070")
     def test_foamrun_reads_pimple_and_ignores_a_stale_simple_block(self):
         cfg = CaseConfig.from_foam(str(FIX / "foamrun_pimple"))
         assert cfg.solver == "foamRun" and cfg.is_steady()

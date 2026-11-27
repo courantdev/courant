@@ -27,6 +27,15 @@ app = typer.Typer(help="Write, lock and check a task specification (courant.spec
                   no_args_is_help=True, add_completion=False)
 
 
+def _reader(checks: str):
+    """foamlib as the mode reads it: the linear reader under `case.foam_linear` (TRD VER-23),
+    foamlib as it ships otherwise; `case.foam_guard` left as it is."""
+    from courant.case import foamguard
+    from courant.verify.checks import FOAM_LINEAR, enabled
+
+    return foamguard.guarded(foamguard.asked(), linear=enabled(FOAM_LINEAR, checks))
+
+
 @app.command("init")
 def init(
     case: str = typer.Argument(..., help="The reference case the task is written against."),
@@ -51,7 +60,8 @@ def init(
         print(f"courant spec init: no such case directory: {case}", file=sys.stderr)
         raise typer.Exit(4)
     try:
-        spec = draft_spec(case, task=task, include_mesh=not no_mesh, checks=checks)
+        with _reader(checks):
+            spec = draft_spec(case, task=task, include_mesh=not no_mesh, checks=checks)
     except ValueError as exc:
         print(f"courant spec init: {exc}", file=sys.stderr)
         raise typer.Exit(4) from exc
@@ -116,8 +126,9 @@ def check(
     except InputError as exc:
         print(f"courant spec check: {exc}", file=sys.stderr)
         raise typer.Exit(4) from exc
-    block = check_conformance(spec_model, case, spec_sha256=sha, locked_sha256=locked,
-                              checks=checks)
+    with _reader(checks):
+        block = check_conformance(spec_model, case, spec_sha256=sha, locked_sha256=locked,
+                                  checks=checks)
     # VER-5.12, SPEC-7: an extracted specification nobody confirmed is not binding; a mismatch
     # against it can only make the answer insufficient (exit 3), never "does not conform" (2).
     unconfirmed = extracted_unconfirmed(spec_model.model_dump(mode="json", by_alias=True))

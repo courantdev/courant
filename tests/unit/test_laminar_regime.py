@@ -66,6 +66,11 @@ from courant.diagnosis.checkers import (
 from courant.events import CrashPayload, Event, EventKind, ResidualPayload
 from courant.spec.as_run import Run
 
+#: TRD APL-3 (T-APPLIES-1): a test marked so judges a rule of practice under `--checks next`
+#: on a case no measured kind has, where `decide.applicability` makes it an advisory; it
+#: tests its own behaviour with that switch off (tests/conftest.py).
+practice_outside = pytest.mark.usefixtures("without_applicability")
+
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "certification" / "corpus"
 REAL = ROOT / "tests" / "fixtures" / "real_openfoam"
@@ -953,6 +958,7 @@ def _run(config=TRANSIENT, events=HIGH, reynolds=None, checks="next", **kw):
     return found, ctx, calls
 
 
+@practice_outside
 def test_below_the_laminar_bound_the_residual_history_is_set_aside_and_said():
     found, ctx, calls = _run(reynolds=_number(100.0, None))
     assert found == [] and calls == [1]
@@ -961,6 +967,7 @@ def test_below_the_laminar_bound_the_residual_history_is_set_aside_and_said():
     assert "Roshko 1954" in said and "end above the flat 1e-3 bar" in said
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_under_the_default_nothing_is_read_and_the_finding_is_060s():
     found, ctx, calls = _run(reynolds=_number(100.0, 100.0), checks="default")
     [f] = found
@@ -1037,6 +1044,7 @@ def _layer(height, t_cold, t_hot, cell):
     return cfg, mesh
 
 
+@practice_outside
 def test_a_still_layer_heated_from_below_sets_the_residuals_aside_on_its_upper_bound():
     """2 mm of air, 1 K across it, and nothing but buoyancy moving it (the case's files say so,
     `buoyancy_alone`, asked with the temperatures the estimate read): physics.laminar_regime's
@@ -1358,6 +1366,7 @@ def test_no_radiation_model_is_still_buoyancy_alone(tmp_path, written):
     assert "Selecting radiationModel none" in run.log_text and _alone(case, run)
 
 
+@practice_outside
 def test_the_still_cavity_under_a_solar_load_stays_rejected_under_next(tmp_path):
     """The final review's buoyant case, as a full verdict: the still cavity (its Rayleigh number's
     bound below 1708, set aside under `--checks next` at 8249ee4) with a solarLoad radiation
@@ -1425,6 +1434,7 @@ def _verify(case: Path, checks: str):
     return verify_path(case, checks=checks)
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_cylinder_is_rejected_by_default_on_the_laminar_finding_alone(tmp_path):
     v = _verify(_cylinder(tmp_path), "default")
     assert (v.verdict, v.rule) == ("reject", "VER-5.4")
@@ -1493,6 +1503,7 @@ def _steady_inflow(case: Path) -> None:
                                   + text[end:])
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_turbulent_reynolds_number_is_cited_and_the_verdict_stands(tmp_path):
     """The same run with nu 1000 times smaller and a constant inflow (synthetic edits of
     `constant/transportProperties` and `0/U`; the log is the run's): Re 1e5, above 300, is cited
@@ -1740,6 +1751,7 @@ def test_the_corpus_laminar_on_turbulent_faults_stay_rejected_under_next(sid, ru
     assert not any("not raised" in s for s in b.not_assessed)
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_name_is_behind_the_flag_for_070():
     from courant.verify.checks import NEXT, enabled
 

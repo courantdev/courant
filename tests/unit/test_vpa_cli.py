@@ -157,6 +157,7 @@ def test_vpa_order_1_next_refuses_a_lock_that_is_not_64_hex(duct, spec, given):
     assert "64-hex SHA-256" in r.output
 
 
+@pytest.mark.usefixtures("checks_as_070")
 @pytest.mark.parametrize("given", ["", "   "])
 def test_vpa_order_1_the_default_reads_an_empty_or_blank_lock_as_no_lock(duct, spec, given):
     """GATE-13: under the default an empty or blank lock keeps 0.7.0's verdict and exit code. An
@@ -174,6 +175,7 @@ def test_vpa_order_1_the_default_reads_an_empty_or_blank_lock_as_no_lock(duct, s
     assert got == want
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_order_1_the_default_keeps_a_malformed_lock_as_ver_5_8(duct, spec):
     """GATE-13: under the default a malformed lock is what it was in 0.7.0: it does not match, so
     the verdict is insufficient VER-5.8, exit 3, with its document."""
@@ -192,6 +194,7 @@ def test_vpa_order_1_an_upper_case_lock_is_still_accepted(duct, spec):
         assert json.loads(r.stdout)["basis"] == "validity+conformance"
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_order_1_an_empty_lock_without_a_spec(duct):
     """`spec.lock_strict`: `--spec-sha256 ""` without `--spec` is exit 4 under next. Under the
     default it is 0.7.0's: nothing to lock, so the run's own verdict; a blank one needs --spec."""
@@ -201,6 +204,7 @@ def test_vpa_order_1_an_empty_lock_without_a_spec(duct):
     assert r.exit_code == 4 and "--spec-sha256 needs --spec" in r.output
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_order_1_a_batch_keeps_the_default(duct, spec):
     """GATE-13: a batch runs the default checks alone, so an empty lock is no lock there, and a
     malformed one VER-5.8."""
@@ -213,6 +217,7 @@ def test_vpa_order_1_a_batch_keeps_the_default(duct, spec):
     assert bad.exit_code == 3 and "VER-5.8" in bad.stdout
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_order_1_check_pack(tmp_path, duct, spec):
     """`spec.lock_strict`: `--check-pack --spec-sha256 ""` is refused under next. Under the default
     it is 0.7.0's, no lock asked: the check passes, and a malformed lock is a mismatch (exit 5),
@@ -232,6 +237,7 @@ def test_vpa_order_1_check_pack(tmp_path, duct, spec):
                 "abc").exit_code == 5
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_order_1_spec_check(duct, spec):
     """`spec.lock_strict`: `courant spec check --spec-sha256 ""` is exit 4 under next; under the
     default it is 0.7.0's, no lock, and a malformed lock is SPECIFICATION CHANGED, exit 3."""
@@ -243,6 +249,7 @@ def test_vpa_order_1_spec_check(duct, spec):
     assert r.exit_code == 3 and r.output.startswith("SPECIFICATION CHANGED")
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_order_1_with_spec_and_the_mcp_tools(tmp_path, duct, spec):
     """`spec.lock_strict` is asked of the inputs' own checks (`ingest.lock_of`): `with_spec` refuses
     under next. The MCP tools and `verify_path` run the default, so they keep 0.7.0's verdicts: an
@@ -394,6 +401,7 @@ def test_vpa_cli_5_next_refuses_junit_without_batch(tmp_path, duct):
     assert r.exit_code == 4 and "--junit needs --batch" in r.output
 
 
+@pytest.mark.usefixtures("checks_as_070")
 @pytest.mark.parametrize("option", [("--report", "pdf"), ("--junit", "j.xml")])
 def test_vpa_cli_5_the_default_warns_and_keeps_the_verdict(tmp_path, duct, spec, option,
                                                            monkeypatch):

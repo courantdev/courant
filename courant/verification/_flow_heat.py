@@ -235,7 +235,7 @@ def _field(path: Path, cls: str):
     from courant.case import foamguard
 
     with reading(path):
-        foamguard.check_path(path)      # a field cut mid-write: refused, never parsed for ever
+        foamguard.check_path(path)      # foamlib in linear time: a cut field fails, said (VER-23)
         f = FoamFieldFile(path)
         if str(f.format) != "ascii":
             raise ValueError("is not written in ASCII, the only format read")

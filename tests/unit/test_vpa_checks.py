@@ -57,12 +57,14 @@ def _duct_copy(tmp_path: Path, *, strip: bool) -> Path:
 
 
 # ---------------------------------------------------------------- VPA-CHK-1
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_name_is_in_next_for_0_8_0():
     assert checks.NEXT[checks.RESIDUAL_NO_TIME_MARKERS] == "0.8.0"
     assert not checks.enabled(checks.RESIDUAL_NO_TIME_MARKERS, "default")
     assert checks.enabled(checks.RESIDUAL_NO_TIME_MARKERS, "next")
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_stripped_duct_is_rejected_by_default_as_before(tmp_path):
     """The default is byte for byte unchanged: the declared tolerance read at iteration 1."""
     from courant.verify import verify_path
@@ -106,6 +108,7 @@ def _stripped_pitzdaily_with_control(tmp_path: Path) -> tuple[Path, Path]:
     return log, side
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_stripped_pitzdaily_with_residual_control_is_rejected_by_default(tmp_path):
     from courant.verify import verify_path
 

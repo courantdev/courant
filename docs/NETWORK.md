@@ -46,7 +46,8 @@ a request the provider rejected is never scored as the model's answer (TRD ARC-1
 `courant verify` (including `--batch`, `--pack`, `--check-pack`, `--record`, `--about`),
 `courant gate`, `courant spec init`, `hash`, `check`, `confirm` and `lock`, `courant
 convergence`, `courant preflight`, `courant audit`, `courant precheck` (and `--check`;
-it writes the archive for you to send yourself), `courant watch`, `courant test build`,
+it writes the archive for you to send yourself), `courant report` (it reads a pre-check
+archive or an evidence pack and writes the report on this machine), `courant watch`, `courant test build`,
 `courant test run` with the `courant` or `constant:` judges, `courant demo`, `courant mcp` and
 `courant-mcp` (the server talks to its client over stdin and stdout only), `courant doctor`
 (and `--bundle`, which writes a file for you to send yourself), and `courant version`.
@@ -60,8 +61,10 @@ Courant service.
 
 - The installer, `curl -fsSL https://github.com/courantdev/courant/releases/latest/download/install.sh | sh`, downloads the
   binary, `SHA256SUMS` and its signature from the releases of github.com/courantdev/courant, and
-  checks the signature when python3 with `cryptography` or OpenSSL 3 is there (it says when
-  neither is, and that only the checksum was checked). The GitHub Action
+  checks the signature. On macOS it verifies the signature
+  with the system's own JavaScript (`osascript`) and refuses if it cannot, unless
+  `COURANT_REQUIRE_SIGNATURE=0`; elsewhere it uses python3 with `cryptography` or OpenSSL 3 (on
+  Linux it says when neither is, and that only the checksum was checked). The GitHub Action
   runs the same installer from its own repository; the check it then runs contacts nothing.
 - Installing with pip downloads the `courant-dev` package from the package index you use.
   PyPI's `courant` is an unrelated project: install `courant-dev`. The command is `courant`.

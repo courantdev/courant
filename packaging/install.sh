@@ -13,10 +13,14 @@
 #      open a ticket to try your tool does not try your tool.
 #   2. **Verify what was downloaded.** The release's SHA256SUMS is checked
 #      against its Ed25519 signature under the release key pinned below, and the
-#      binary against SHA256SUMS, before anything is made executable. The
-#      signature needs python3 with the `cryptography` package or OpenSSL 3; with
-#      neither, the installer says that only the checksum was checked, and how to
-#      check the signature by hand.
+#      binary against SHA256SUMS, before anything is made executable. On macOS
+#      the signature is checked first with the system's own JavaScript
+#      (`osascript`, with BigInt) and `shasum`, which every Mac that runs the
+#      arm64 binary has, before python3 or OpenSSL are tried; if it cannot be
+#      checked on macOS the installer refuses unless COURANT_REQUIRE_SIGNATURE=0.
+#      Elsewhere the signature needs python3 with the `cryptography` package or
+#      OpenSSL 3; with neither, the installer says that only the checksum was
+#      checked, and how to check the signature by hand (PKG-12, PKG-13).
 #   3. **Fail loudly and early.** Partial installs are worse than none: they
 #      leave a `courant` on PATH that does not work.
 #   4. **Say what happened.** Including the PATH line, if we just installed
@@ -118,6 +122,16 @@ sha256_of() {
     fi
 }
 
+sha512_of() {
+    if command -v sha512sum >/dev/null 2>&1; then
+        sha512sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 512 "$1" | cut -d' ' -f1
+    else
+        return 1
+    fi
+}
+
 # --- the release signature (OPS-7) -------------------------------------------
 # SHA256SUMS.sig.json (courant.release-signature/1) holds the Ed25519 signature of the exact bytes
 # of SHA256SUMS. It is checked against the key pinned above, never the key the file names.
@@ -165,12 +179,21 @@ hex_to_bin() {
     printf "$esc" > "$2"
 }
 
+sig_doc_ok() {
+    # sums="$1" sigfile="$2" public_key_hex="$3": the signature file's own claims, the ones
+    # verify_sig_python and courant.release.verify_sums check before the signature itself
+    [ "$(json_field schema "$2")" = "courant.release-signature/1" ] || return 1
+    [ "$(json_field algorithm "$2")" = "ed25519" ] || return 1
+    json_field signature "$2" | grep -Eq '^[0-9a-f]{128}$' || return 1
+    [ "$(json_field public_key "$2")" = "$3" ] || return 1
+    doc_sums_sha="$(sha256_of "$1")" || return 1
+    [ -n "$doc_sums_sha" ] && [ "$(json_field signed_sha256 "$2")" = "$doc_sums_sha" ] || return 1
+}
+
 verify_sig_openssl() {
     # sums="$1" sigfile="$2" public_key_hex="$3" public_key_spki_base64="$4"
+    sig_doc_ok "$1" "$2" "$3" || return 1
     sig="$(json_field signature "$2")"
-    printf '%s' "$sig" | grep -Eq '^[0-9a-f]{128}$' || return 1
-    [ "$(json_field public_key "$2")" = "$3" ] || return 1
-    [ "$(json_field signed_sha256 "$2")" = "$(sha256_of "$1")" ] || return 1
     work="$(mktemp -d)"
     printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$4" > "$work/key.pem"
     hex_to_bin "$sig" "$work/sig.bin"
@@ -183,19 +206,132 @@ verify_sig_openssl() {
     return 1
 }
 
-verify_release() {
-    # sums="$1" sigfile="$2": refuses on a bad signature; says so when it cannot check one
-    if have_python_crypto; then
-        verify_sig_python "$1" "$2" "$RELEASE_PUBLIC_KEY" || die "The release signature does not verify — refusing to install.
+# --- the macOS route (PKG-13) -------------------------------------------------
+# A stock Mac has no Ed25519 in /usr/bin/openssl (LibreSSL), none in Security.framework, and its
+# /usr/bin/python3 has no `cryptography` (without the Command Line Tools it opens an install
+# dialog). Every Mac that runs the arm64 binary (macOS 11 or later) has osascript's JavaScript,
+# whose BigInt does the curve arithmetic, and shasum, which does SHA-512.
+
+have_jxa() {
+    command -v osascript >/dev/null 2>&1 \
+        && [ "$(osascript -l JavaScript -e 'function run(){return typeof BigInt}' 2>/dev/null)" = "function" ]
+}
+
+ed25519_verify_jxa() {
+    # msgfile="$1" signature_hex="$2" public_key_hex="$3": exit 0 only if the signature verifies
+    # (RFC 8032 section 5.1.7, cofactorless). Any error, any output but "ok", refuses.
+    printf '%s' "$2" | grep -Eq '^[0-9a-f]{128}$' || return 1
+    printf '%s' "$3" | grep -Eq '^[0-9a-f]{64}$' || return 1
+    [ -f "$1" ] || return 1
+    jxa_r="$(printf '%s' "$2" | cut -c1-64)"
+    jxa_s="$(printf '%s' "$2" | cut -c65-128)"
+    jxa_work="$(mktemp -d)" || return 1
+    jxa_out=""
+    if hex_to_bin "$jxa_r" "$jxa_work/r.bin" && hex_to_bin "$3" "$jxa_work/a.bin" \
+            && cat "$jxa_work/r.bin" "$jxa_work/a.bin" "$1" > "$jxa_work/ram.bin" \
+            && jxa_h="$(sha512_of "$jxa_work/ram.bin")" \
+            && printf '%s' "$jxa_h" | grep -Eq '^[0-9a-f]{128}$'; then
+        cat > "$jxa_work/v.js" <<'JS'
+function run(argv) {
+    var p = (1n << 255n) - 19n;
+    var L = (1n << 252n) + 27742317777372353535851937790883648493n;
+    function mod(a, m) { var r = a % m; return r < 0n ? r + m : r; }
+    function pw(b, e) {
+        var r = 1n; b = mod(b, p);
+        while (e > 0n) { if (e & 1n) { r = r * b % p; } b = b * b % p; e >>= 1n; }
+        return r;
+    }
+    function inv(a) { return pw(a, p - 2n); }
+    function le(hex, n) {
+        if (typeof hex !== "string" || hex.length !== n || !/^[0-9a-f]+$/.test(hex)) {
+            throw new Error("bad hex");
+        }
+        var s = "";
+        for (var i = hex.length - 2; i >= 0; i -= 2) { s += hex.substr(i, 2); }
+        return BigInt("0x" + s);
+    }
+    var d = mod(-121665n * inv(121666n), p);
+    var d2 = 2n * d % p;
+    var sqrtm1 = pw(2n, (p - 1n) / 4n);
+    function decode(hex) {                       // RFC 8032 section 5.1.3
+        var n = le(hex, 64);
+        var sign = n >> 255n;
+        var y = n & ((1n << 255n) - 1n);
+        if (y >= p) { return null; }
+        var u = mod(y * y - 1n, p);
+        var v = mod(d * y * y + 1n, p);
+        var v3 = v * v % p * v % p;
+        var x = u * v3 % p * pw(u * v3 % p * v3 % p * v % p, (p - 5n) / 8n) % p;
+        var vxx = v * x % p * x % p;
+        if (vxx !== u) {
+            if (vxx === mod(-u, p)) { x = x * sqrtm1 % p; } else { return null; }
+        }
+        if (x === 0n && sign === 1n) { return null; }
+        if ((x & 1n) !== sign) { x = p - x; }
+        return [x, y, 1n, x * y % p];
+    }
+    function add(P, Q) {                         // RFC 8032 section 5.1.4, extended coordinates
+        var A = mod((P[1] - P[0]) * (Q[1] - Q[0]), p);
+        var B = (P[1] + P[0]) * (Q[1] + Q[0]) % p;
+        var C = P[3] * d2 % p * Q[3] % p;
+        var D = 2n * P[2] * Q[2] % p;
+        var E = mod(B - A, p), F = mod(D - C, p), G = (D + C) % p, H = (B + A) % p;
+        return [E * F % p, G * H % p, F * G % p, E * H % p];
+    }
+    function mul(k, P) {
+        var Q = [0n, 1n, 1n, 0n];
+        while (k > 0n) { if (k & 1n) { Q = add(Q, P); } P = add(P, P); k >>= 1n; }
+        return Q;
+    }
+    function enc(P) {
+        var zi = inv(P[2]);
+        var x = P[0] * zi % p, y = P[1] * zi % p;
+        return y | ((x & 1n) << 255n);
+    }
+    var A = decode(argv[0]);
+    var R = decode(argv[1]);
+    var S = le(argv[2], 64);
+    var k = mod(le(argv[3], 128), L);
+    if (A === null || R === null || S >= L) { return "no"; }
+    var B = decode("5866666666666666666666666666666666666666666666666666666666666666");
+    return enc(mul(S, B)) === enc(add(R, mul(k, A))) ? "ok" : "no";
+}
+JS
+        jxa_out="$(osascript -l JavaScript "$jxa_work/v.js" "$3" "$jxa_r" "$jxa_s" "$jxa_h" 2>/dev/null)" \
+            || jxa_out=""
+    fi
+    rm -rf "$jxa_work"
+    [ "$jxa_out" = "ok" ] || return 1
+}
+
+verify_sig_jxa() {
+    # sums="$1" sigfile="$2" public_key_hex="$3"
+    sig_doc_ok "$1" "$2" "$3" || return 1
+    ed25519_verify_jxa "$1" "$(json_field signature "$2")" "$3"
+}
+
+sig_refused() {
+    die "The release signature does not verify — refusing to install.
 SHA256SUMS is not signed by the Courant release key. Please report it:
   https://github.com/$REPO/issues"
-        dim "  signature verified (Ed25519, release key ${RELEASE_PUBLIC_KEY%"${RELEASE_PUBLIC_KEY#????????????????}"}…, python3)"
+}
+
+verify_release() {
+    # sums="$1" sigfile="$2": refuses on a bad signature; on macOS refuses when it cannot check
+    # one (unless COURANT_REQUIRE_SIGNATURE=0), elsewhere says so (refuses under =1)
+    key_short="${RELEASE_PUBLIC_KEY%"${RELEASE_PUBLIC_KEY#????????????????}"}"
+    on_mac=0
+    [ "$(uname -s 2>/dev/null)" = "Darwin" ] && on_mac=1
+    if [ "$on_mac" = "1" ] && have_jxa; then
+        verify_sig_jxa "$1" "$2" "$RELEASE_PUBLIC_KEY" || sig_refused
+        dim "  signature verified (Ed25519, release key ${key_short}…, macOS JavaScript)"
+    elif have_python_crypto; then
+        verify_sig_python "$1" "$2" "$RELEASE_PUBLIC_KEY" || sig_refused
+        dim "  signature verified (Ed25519, release key ${key_short}…, python3)"
     elif have_openssl3; then
         verify_sig_openssl "$1" "$2" "$RELEASE_PUBLIC_KEY" "$RELEASE_PUBLIC_KEY_SPKI" \
-            || die "The release signature does not verify — refusing to install.
-SHA256SUMS is not signed by the Courant release key. Please report it:
-  https://github.com/$REPO/issues"
-        dim "  signature verified (Ed25519, release key ${RELEASE_PUBLIC_KEY%"${RELEASE_PUBLIC_KEY#????????????????}"}…, OpenSSL)"
+            || sig_refused
+        dim "  signature verified (Ed25519, release key ${key_short}…, OpenSSL)"
     else
         red "Not verified: the release signature. This machine has neither python3 with the"
         red "'cryptography' package nor OpenSSL 3, so only the binary's SHA-256 against the"
@@ -206,8 +342,15 @@ SHA256SUMS is not signed by the Courant release key. Please report it:
         red "  sed -n 's/.*\"signature\": *\"\\([0-9a-f]*\\)\".*/\\1/p' SHA256SUMS.sig.json | xxd -r -p > sig.bin"
         red "  openssl pkeyutl -verify -pubin -inkey courant-release.pem -rawin -in SHA256SUMS -sigfile sig.bin"
         red "and compare the binary's SHA-256 with its line in SHA256SUMS."
-        [ "${COURANT_REQUIRE_SIGNATURE:-}" != "1" ] \
-            || die "COURANT_REQUIRE_SIGNATURE=1 is set: refusing to install without a verified signature."
+        if [ "$on_mac" = "1" ]; then
+            [ "${COURANT_REQUIRE_SIGNATURE:-}" = "0" ] \
+                || die "On macOS the installer verifies the signature with the system's JavaScript
+(osascript), and it is not available here: refusing to install without a verified signature.
+Set COURANT_REQUIRE_SIGNATURE=0 to install after the checksum alone."
+        else
+            [ "${COURANT_REQUIRE_SIGNATURE:-}" != "1" ] \
+                || die "COURANT_REQUIRE_SIGNATURE=1 is set: refusing to install without a verified signature."
+        fi
     fi
 }
 
@@ -252,6 +395,18 @@ Refusing to install."
     [ -n "$expected" ] || die "The signed SHA256SUMS does not list $asset. Refusing to install."
     verify_checksum "$tmp/$BINARY" "$expected"
 
+    # The licences of what the binary carries (THIRD-PARTY-LICENSES-<target>.txt), checked
+    # against the same signed SHA256SUMS and installed next to the binary. Releases before it
+    # existed do not list it, and install without it.
+    licences="THIRD-PARTY-LICENSES-$target.txt"
+    lic_expected="$(awk -v a="$licences" '$2 == a { print $1 }' "$tmp/SHA256SUMS")"
+    if [ -n "$lic_expected" ]; then
+        dim "  downloading $licences"
+        download "$base/$licences" "$tmp/$licences" \
+            || die "Could not download $base/$licences, which the signed SHA256SUMS lists."
+        verify_checksum "$tmp/$licences" "$lic_expected"
+    fi
+
     # Run it before installing it. A binary that cannot start on this machine
     # should not end up on PATH — finding that out at install time is a message,
     # finding out at 2am mid-solve is an outage.
@@ -267,11 +422,17 @@ Please report it with the output of 'uname -a':
     # different mount, which is normal on a cluster.
     mv "$tmp/$BINARY" "$INSTALL_DIR/$BINARY" 2>/dev/null \
         || { cp "$tmp/$BINARY" "$INSTALL_DIR/$BINARY" && chmod +x "$INSTALL_DIR/$BINARY"; }
+    if [ -f "$tmp/$licences" ]; then
+        cp "$tmp/$licences" "$INSTALL_DIR/$licences"
+    fi
 
     installed="$("$INSTALL_DIR/$BINARY" version 2>/dev/null || echo courant)"
     printf '\n'
     bold "Installed $installed"
     dim  "  $INSTALL_DIR/$BINARY"
+    if [ -f "$INSTALL_DIR/$licences" ]; then
+        dim "  $INSTALL_DIR/$licences (the licences of the software the binary includes)"
+    fi
 
     case ":$PATH:" in
         *":$INSTALL_DIR:"*)

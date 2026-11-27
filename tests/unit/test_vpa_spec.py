@@ -96,6 +96,7 @@ _INFLOW_THEN_PATTERN = (
     "    walls\n    {\n        type noSlip;\n    }")
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_spec_1_a_patch_group_entry_comes_before_a_pattern_under_next(tmp_path):
     """VPA-SPEC-1: v2406 applies a patch's group entry (`inflow`, the patch's `inGroups`) before
     any pattern (`"in.*"`): the inlet ran at (1 0 0), so a specification of (10 0 0) does not
@@ -109,6 +110,7 @@ def test_vpa_spec_1_a_patch_group_entry_comes_before_a_pattern_under_next(tmp_pa
     assert nxt.found == "(1 0 0)"
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_spec_1_the_wall_group_of_a_wall_patch(tmp_path):
     """VPA-SPEC-1: a patch of type wall is in the group `wall` whatever its inGroups
     (wallPolyPatch.C), so `wall { ... }` is applied to it before the pattern `".*"`."""
@@ -154,6 +156,7 @@ def _flow_rate_case(tmp_path: Path, rate: str) -> Path:
     ("table ((0 0.5) (1 0.1))", 0.1, "table"),
     ("polynomial ((0.5 0) (-0.4 1))", 1.0, "polynomial"),
 ])
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_spec_3_an_inline_function1_is_not_its_last_number(tmp_path, rate, last, word):
     """VPA-SPEC-3: `volumetricFlowRate table ((0 0.5) (1 0.1));` is a function of time; the
     default reads its last number (0.1, and 1 for the polynomial), next leaves it unread."""
@@ -205,6 +208,7 @@ def test_vpa_spec_4_a_dimension_set_in_unit_names_is_read_in_si_exponents(raw, d
     assert deck.parse_value("[m^2/s] 1e-05")[1] == (2.0,)            # default: unchanged
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_spec_4_a_draft_of_a_named_unit_case_conforms_to_it(tmp_path):
     """VPA-SPEC-4: a cavity with `nu [m^2/s] 0.00848;` conforms to its own next draft (no
     VER-5.11 impossibility from a misread dimension set), and to a specification of
@@ -237,6 +241,7 @@ def _quoted_hot_room(tmp_path: Path) -> Path:
     return case
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_spec_6_a_quoted_word_is_the_word(tmp_path):
     """VPA-SPEC-6: `simulationType "laminar";` and a patch's `type "fixedValue";` are the words
     OpenFOAM's word reader makes of them: they conform under next; the default keeps the quotes,
@@ -266,6 +271,7 @@ def _les_hot_room(tmp_path: Path) -> Path:
     return case
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_draft_1_the_model_is_drafted_from_the_block_simulation_type_selects(tmp_path):
     """VPA-DRAFT-1: an LES case keeping a RAS{kEpsilon} block drafts Smagorinsky under LES under
     next; the default drafts the first block listed (kEpsilon), as 0.7.0 did."""
@@ -276,6 +282,7 @@ def test_vpa_draft_1_the_model_is_drafted_from_the_block_simulation_type_selects
     assert [(i.path, i.value) for i in default] == [(("RAS",), "kEpsilon")]
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_draft_1_a_model_in_a_block_that_did_not_run_does_not_conform(tmp_path):
     """VPA-DRAFT-1: RAS/RASModel kEpsilon against a case whose simulationType is LES does not
     conform under next; the default compares the dead block, as 0.7.0 did."""
@@ -288,6 +295,7 @@ def test_vpa_draft_1_a_model_in_a_block_that_did_not_run_does_not_conform(tmp_pa
     assert nxt.note == "the RAS block is not the one the case runs (LES)"
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_draft_1_a_laminar_case_drafts_no_model():
     """VPA-DRAFT-1: the committed laminar hotRoom drafts no turbulence model under next (the
     default drafts its dead RAS block's kEpsilon, as 0.7.0 did)."""
@@ -296,6 +304,7 @@ def test_vpa_draft_1_a_laminar_case_drafts_no_model():
 
 
 # ---------------------------------------------------------------- VPA-DRAFT-2: own case
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_draft_2_a_stop_at_next_write_case_conforms_to_its_own_draft(tmp_path):
     """VPA-DRAFT-2 (`spec.draft_as_run`): under next a cavity with `stopAt nextWrite` conforms to
     its own draft: the endTime the run does not stop at is not drafted. The default's draft stays
@@ -312,6 +321,7 @@ def test_vpa_draft_2_a_stop_at_next_write_case_conforms_to_its_own_draft(tmp_pat
     assert check_conformance(default, case, spec_sha256=SHA).nonconformant == 1
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_draft_2_a_turbulence_off_case_conforms_to_its_own_draft(tmp_path):
     """VPA-DRAFT-2 (`spec.draft_as_run`): under next pitzDaily with `RAS { turbulence off; }`
     conforms to its own draft: the model whose equations are not solved is not drafted. The
@@ -351,6 +361,7 @@ def test_vpa_spec_5_next_reads_the_include_after_the_entry(tmp_path):
                                        "an entry is not read (nu 1e-05 conforms where the solver "
                                        "used 2e-05); the fix is behind spec.directives (next), "
                                        "and promoting it is S's decision.")
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_spec_5_the_default_reads_the_include_after_the_entry(tmp_path):
     """VPA-SPEC-5: `nu 1e-05;` then `#include "nuOverride"` (`nu 2e-05;`): the solver uses
     2e-05, so a specification of 1e-05 does not conform, under the default too."""

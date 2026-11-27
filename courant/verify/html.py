@@ -14,6 +14,8 @@ from html import escape
 from typing import cast
 
 from courant.verify import about
+from courant.verify.coverage import lines as coverage_lines
+from courant.verify.render import _share
 from courant.verify.verdict2 import AnyVerdict, VerdictV2
 
 W, H = 760, 220
@@ -172,12 +174,16 @@ def _chart(series: dict[str, list[tuple[float, float]]], *, log_y: bool, title: 
 
 def _series_from_inputs(inputs) -> tuple[dict, dict, dict, int | None, str | None]:
     """Residuals, Courant number and the binding monitor's series, from the run's own files."""
+    from courant.case.config import CaseConfig
     from courant.events.core import EventKind, ResidualPayload
+    from courant.verify.pipeline import parser_for
     from courant.watcher.exitcode import verdict_exit_code
-    from courant.watcher.parser import LogParser
 
     code = verdict_exit_code(inputs.log_text, inputs.exit_code, inputs.checks)   # the verdict's
-    events = LogParser(run_id=inputs.run_id).parse_text(inputs.log_text, return_code=code)
+    # The verdict's own parser settings (`pipeline.parser_for`, one place): the chart shows the
+    # series the verdict read.
+    config = CaseConfig.from_view(inputs.config_view, read_here=inputs.source == "case_dir")
+    events = parser_for(inputs, config).parse_text(inputs.log_text, return_code=code)
     res: dict[str, list] = {}
     co: dict[str, list] = {}
     step = 0
@@ -195,13 +201,17 @@ def _series_from_inputs(inputs) -> tuple[dict, dict, dict, int | None, str | Non
     if inputs.case_dir:
         from courant.converge.series import assess_case
 
+        # As the verdict's convergence block asks it (`pipeline._convergence`): the same
+        # configuration and solver, so the chart's stop and binding monitor are the block's.
         conv = assess_case(inputs.case_dir, log_text=inputs.log_text, events=events,
-                           exit_code=code, checks=inputs.checks)
+                           config=config, solver=inputs.solver_hint, exit_code=code,
+                           checks=inputs.checks)
         binding = conv.data.get("binding_monitor")
         stop = conv.data.get("converged_at_step")
         rows = conv.data.get("monitors") or {}
-        from courant.converge.series import discover
         from pathlib import Path
+
+        from courant.converge.series import discover
 
         found = {m.id: m for m in discover(Path(inputs.case_dir), inputs.checks).monitors}
         chosen = [binding] if binding else [k for k, v in sorted(rows.items())
@@ -219,17 +229,15 @@ CSS_V2 = (CSS.rstrip("\n") + "\n.accept{background:var(--ok)}.reject{background:
           ".insufficient{background:var(--warn)}\n")
 
 
-def render_html(v: AnyVerdict, inputs=None) -> str:
+def verdict_sections(v: AnyVerdict, inputs=None, *, level: int = 2) -> list[str]:
+    """A verdict's body as HTML lines: the badge card, the reasons, probable causes, next
+    action, convergence, conformance, the charts drawn from `inputs` when given, what was not
+    checked and the input files. Its headings are `h{level}`, so a page that holds many
+    verdicts (the Validation Report, GATE-15) nests them under its own. One implementation of
+    how a verdict is shown in HTML, for `render_html` and `vreport`."""
     v2 = isinstance(v, VerdictV2)
-    title = f"Courant · {v.run.id}"
-    out = ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
-           '<meta name="viewport" content="width=device-width, initial-scale=1">',
-           f"<title>{escape(title)}</title>", f"<style>{CSS_V2 if v2 else CSS}</style>", "</head>",
-           "<body>", "<main>"]
-    out.append(f"<h1>Verification: {escape(v.run.id)}</h1>")
-    out.append(f'<div class="meta">{escape(v.run.solver or "solver unknown")} · '
-               f'{escape(v.tool.name)} {escape(v.tool.version)} · schema '
-               f'<span class="mono">{escape(v.schema_)}</span></div>')
+    h = f"h{level}"
+    out: list[str] = []
     out.append(f'<div class="card"><span class="badge {v.verdict}">{v.verdict.replace("_", " ")}</span>'
                f'rule <span class="mono">{escape(v.rule)}</span> · grade '
                f'<b>{escape(v.grade or "—")}</b>'
@@ -237,7 +245,7 @@ def render_html(v: AnyVerdict, inputs=None) -> str:
                + "</div>")
     accepted = v.verdict in ("TRUSTWORTHY", "accept")
     head = "Notes" if accepted else "Why"
-    out.append(f"<h2>{head}</h2>")
+    out.append(f"<{h}>{head}</{h}>")
     if v.reasons:
         rows = [f'<tr><td class="mono">{escape(r.code)}</td><td>{escape(r.severity)}</td>'
                 f"<td>{escape(r.summary)}</td><td class=\"mono\">{escape(r.input)}</td>"
@@ -249,29 +257,32 @@ def render_html(v: AnyVerdict, inputs=None) -> str:
     else:
         out.append("<p>No reason was raised.</p>")
     if v.probable_causes and not accepted:
-        out.append("<h2>Probable causes</h2><ol>")
+        out.append(f"<{h}>Probable causes</{h}><ol>")
         out += [f'<li><span class="mono">{escape(c.code)}</span> — {escape(c.name)}</li>'
                 for c in v.probable_causes]
         out.append("</ol>")
     if v.next_action:
-        out.append(f"<h2>Next action</h2><p>{escape(v.next_action)}</p>")
+        out.append(f"<{h}>Next action</{h}><p>{escape(v.next_action)}</p>")
+    said = coverage_lines(v)                    # TRD APL-5: absent from a default verdict
+    if said:
+        out.append(f"<{h}>Coverage</{h}>")
+        out.append(f'<div class="card">{escape(said[0])}'
+                   + ("<ul>" + "".join(f"<li>{escape(s)}</li>" for s in said[1:]) + "</ul>"
+                      if said[1:] else "") + "</div>")
 
-    res, co, mon, stop, binding = ({}, {}, {}, None, None)
+    res, co, mon, stop = ({}, {}, {}, None)
     if inputs is not None:
-        res, co, mon, stop, binding = _series_from_inputs(inputs)
+        res, co, mon, stop, _binding = _series_from_inputs(inputs)
     c = v.convergence
     if c is not None and c.monitors_found:
-        out.append("<h2>Convergence</h2>")
+        out.append(f"<{h}>Convergence</{h}>")
         line = f"<b>{escape(c.status)}</b> · {escape(c.regime or 'regime unknown')}"
         if c.converged_at_step is not None:
             line = line + (f" · the answer stopped changing at step {c.converged_at_step:,} "
                            f"(<span class=\"mono\">{escape(c.binding_monitor or '')}</span>)")
         out.append(f'<div class="card">{line}')
         if c.wasted_steps is not None:
-            pct = f" ({100 * float(c.wasted_fraction):.1f}%)" if c.wasted_fraction else ""
-            out.append(f"<br>{c.wasted_steps:,} of {c.steps_total:,} steps{pct} came after it"
-                       + (f"; {escape(c.wasted_wall_clock_s)} s wall clock" if c.wasted_wall_clock_s else "")
-                       + (f"; {escape(c.wasted_core_hours)} core-hours" if c.wasted_core_hours else ""))
+            out.append(f"<br>{escape(_share(c))}")
         if c.messages:
             out.append("<ul>" + "".join(f"<li>{escape(m)}</li>" for m in c.messages) + "</ul>")
         out.append('<div class="cap">Reported beside the verdict, not in it: policy rule VER-5.4b '
@@ -286,7 +297,7 @@ def render_html(v: AnyVerdict, inputs=None) -> str:
     k = v.conformance
     if k is not None:
         conforming = sum(1 for i in k.items if i.conforms)
-        out.append("<h2>Conformance to the task specification</h2>")
+        out.append(f"<{h}>Conformance to the task specification</{h}>")
         out.append(f'<div class="card">{conforming} of {len(k.items)} specified values match the '
                    f'case · spec <span class="mono">{escape(k.spec_sha256[:12])}</span>'
                    + (f' (locked <span class="mono">{escape(k.locked_sha256[:12])}</span>)'
@@ -302,24 +313,39 @@ def render_html(v: AnyVerdict, inputs=None) -> str:
         out.append(_table("Specified values against the case",
                           ("Value", "Specified", "In the case", "Tolerance", "Read", "Result"), rows))
     if res:
-        out.append("<h2>Residuals</h2>")
+        out.append(f"<{h}>Residuals</{h}>")
         out.append(_chart(res, log_y=True, title="Initial residuals against step",
                           cid="chart-residuals"))
         out.append('<div class="cap">Initial residual per field and step, drawn from the solver log '
                    "(log scale).</div>")
     if co:
-        out.append("<h2>Courant number</h2>")
+        out.append(f"<{h}>Courant number</{h}>")
         out.append(_chart(co, log_y=False, title="Maximum Courant number against step",
                           cid="chart-courant"))
         out.append('<div class="cap">Maximum Courant number per step, drawn from the solver log.</div>')
     if v.not_assessed:
-        out.append("<h2>Not checked</h2><ul>")
+        out.append(f"<{h}>Not checked</{h}><ul>")
         out += [f"<li>{escape(s)}</li>" for s in v.not_assessed]
         out.append("</ul>")
-    out.append("<h2>Inputs</h2>")
+    out.append(f"<{h}>Inputs</{h}>")
     out.append(_table("Input files with their sizes and SHA-256", ("File", "Bytes", "SHA-256"),
                       [f'<tr><td class="mono">{escape(f.path)}</td><td class="num">{f.bytes:,}</td>'
                        f'<td class="mono">{escape(f.sha256)}</td></tr>' for f in v.run.inputs]))
+    return out
+
+
+def render_html(v: AnyVerdict, inputs=None) -> str:
+    v2 = isinstance(v, VerdictV2)
+    title = f"Courant · {v.run.id}"
+    out = ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+           '<meta name="viewport" content="width=device-width, initial-scale=1">',
+           f"<title>{escape(title)}</title>", f"<style>{CSS_V2 if v2 else CSS}</style>", "</head>",
+           "<body>", "<main>"]
+    out.append(f"<h1>Verification: {escape(v.run.id)}</h1>")
+    out.append(f'<div class="meta">{escape(v.run.solver or "solver unknown")} · '
+               f'{escape(v.tool.name)} {escape(v.tool.version)} · schema '
+               f'<span class="mono">{escape(v.schema_)}</span></div>')
+    out += verdict_sections(v, inputs)
     s = v.stats
     out.append("</main>")
     out.append(f"<footer>Parsed {s.events:,} events and {s.residual_steps:,} residual steps. "

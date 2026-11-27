@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 from courant.cli.tail import find_log
 
 _SOLVE = """\
@@ -62,6 +64,7 @@ def _case(tmp_path, files):
     return tmp_path
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_ingest_1_a_post_process_run_of_the_solver_is_not_the_runs_log_under_next(tmp_path):
     case = _case(tmp_path, [("log.simpleFoam", _SOLVE), ("log.scalarTransport", _POST)])
     assert find_log(case, checks="next").name == "log.simpleFoam"
@@ -74,6 +77,7 @@ def test_vpa_ingest_1_a_post_process_log_alone_is_no_solver_log_under_next(tmp_p
     assert find_log(case, checks="next") is None
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_ingest_1b_a_log_that_runs_blockmesh_then_the_solver_is_the_solves(tmp_path):
     case = _case(tmp_path, [("log.run", _BLOCKMESH_THEN_SOLVE)])
     assert find_log(case, checks="next").name == "log.run"

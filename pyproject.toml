@@ -16,9 +16,9 @@ requires-python = ">=3.11"
 # The gate is open source (S, 11 Oct 2026, H-LICENSE): Apache-2.0, SPDX expression (PEP 639).
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-# The copyright holder today is the founder: no company exists yet, so none is named until its
-# certificate exists. Contact: the address the site publishes.
-authors = [{name = "Shivanshu Dwivedi"}]
+# The copyright holder is Courant Labs, Inc.: the founder assigned the code to the company on
+# 23 November 2026. Contact: the address the site publishes.
+authors = [{name = "Courant Labs, Inc."}]
 maintainers = [{name = "Courant", email = "hello@courant.dev"}]
 keywords = ["openfoam", "cfd", "simulation", "verification", "ai-agents", "mcp", "ci"]
 classifiers = [
@@ -47,7 +47,10 @@ dependencies = [
     "typer>=0.12",
     "rich>=13.7",
     "numpy>=1.26",
-    "foamlib>=1.6",
+    # Exactly the foamlib whose parser `courant.case.foamlinear` makes linear (TRD VER-23): its
+    # proofs are of 1.7.10's patterns and functions, so on any other the bytes could differ
+    # (the guard's review, M7). Raise it only with tests/unit/test_foam_backtracking.py's pins.
+    "foamlib==1.7.10",
     # HTTP for the commands whose purpose is a network call (docs/NETWORK.md): `courant update`
     # (github.com) and the model door (openrouter.ai). The checks never import it.
     "httpx>=0.27",

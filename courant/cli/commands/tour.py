@@ -112,10 +112,22 @@ def demo(
     cert = certification() or {}
     card = (cert.get("scorecard") or {}).get("all") or {}
     if card:
-        far, frr = card.get("far", {}), card.get("frr", {})
-        say(f"What Courant measured about itself, on {card.get('n', 31)} real runs: false accepts "
-            f"{far.get('n')} of {far.get('of')}, false alarms {frr.get('n')} of {frr.get('of')} "
-            f"(courant verify --about).")
+        from courant.verify import about
+
+        doc = about.error_rates()             # the one decision of which rates this build states
+        far, frr = doc.get("false_accepts"), doc.get("false_alarms")
+        if far and frr:
+            rates = (f"on {card.get('tasks')} real runs: false accepts {far['n']} of {far['of']}, "
+                     f"false alarms {frr['n']} of {frr['of']}")
+            if doc["measured"]:
+                say(f"What Courant measured about itself, {rates} (courant verify --about).")
+            else:                       # the measured release's rates, named as that release's
+                say(f"What Courant measured about courant "
+                    f"{doc['measured_on']['verifier_version']}, {rates}. This build, courant "
+                    f"{doc['courant_version']}, is not measured (courant verify --about).")
+        else:
+            say(f"No error rates are measured for courant {doc['courant_version']} "
+                "(courant verify --about).")
     say(f"Done in {time.perf_counter() - t0:.1f} s. Nothing outside {out} was written, no solver "
         f"was run, and no network was used.")
     if not keep:

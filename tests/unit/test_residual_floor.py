@@ -48,6 +48,11 @@ from courant.verification.convergence import (
 from courant.verify import sentences
 from courant.watcher.parser import LogParser
 
+#: TRD APL-3 (T-APPLIES-1): a test marked so judges a rule of practice under `--checks next`
+#: on a case no measured kind has, where `decide.applicability` makes it an advisory; it
+#: tests its own behaviour with that switch off (tests/conftest.py).
+practice_outside = pytest.mark.usefixtures("without_applicability")
+
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "certification" / "corpus"
 RC = ROOT / "tests" / "fixtures" / "residual_control"
@@ -93,6 +98,7 @@ CAVITY_RC = {"p_rgh": 1e-8, "U": 1e-9, "T": 1e-9}
 
 
 # ------------------------------------------------------------------ the rule
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_behaviour_is_named_for_0_7_0_behind_the_flag():
     from courant.verify.checks import NEXT, enabled
 
@@ -104,6 +110,7 @@ def test_the_behaviour_is_named_for_0_7_0_behind_the_flag():
     (1e-9, False), (9.99e-4, False), (0.0, False), (-1e-3, False),
     (1e-3, True), (5e-3, True), (1e-2, True), (1.0, True),
 ])
+@pytest.mark.usefixtures("checks_as_070")
 def test_only_a_tolerance_at_or_above_the_target_sets_the_bar(tolerance, sets):
     assert sets_bar(tolerance, "next") is sets
     assert sets_bar(tolerance, "default") is True        # VER-16 as 0.6.0 ships it
@@ -117,6 +124,7 @@ def test_the_bar_is_the_tolerance_clamped_to_the_target_and_the_loose_band(toler
     assert residual_bar(_steady({"p": tolerance}), "p", "next") == bar
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_without_the_flag_a_tighter_tolerance_still_tightens_the_bar():
     """`residual_bar`'s default is VER-16 as 0.6.0 ships it (the bar per field itself is behind
     `--checks next`, so no default verdict reads it)."""
@@ -245,6 +253,7 @@ def test_a_tighter_tolerance_is_read_at_both_solves():
     assert none.final["p"] == pytest.approx(2e-4) and none.unmet == ()
 
 
+@pytest.mark.usefixtures("without_version_unread")
 @pytest.mark.parametrize("tolerance", [1e-8, 9.9e-4, 0.0])
 @pytest.mark.parametrize(("first", "last", "rule", "grade"), [
     (5e-4, 2e-2, "VER-5.3", "C"), (2e-4, 2e-3, "VER-5.4", "B")])
@@ -557,6 +566,7 @@ def _verify_sidecar(text: str, control: dict, tmp_path: Path, checks: str):
     return verify_inputs(from_log(log, side).model_copy(update={"checks": checks}))
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_a_run_to_endtime_tolerance_is_accepted_with_a_note(tmp_path):
     text = _log({"Ux": 4e-6, "Uy": 3e-6, "p": 2e-5, "k": 5e-6, "epsilon": 6e-6})
     control = {"p": 1e-8, "U": 1e-9, '"(k|epsilon|omega|f|v2)"': 1e-9}
@@ -593,6 +603,7 @@ def test_a_tighter_tolerance_above_the_flat_bar_is_rejected_on_the_flat_bar(tmp_
     assert any(s.startswith("Ux, Uy and p did not reach") for s in v.not_assessed)
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_pitzdailys_own_loose_tolerance_still_loosens(tmp_path):
     """The RM-35 interim's healthy draw 058: p ends at 1.02e-3, within pitzDaily's own 1e-2, and is
     accepted under `next`; with its residualControl removed the flat bar rejects it."""
@@ -675,6 +686,7 @@ def test_the_cavity_is_accepted_under_next_with_the_note(cavity):
                 "convergence.residual"} & {r.code for r in v.reasons}
 
 
+@practice_outside
 def test_with_the_floor_put_back_the_cavity_is_the_false_alarm(cavity, monkeypatch):
     """VER-16 as 0.6.0 ships it: held to its own 1e-10, the laminar run "never reached
     tolerance" too, and is rejected (VER-5.4)."""

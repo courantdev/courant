@@ -242,7 +242,6 @@ POLYMESH_SOURCE = "constant/polyMesh"
 POLYMESH_MAX_FACES = 500_000
 POLYMESH_MAX_BYTES = 32 * 2**20
 
-_NPROCS = re.compile(r"^nProcs[ \t]*:[ \t]*(\d{1,9})", re.M)
 #: A collated decomposition (`-fileHandler collated`): one `processors<N>/` (or
 #: `processors<N>_<first>-<last>/`) holding every rank, which the reader does not read.
 _COLLATED = re.compile(r"processors\d+(_\d+-\d+)?")
@@ -252,17 +251,20 @@ _RANK = re.compile(r"processor(\d{1,9})")
 
 def ran_parallel(log_text: str | None) -> bool | None:
     """Whether the run was parallel, on either of the log's two signals: a banner's `nProcs`
-    above 1 (in the first 20,000 characters, where a banner sits, or in the solver's own banner),
-    or `-parallel` on the solver's Exec line (`solvers.solver_exec`, the one Exec reading). False
-    when the log names its solver and neither signal is there; None when the log does not say
-    (no log, or no Exec line naming a solver and no `nProcs`)."""
+    above 1 (`courant.forks.nprocs` under the default, the first in the log's first 20,000
+    characters, as in 0.7.x; or the solver's own banner's, wherever it is, which
+    `solvers.solver_exec` reads), or `-parallel` on the solver's Exec line (`solvers.solver_exec`,
+    the one Exec reading). False when the log names its solver and neither signal is there; None
+    when the log does not say (no log, or no Exec line naming a solver and no `nProcs`). Never
+    another application's banner after the solver's output past those 20,000 characters (the
+    review of P-BANNER-DEPTH, 23 Nov 2026)."""
     if not log_text:
         return None
+    from courant import forks
     from courant.case.solvers import solver_exec
 
     ex = solver_exec(log_text)
-    m = _NPROCS.search(log_text[:20000])
-    if (ex is not None and ex.parallel) or (m is not None and int(m.group(1)) > 1):
+    if (ex is not None and ex.parallel) or (forks.nprocs(log_text) or 0) > 1:
         return True
     return False if ex is not None else None
 

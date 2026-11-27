@@ -34,6 +34,7 @@ import textwrap
 from pathlib import Path
 
 import courant
+from tests.unit import model_endpoints
 
 PKG = Path(courant.__file__).resolve().parent
 ROOT = PKG.parent
@@ -63,10 +64,9 @@ PROCESS_CALLS = {"system", "popen", "fork", "forkpty", "posix_spawn", "posix_spa
                  "execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe",
                  "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp",
                  "spawnvpe"}
-#: A model provider's endpoint, as a string a module would build a request from.
-MODEL_ENDPOINTS = ("openrouter.ai", "api.anthropic.com", "api.openai.com",
-                   "generativelanguage.googleapis.com", "api.cohere.ai", "api.mistral.ai",
-                   "api.groq.com", "chat/completions", "messages.create")
+#: A model provider's endpoint, as a string a module would build a request from: one list, which
+#: the one-door lint reads too (tests/unit/model_endpoints.py).
+MODEL_ENDPOINTS = model_endpoints.MODEL_ENDPOINTS
 #: The one place a verdict-path module starts processes: `courant verify --batch --jobs N` runs
 #: this same verifier in a pool of worker processes. It is opt-in (the default is one), and what
 #: the workers run is the verifier, never a solver.
@@ -76,7 +76,7 @@ PROCESS_ALLOWED = {"courant.verify.batch": ("multiprocessing", "concurrent.futur
 VERDICT_PACKAGES = ("verify", "gate", "mcp", "record", "live")
 #: Commands that read a run and print what they found.
 VERDICT_COMMANDS = ("verify", "gate", "tour", "live", "mcp", "preflight", "convergence", "audit",
-                    "precheck")
+                    "precheck", "report")
 #: Commands whose purpose is to reach a model or the network, and which say so (NETWORK.md).
 MAY_REACH_OUT = ("ctest", "spec", "doctor", "update")
 

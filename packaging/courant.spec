@@ -19,6 +19,9 @@
 # `packaging/test_binary.sh` runs the built artefact through a real diverging
 # case. A packaged binary that was never executed is not a build, it is a hope.
 
+import json
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -27,6 +30,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 BLOCK_CIPHER = None
 ROOT = Path(SPECPATH).parent  # noqa: F821 — SPECPATH is injected by PyInstaller
+WORK = Path(workpath)  # noqa: F821 — workpath is injected by PyInstaller
 
 # The open-source gate and nothing else (H-DISTRIBUTION): the packages pyproject.toml lists for
 # the wheel, read from there so the binary and the wheel cannot carry different code. Every other
@@ -105,6 +109,30 @@ analysis = Analysis(  # noqa: F821
     noarchive=False,
 )
 
+# H-LICENSE: the binary ships the licences of what it carries. After the analysis, every file it
+# bundles (pure modules, runtime hooks, native libraries, data) is written to bundle.json, and
+# scripts/third_party_licenses.py maps each to the installed distribution that owns it, lists the
+# native libraries no wheel installed, and writes THIRD-PARTY-LICENSES.txt; it fails the build
+# when a file maps to nothing. The file is bundled at the root of the binary's data and copied
+# next to the binary in the dist directory. Files PyInstaller generates in its work directory
+# (base_library.zip, from the standard library) are left out of the bundle list.
+def _bundled(toc):
+    work = WORK.resolve()
+    return sorted([name, src] for name, src, kind in toc
+                  if kind != "SYMLINK" and src and not Path(src).resolve().is_relative_to(work))
+
+
+WORK.mkdir(parents=True, exist_ok=True)
+BUNDLE = WORK / "bundle.json"
+BUNDLE.write_text(json.dumps({"pure": _bundled(analysis.pure),
+                              "scripts": _bundled(analysis.scripts),
+                              "binaries": _bundled(analysis.binaries),
+                              "datas": _bundled(analysis.datas)}, indent=1) + "\n")
+THIRD_PARTY = WORK / "THIRD-PARTY-LICENSES.txt"
+subprocess.run([sys.executable, str(ROOT / "scripts" / "third_party_licenses.py"),
+                "--bundle", str(BUNDLE), "-o", str(THIRD_PARTY)], check=True)
+analysis.datas += [(THIRD_PARTY.name, str(THIRD_PARTY), "DATA")]
+
 pyz = PYZ(analysis.pure, analysis.zipped_data, cipher=BLOCK_CIPHER)  # noqa: F821
 
 exe = EXE(  # noqa: F821
@@ -129,3 +157,7 @@ exe = EXE(  # noqa: F821
     codesign_identity=None,
     entitlements_file=None,
 )
+
+# Next to the binary too, where a release can attach it and a reader finds it without unpacking.
+Path(DISTPATH).mkdir(parents=True, exist_ok=True)  # noqa: F821 — DISTPATH is injected
+shutil.copyfile(THIRD_PARTY, Path(DISTPATH) / THIRD_PARTY.name)  # noqa: F821

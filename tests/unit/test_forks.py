@@ -7,7 +7,9 @@ v2406, `courant.forks.MEASURED`) are on by default. `system/controlDict`'s heade
 may have been copied from another version's tutorial): what it names is reported in the
 not-checked line only, and the version counts as unread. VER-5.10, a provisional accept on a
 version outside the set made `insufficient`, changes a default accept, so it ships behind
-`--checks next` in 0.6.0 (GATE-13).
+`--checks next` in 0.6.0 (GATE-13). VER-5.18 (`version.unread`, behind `--checks next` from
+0.8.0, P-BANNER-DEPTH) makes an accept whose version was not read `insufficient` too; the banner
+past a cluster's preamble is `tests/unit/test_banner_depth.py`.
 
 The banners are synthetic: the ESI form is the one the committed v2406 runs print
 (`certification/corpus/`) with its numbers changed, the Foundation form the one that fork prints.
@@ -446,12 +448,19 @@ def test_under_next_an_insufficient_keeps_its_own_rule(tmp_path):
     assert (v.run.fork, v.run.solver_version) == ("foundation", "12")
 
 
-def test_a_log_with_no_banner_says_so_and_its_verdict_does_not_change(tmp_path):
-    for checks in ("default", "next"):
-        v = _verdict(*_rebanner(tmp_path, HEALTHY, None), checks)
-        assert (v.verdict, v.rule) == ("accept", "VER-5.6"), checks
+def test_a_log_with_no_banner_says_so_and_only_next_makes_its_accept_insufficient(tmp_path):
+    """By default an unread version is judged as before, with its not-checked line; under
+    `--checks next` VER-5.18 (`version.unread`, P-BANNER-DEPTH) makes the accept
+    `insufficient`: an unread version is not the measured set."""
+    got = {c: _verdict(*_rebanner(tmp_path, HEALTHY, None), c) for c in ("default", "next")}
+    assert (got["default"].verdict, got["default"].rule) == ("accept", "VER-5.6")
+    assert (got["next"].verdict, got["next"].rule) == ("insufficient", "VER-5.18")
+    for v in got.values():
         assert (v.run.fork, v.run.solver_version) == (None, None)
         assert forks.not_checked(forks.SolverVersion()) in v.not_assessed
+    [r] = [r for r in got["next"].reasons if r.kind == "insufficient"]
+    assert (r.code, r.value, r.threshold) == ("insufficient.unread_version", None,
+                                              "OpenFOAM v2406 (ESI)")
 
 
 # ---------------------------------------------------------------- a case directory
@@ -481,33 +490,42 @@ def test_a_case_whose_log_has_a_banner_reads_it_and_its_manifest_is_unchanged(de
     assert not any("OpenFOAM" in s for s in v.not_assessed)
 
 
-def test_under_next_a_banner_less_v2406_run_keeps_its_accept_whatever_its_controldict_header_says(
-        demo):
+@pytest.mark.parametrize("header, label", [
+    (FOUNDATION_HEADER.format(n="12"), "OpenFOAM 12 (Foundation)"),
+    (ESI_HEADER.format(n="2406"), "OpenFOAM v2406 (ESI)"),
+], ids=["foundation-12", "esi-v2406"])
+def test_a_controldict_header_never_decides_a_banner_less_runs_verdict(demo, header, label):
     """The review's case (20 Oct 2026): an ESI v2406 run whose log has no banner (a cut window),
-    with no time directory it wrote, and a `controlDict` copied from a Foundation 12 tutorial.
-    The header names a version the solver never reported: it is said in the not-checked line,
-    `run.fork` stays null, and under `--checks next` the accept stands (VER-5.10 sees an
-    unread version, as with no banner)."""
+    with no time directory it wrote, and a `controlDict` copied from another tutorial. The header
+    names a version the solver never reported: it is said in the not-checked line, `run.fork`
+    stays null, and the version counts as unread whatever the header names. By default the
+    accept stands; under `--checks next` VER-5.18 makes it `insufficient` (an unread version,
+    P-BANNER-DEPTH), never VER-5.10, and a v2406 header does not save it."""
     before = verify_path(demo)
     _strip_banner(demo)
-    _set_header(demo, FOUNDATION_HEADER.format(n="12"))
+    _set_header(demo, header)
+    expected = {"default": ("accept", "VER-5.6"), "next": ("insufficient", "VER-5.18")}
     for checks in ("default", "next"):
         v = verify_path(demo, checks=checks)
-        assert (v.verdict, v.rule) == (before.verdict, before.rule) == ("accept", "VER-5.6"), checks
-        assert v.exit_code == 0
+        assert (before.verdict, before.rule) == ("accept", "VER-5.6")
+        assert (v.verdict, v.rule) == expected[checks], checks
+        assert v.exit_code == (0 if checks == "default" else 3)
         assert (v.run.fork, v.run.solver_version) == (None, None)
         assert "system/controlDict" in [i.path for i in v.run.inputs]
-        assert CONTROLDICT_NAMES.format(label="OpenFOAM 12 (Foundation)") in v.not_assessed
-        assert not [r for r in v.reasons if r.kind == "insufficient"]
+        assert [r.code for r in v.reasons if r.kind == "insufficient"] == (
+            [] if checks == "default" else ["insufficient.unread_version"])
+        assert CONTROLDICT_NAMES.format(label=label) in v.not_assessed
 
 
-def test_a_banner_less_case_is_judged_as_before_and_says_the_version_was_not_read(demo):
+def test_a_banner_less_case_says_the_version_was_not_read_and_next_does_not_accept_it(demo):
     before = verify_path(demo)
     _strip_banner(demo)
     _set_header(demo, None)
     for checks in ("default", "next"):
         v = verify_path(demo, checks=checks)
-        assert (v.verdict, v.rule) == (before.verdict, before.rule), checks
+        expected = (before.verdict, before.rule) if checks == "default" else \
+            ("insufficient", "VER-5.18")
+        assert (v.verdict, v.rule) == expected, checks
         assert (v.run.fork, v.run.solver_version) == (None, None)
         assert forks.not_checked(forks.SolverVersion(headers_searched=True)) in v.not_assessed
 

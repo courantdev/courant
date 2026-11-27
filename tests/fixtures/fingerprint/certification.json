@@ -1,0 +1,230 @@
+{
+ "families": {
+  "buoyantPimpleFoam_hotRoom": {
+   "fingerprint": {
+    "application": "buoyantPimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "transient_fixed",
+    "turbulence": "RAS",
+    "turbulence_model": "kEpsilon",
+    "unknown": []
+   },
+   "membership": {
+    "application": "buoyantPimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "26e004df97e126bcf6d43e29eda987db40a388ef515442a952700c77b80af613",
+   "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom"
+  },
+  "icoFoam_cavity": {
+   "fingerprint": {
+    "application": "icoFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "transient_fixed",
+    "turbulence": "none",
+    "turbulence_model": "none",
+    "unknown": []
+   },
+   "membership": {
+    "application": "icoFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "dc376222673f3260684512d415274781feba1b106fc2ff78a2a5aa857a24b193",
+   "tutorial": "incompressible/icoFoam/cavity/cavity"
+  },
+  "interFoam_damBreak": {
+   "fingerprint": {
+    "application": "interFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 2,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "transient_controlled",
+    "turbulence": "laminar",
+    "turbulence_model": "Stokes",
+    "unknown": []
+   },
+   "membership": {
+    "application": "interFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 2,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "7bd0073d463d4f3a47c16241d94f5b6d897f41d259834cdf9244281c78215ce4",
+   "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak"
+  },
+  "pimpleFoam_planarContraction": {
+   "fingerprint": {
+    "application": "pimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "transient_fixed",
+    "turbulence": "laminar",
+    "turbulence_model": "Maxwell",
+    "unknown": []
+   },
+   "membership": {
+    "application": "pimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "3f1bce70b5ff9d6b2a66cc8f2bba2b15bd3e8cfe3776d8b041a529c9d210c63a",
+   "tutorial": "incompressible/pimpleFoam/laminar/planarContraction"
+  },
+  "pisoFoam_RAS_cavity": {
+   "fingerprint": {
+    "application": "pisoFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "transient_fixed",
+    "turbulence": "RAS",
+    "turbulence_model": "kEpsilon",
+    "unknown": []
+   },
+   "membership": {
+    "application": "pisoFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "1f968faff33318cce52282b1769792a9aec096050504c3cc400495b8b04a46ce",
+   "tutorial": "incompressible/pisoFoam/RAS/cavity"
+  },
+  "rhoPimpleFoam_RAS_cavity": {
+   "fingerprint": {
+    "application": "rhoPimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "transient_fixed",
+    "turbulence": "RAS",
+    "turbulence_model": "kOmegaSST",
+    "unknown": []
+   },
+   "membership": {
+    "application": "rhoPimpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "time_accurate"
+   },
+   "membership_digest": "c4673ed04a86af9a60424eda32eaa099002f1b128da0cdc3a5b9e847128f2c65",
+   "tutorial": "compressible/rhoPimpleFoam/RAS/cavity"
+  },
+  "simpleFoam_pitzDaily": {
+   "fingerprint": {
+    "application": "simpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "mesh_type": "staticFvMesh",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "schema": "courant.fingerprint/1",
+    "source": "case",
+    "time_marching": "steady",
+    "turbulence": "RAS",
+    "turbulence_model": "kEpsilon",
+    "unknown": []
+   },
+   "membership": {
+    "application": "simpleFoam",
+    "finite_area": false,
+    "fork": "esi-v2406",
+    "interfaces": [],
+    "mesh": "static",
+    "models": [],
+    "phases": 1,
+    "regions": 1,
+    "time_class": "steady"
+   },
+   "membership_digest": "fd8ab6a1ff4b75977efc5a6551885dd7e0ad8d8d614512333653d6ab45675595",
+   "tutorial": "incompressible/simpleFoam/pitzDaily"
+  }
+ },
+ "schema": "courant.fingerprint.certification/1",
+ "source": "the seven certification families as they ran: each shipped v2406 deck (tests/fixtures/fingerprint/decks), the mesh it ran on (FAMILY_MESHES) and its healthy run's log (certification/corpus); the certification scenarios' cases"
+}

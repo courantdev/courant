@@ -93,6 +93,7 @@ def _bounds(case: Path, mode: str, monkeypatch):
     return hits[0], verdict
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_name_is_held_back_for_next():
     assert checks.NEXT[checks.BOUNDS_ROUNDOFF] == "0.8.0"
     assert not checks.enabled(checks.BOUNDS_ROUNDOFF, "default")
@@ -122,6 +123,7 @@ def test_next_still_flags_an_undershoot_beyond_round_off(tmp_path, monkeypatch):
     assert "negative T" in result.detail
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_default_is_unchanged_at_minus_one_micro(tmp_path, monkeypatch):
     case = _passive_scalar_case(tmp_path, -1e-6)
     result, _ = _bounds(case, "default", monkeypatch)
@@ -146,6 +148,7 @@ def test_a_non_finite_T_still_grades_as_before(tmp_path, monkeypatch, mode, bad)
     assert r.detail == "non-finite T (1 of 50 values nan or inf)"
 
 
+@pytest.mark.usefixtures("checks_as_070")
 @pytest.mark.parametrize("name", ["k", "epsilon", "omega", "T"])
 def test_the_check_reuses_the_one_round_off(name):
     """Under next, within `bounding.ROUNDOFF` of the field's range (its largest value less its

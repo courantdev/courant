@@ -151,13 +151,31 @@ def test_no_committed_case_directory_is_noted_in_either_mode():
     the fixtures): their `$turbulence` schemes are expanded by the scheme check itself, and their
     `pFinal { $p; }` merges a solver entry read anyway. Under next their values are read
     expanded, and still nothing is noted."""
+    # The cases the repository holds: tracked controlDicts (`git ls-files`), never what a run left
+    # in gitignored folders such as build/ (agents' work trees from RM-24). Without git (an
+    # exported tree), every controlDict outside a gitignored top folder.
+    import subprocess
+
     from courant.case.config import CaseConfig
 
-    tops = [d for d in ROOT.iterdir() if d.is_dir() and not d.name.startswith(".")]
-    cases = sorted({p.parent.parent for top in tops for p in top.glob("**/system/controlDict")})
+    try:
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "*system/controlDict"],
+                                capture_output=True, check=True).stdout.decode().split("\0")
+        cases = sorted({(ROOT / f).parent.parent for f in listed if f})
+    except (OSError, subprocess.CalledProcessError):
+        tops = [d for d in ROOT.iterdir() if d.is_dir() and not d.name.startswith(".")
+                and d.name != "build"]
+        cases = sorted({p.parent.parent for top in tops for p in top.glob("**/system/controlDict")})
     assert len(cases) >= 10 and CAVITY in cases
+    # Shipped v2406 decks kept for the fingerprint (T-FINGERPRINT-1) are OpenCFD's dictionaries as
+    # written, not cases this repository wrote to be read cleanly: overInterDyMFoam's sets its pcorr
+    # entries by `$p` inside a pattern-keyed block, which neither mode follows, and both say so (a
+    # reader limitation reported, as INV-3 asks). This test is about the cases written here.
+    shipped = ROOT / "tests" / "fixtures" / "fingerprint" / "decks"
     for case in cases:
         for directives in (False, True):
+            if shipped in case.parents:
+                continue
             config = CaseConfig.from_foam(str(case), directives=directives)
             assert config.unread_values == {}, (case, directives, config.unread_values)
 

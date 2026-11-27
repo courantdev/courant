@@ -335,6 +335,9 @@ class _StepBuilder:
     exec_time: float | None = None
     clock_time: float | None = None
     _has_data: bool = False
+    #: Each field's first-solve line in this step, by its byte offset in the log (the line
+    #: `first_initial_residuals` was read from). Not in the payload: `LogParser.first_solve_at`.
+    first_offsets: dict[str, int] = field(default_factory=dict)
 
     def to_payload(self) -> ResidualPayload:
         return ResidualPayload(
@@ -351,6 +354,12 @@ class _StepBuilder:
             exec_time=self.exec_time,
             clock_time=self.clock_time,
         )
+
+
+#: How many of the last residual steps keep their first-solve line offsets
+#: (`LogParser.first_solve_at`): the residual judgement reads the last step with a flow residual,
+#: and keeping every step would hold a dictionary per step of a long log.
+FIRST_SOLVE_STEPS = 64
 
 
 class LogParser:
@@ -391,6 +400,10 @@ class LogParser:
         self.run_id = run_id
         self._regions = regions
         self._multirun = regions and multirun
+        #: The settings it was built with, read by the verdict's sentences so the pipeline keeps no
+        #: second copy (`courant.verify.pipeline.parser_for`, the one place they are set).
+        self.keyed = regions
+        self.multirun_solver = multirun
         self._region_courant_first = regions and region_courant_first
         self._region: str | None = None      # the region the last header or prefix named
         self._coupled = False                # inside a coupled energy solve, this step
@@ -401,6 +414,12 @@ class LogParser:
         #: Whether a region's own Courant number was read (`regions=True`): the verdict says the
         #: step's is the largest region's only when one was.
         self.region_courant = False
+        #: TRD APL-5: for each of the last `FIRST_SOLVE_STEPS` residual steps emitted, by its
+        #: event's `seq`, the byte offset of each field's first-solve line (the line its
+        #: `first_initial_residuals` entry was read from; residualControl compares that solve).
+        #: A contract reason cites the line that misses its criterion from here. Read beside the
+        #: events, as `prefix_width` is; the events are unchanged.
+        self.first_solve_at: dict[int, dict[str, int]] = {}
         self._seq = start_seq
         self._offset = 0                 # byte offset of next unconsumed char
         self._buf = ""                   # partial trailing line
@@ -488,6 +507,11 @@ class LogParser:
             ts_sim=self._step.time,
             log_offset=log_offset,
         )
+        if kind is EventKind.RESIDUAL and self._step.first_offsets:
+            # The step being emitted is `self._step` (both callers emit it before replacing it).
+            self.first_solve_at[self._seq] = dict(self._step.first_offsets)
+            if len(self.first_solve_at) > FIRST_SOLVE_STEPS:
+                del self.first_solve_at[next(iter(self.first_solve_at))]
         self._seq += 1
         return ev
 
@@ -587,6 +611,7 @@ class LogParser:
                 if init is not None:
                     self._step.initial_residuals[fieldname] = init
                     self._step.first_initial_residuals.setdefault(fieldname, init)
+                    self._step.first_offsets.setdefault(fieldname, offset)
                 if fin is not None:
                     self._step.final_residuals[fieldname] = fin
                 if len(iters_s) <= 19:      # a label (64 bits at most); past Python's

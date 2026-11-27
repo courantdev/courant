@@ -1,0 +1,51 @@
+# The Python the Linux binaries are built with (packaging/linux-python.sh, read by
+# scripts/third_party_licenses.py and packaging/check_openssl.py). One KEY=value per line; nothing
+# else is read. Each SHA-256 was computed from the downloaded file and cross-checked against the
+# checksum the publisher posts, on 19 Nov 2026, as each *_SHA256_FROM line says. That posted
+# checksum comes from the same place as the tarball, so on 20 Nov 2026 each tarball's signature
+# was also verified against a key named on the publisher's own page (the *_SIG_* lines): OpenSSL's
+# detached .asc with gpg, CPython's .asc with gpg and its .sigstore bundle with sigstore 4.5.1.
+# The SHA-256s above are of the files whose signatures verified. To bump: README "The Linux
+# Python".
+#
+# The prefixes are paths that exist only in the build container (/opt/courant-build), never on a
+# user's machine: OpenSSL's compiled-in configuration and module directories and every library's
+# RUNPATH point there, so a host's own OpenSSL (often installed at /opt/openssl) is never found
+# through them.
+#
+# OpenSSL: the current LTS (openssl-library.org/policies/releasestrat: 3.5 supported until
+# 2030-04-08; 3.0 is no longer supported). Apache-2.0, so a binary conveyed under GPL-3.0-only may
+# carry it.
+OPENSSL_VERSION=3.5.9
+OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
+OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+OPENSSL_SHA256_FROM=https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz.sha256
+OPENSSL_PREFIX=/opt/courant-build/openssl
+# Signature: good, by signing subkey C46E...1CB2 of the primary key below, which
+# openssl-library.org/source names as "the canonical trust anchor" for current releases; that key
+# is also certified by OpenSSL's retired key BA54 73A2 B058 7B07 FB27 CF2D 2160 94DF D0CB 81EF.
+OPENSSL_SIG_KEY=B146647E45A7B33947AB226B2A2C87D161692D40
+OPENSSL_SIG_SUBKEY=C46ED3F2CBEFDA1FDAADA44264ED7B1DCCE71CB2
+OPENSSL_SIG_KEY_FROM=https://openssl-library.org/source/pubkeys.asc
+OPENSSL_SIG_VERIFIED=2026-11-20
+#
+# CPython: the latest 3.11 (security fixes until Oct 2027), the minor the macOS binaries are
+# built with (setup-python 3.11 in release.yml).
+PYTHON_VERSION=3.11.18
+PYTHON_URL=https://www.python.org/ftp/python/3.11.18/Python-3.11.18.tar.xz
+PYTHON_SHA256=9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290
+PYTHON_SHA256_FROM=https://www.python.org/downloads/release/python-31118/
+PYTHON_PREFIX=/opt/courant-build/python
+# Signatures: the .asc is good, by signing subkey CFDC...D847 of Pablo Galindo Salgado's key,
+# whose key ID 64E628F8D684696D python.org/downloads/metadata/pgp/ lists for 3.11.x source files
+# (key fetched from keys.openpgp.org and keyserver.ubuntu.com); the .sigstore bundle verifies for
+# the identity and issuer python.org/downloads/metadata/sigstore/ lists for 3.11.
+PYTHON_SIG_KEY=A035C8C19219BA821ECEA86B64E628F8D684696D
+PYTHON_SIG_SUBKEY=CFDCA245B1043CF2A5F97865FFE87404168BD847
+PYTHON_SIGSTORE_IDENTITY=pablogsal@python.org
+PYTHON_SIGSTORE_ISSUER=https://accounts.google.com
+PYTHON_SIG_VERIFIED=2026-11-20
+#
+# Timestamps the compilers embed (__DATE__, __TIME__) come from here, not the clock: CPython
+# 3.11.18's release, 25 Oct 2026 21:02:29 UTC.
+SOURCE_DATE_EPOCH=1792962149

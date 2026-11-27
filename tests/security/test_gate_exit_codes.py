@@ -92,6 +92,7 @@ def test_sec070_18_a_blank_spec_lock_is_refused(tmp_path, blank):
     assert r.returncode == 4 and "spec-sha256" in r.stderr, (r.returncode, r.stderr)
 
 
+@pytest.mark.usefixtures("checks_as_070")
 @pytest.mark.parametrize("blank", ["", "   "])
 def test_sec070_18_a_blank_spec_lock_keeps_the_default_verdict(tmp_path, blank):
     """SEC070-18 under the default: a blank lock is no lock, and the run gets the verdict and the

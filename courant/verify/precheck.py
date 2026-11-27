@@ -198,7 +198,8 @@ def render_summary_md(doc: dict) -> str:
         elif r.get("log_note"):
             why += f" (log left out: {_md_name(r['log_note'])})"
         out.append(f"| {i} | {_md_name(r['place'])} | {r['verdict']} | {r['basis'] or '—'} "
-                   f"| {r['rule'] or '—'} | {r['pack'] or '—'} | {why} |")
+                   f"| {_md_name(r['rule']) if r['rule'] else '—'} "
+                   f"| {_md_name(r['pack']) if r['pack'] else '—'} | {why} |")
     out += ["", "## Error rate", ""]
     out += [f"- {s}" for s in about.sentences(doc["error_rates"])]
     return "\n".join(out) + "\n"
@@ -431,11 +432,12 @@ class ArchiveError(ValueError):
     """The file is not a zip archive that can be read."""
 
 
-def _read_members(path: Path) -> tuple[dict[str, bytes], dict[str, str], str | None]:
+def _read_members(path: Path, opened=None) -> tuple[dict[str, bytes], dict[str, str], str | None]:
     """(bytes of every non-log member, SHA-256 of every member, the first problem or None).
-    The member names are checked against the layout before any member's bytes are read."""
+    The member names are checked against the layout before any member's bytes are read. With
+    `opened`, the archive is read from that open file (`read_checked`'s one open of `path`)."""
     try:
-        zf = zipfile.ZipFile(path)
+        zf = zipfile.ZipFile(path if opened is None else opened)
     except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, EOFError) as exc:
         raise ArchiveError(f"{path} is not a readable zip archive ({type(exc).__name__})") from exc
     data: dict[str, bytes] = {}
@@ -528,16 +530,27 @@ def _manifest_problem(data: dict[str, bytes], sha: dict[str, str]) -> str | None
 
 #: The manifest meta's keys, as `pack.pack_files` writes them for a pack with no specification.
 _META_KEYS = {"tool", "version", "schema", "source", "target", "case_json", "error_rates"}
+#: The keys a pack judged against a specification adds (`pack_files`'s `spec_*`).
+_SPEC_META_KEYS = {"spec", "spec_locked_sha256"}
 
 
-def _pack_problem(pack: str, verdict, doc: PrecheckSummary, data: dict[str, bytes],
-                  rendered: bool) -> str | None:
+def _pack_problem(pack: str, verdict, data: dict[str, bytes], rendered: bool, *, rates: dict,
+                  version: str, allow_spec: bool = False) -> str | None:
     """Why a pack is not one `pack_files` wrote for its verdict, by pack.py's own checks: its
     manifest parses (`parse_manifest`), lists the verdict's inputs line for line (`_entries`),
     and its meta names this tool, the verdict's version, schema and source, file names a pack
-    may carry (`_file_name`), and the summary's error rates. With `rendered` (the archive is this
-    version's), its three files are also the bytes `pack_files` gives for the verdict."""
+    may carry (`_file_name`), and the error rates `rates` (an archive's: the summary's). With
+    `rendered` (the pack is this version's), its files are also the bytes `pack_files` gives for
+    the verdict. `pack` is the pack's directory in an archive (`packs/run-NN`), or "" for a pack
+    read on its own, whose file names stand alone. With `allow_spec` (a pack outside an archive,
+    GATE-15) the meta may name a specification the pack carries: its SHA-256 is then the
+    verdict's `conformance.spec_sha256`, and the locked hash the verdict's `locked_sha256`."""
+    from courant.verify.ingest import lock_of
+    from courant.verify.pack import MANIFEST as MANIFEST_NAME
     from courant.verify.pack import (
+        REPORT,
+        SPEC,
+        VERDICT,
         ManifestError,
         _difference,
         _entries,
@@ -547,8 +560,10 @@ def _pack_problem(pack: str, verdict, doc: PrecheckSummary, data: dict[str, byte
     )
     from courant.verify.schema import ToolInfo
 
-    mname = f"{pack}/inputs.manifest"
-    vname = f"{pack}/verdict.json"
+    def at(name: str) -> str:
+        return f"{pack}/{name}" if pack else name
+
+    mname, vname = at("inputs.manifest"), at("verdict.json")
     try:
         entries, meta = parse_manifest(data[mname].decode("utf-8"))
     except (UnicodeDecodeError, ManifestError) as exc:
@@ -556,8 +571,12 @@ def _pack_problem(pack: str, verdict, doc: PrecheckSummary, data: dict[str, byte
     if _entries(verdict) != entries:
         return (f"{mname} is not the inputs {vname} read: "
                 + _difference(entries, _entries(verdict)))
-    if set(meta) != _META_KEYS:
+    keys = set(meta)
+    if not allow_spec and keys != _META_KEYS:
         return f"{mname}'s meta does not hold the keys a pre-check pack's meta holds"
+    if allow_spec and (not _META_KEYS <= keys <= _META_KEYS | _SPEC_META_KEYS
+                       or ("spec_locked_sha256" in keys and "spec" not in keys)):
+        return f"{mname}'s meta does not hold the keys a pack's meta holds"
     if meta["tool"] != ToolInfo.model_fields["name"].default:
         return f"{mname} names the tool {meta['tool']!r}, not courant"
     if (meta["version"], meta["schema"], meta["source"]) != \
@@ -566,20 +585,75 @@ def _pack_problem(pack: str, verdict, doc: PrecheckSummary, data: dict[str, byte
     if not _file_name(meta["target"]) or not (meta["case_json"] is None
                                               or _file_name(meta["case_json"])):
         return f"{mname} names its run or its sidecar by something other than a file name"
-    if meta["error_rates"] != doc.error_rates.model_dump(mode="json", by_alias=True):
-        return f"{mname}'s error rates are not the ones {SUMMARY_JSON} states"
+    if meta["error_rates"] != rates:
+        return (f"{mname}'s error rates are not the ones {SUMMARY_JSON} states" if pack else
+                f"{mname}'s error rates are not the ones courant {version} states")
+    spec = None
+    if allow_spec:
+        conformance = verdict.conformance
+        if "spec" in meta:
+            if meta["spec"] != SPEC:
+                return f"{mname} names its specification {meta['spec']!r}, not {SPEC}"
+            if at(SPEC) not in data:
+                return f"{mname} names the specification {SPEC}, and the pack does not hold it"
+            spec = data[at(SPEC)]
+            if conformance is None:
+                return f"{mname} names a specification, and {vname} was not judged against one"
+            if hashlib.sha256(spec).hexdigest() != conformance.spec_sha256:
+                return f"{at(SPEC)} is not the specification {vname} was judged against"
+            locked = meta.get("spec_locked_sha256")
+            # `lock_of`: the one reading of the `--spec-sha256` the pack was written with.
+            if not (locked is None or isinstance(locked, str)) or \
+                    lock_of(locked) != conformance.locked_sha256:
+                return f"{mname}'s locked hash is not the one {vname} was judged at"
+        elif at(SPEC) in data:
+            return f"{at(SPEC)} is in the pack, and {mname} names no specification"
+        elif conformance is not None:
+            return f"{vname} was judged against a specification the pack does not carry"
     if rendered:
-        made = pack_files(verdict, meta["target"], meta["case_json"])
-        for f in PACK_FILES:
-            if made[f] != data[f"{pack}/{f}"]:
-                return f"{pack}/{f} is not what courant {doc.courant_version} writes for {vname}"
+        made = pack_files(verdict, meta["target"], meta["case_json"], spec_bytes=spec,
+                          spec_locked_sha256=meta.get("spec_locked_sha256"))
+        for f in (f for f in (VERDICT, REPORT, MANIFEST_NAME, SPEC) if f in made):
+            if made[f] != data[at(f)]:
+                return f"{at(f)} is not what courant {version} writes for {vname}"
     return None
+
+
+def _verdict_problem(vname: str, raw_bytes: bytes):
+    """(verdict, None) when `raw_bytes` are a `courant.verdict/2` verdict as written, else
+    (None, why): the bytes parse, their own schema is version 2 (before `load_verdict`, which
+    reads a `courant.verdict/1` as /2), the model loads them, and every key and value stands as
+    the model holds it (`_not_as_written`). One check, for a pack in an archive and alone."""
+    from courant.verify.render import unrenderable
+    from courant.verify.verdict2 import SCHEMA_V2, load_verdict
+
+    try:
+        raw = json.loads(raw_bytes)
+    except (ValueError, RecursionError) as exc:
+        return None, f"{vname} is not a courant.verdict/2 verdict ({type(exc).__name__})"
+    if not isinstance(raw, dict) or raw.get("schema") != SCHEMA_V2:
+        return None, f"{vname} is not a courant.verdict/2 verdict"
+    try:
+        verdict = load_verdict(raw)
+    except (ValueError, TypeError, RecursionError) as exc:
+        return None, f"{vname} is not a courant.verdict/2 verdict ({type(exc).__name__})"
+    # `VerdictV2` ignores a key it does not know and coerces "123" to 123; the bytes are held to
+    # the schema as written, whatever the version: every key one the model has, every value the
+    # one it holds, of the type it holds.
+    off = _not_as_written(raw, verdict.model_dump(mode="json", by_alias=True))
+    if off is not None:
+        return None, (f"{vname} is not a courant.verdict/2 verdict: {off} is not a key of its "
+                      "schema or not of the type its schema gives")
+    # GATE-15 R10: a block this build cannot render is refused here, before any pack is rendered,
+    # whichever courant version made it; the check is the rendering itself (`render._share`).
+    why = unrenderable(verdict)
+    if why is not None:
+        return None, f"{vname} {why}"
+    return verdict, None
 
 
 def _row_problem(i: int, row: PrecheckRow, n: int, doc: PrecheckSummary,
                  data: dict[str, bytes], sha: dict[str, str], rendered: bool) -> str | None:
-    from courant.verify.verdict2 import SCHEMA_V2, load_verdict
-
     label = label_of(i, n)
     where = f"{SUMMARY_JSON} row {i} ({label})"
     if doc.redacted and row.place != label:
@@ -595,28 +669,15 @@ def _row_problem(i: int, row: PrecheckRow, n: int, doc: PrecheckSummary,
         if f"{row.pack}/{f}" not in data:
             return f"{row.pack}/{f} is missing"
     vname = f"{row.pack}/verdict.json"
-    try:
-        raw = json.loads(data[vname])
-    except (ValueError, RecursionError) as exc:
-        return f"{vname} is not a courant.verdict/2 verdict ({type(exc).__name__})"
-    # The bytes' own schema, before `load_verdict`, which reads a courant.verdict/1 as /2.
-    if not isinstance(raw, dict) or raw.get("schema") != SCHEMA_V2:
-        return f"{vname} is not a courant.verdict/2 verdict"
-    try:
-        verdict = load_verdict(raw)
-    except (ValueError, TypeError, RecursionError) as exc:
-        return f"{vname} is not a courant.verdict/2 verdict ({type(exc).__name__})"
-    # `VerdictV2` ignores a key it does not know and coerces "123" to 123; the bytes are held to
-    # the schema as written, whatever the archive's version: every key one the model has, every
-    # value the one it holds, of the type it holds.
-    off = _not_as_written(raw, verdict.model_dump(mode="json", by_alias=True))
-    if off is not None:
-        return (f"{vname} is not a courant.verdict/2 verdict: {off} is not a key of its schema or "
-                "not of the type its schema gives")
+    verdict, problem = _verdict_problem(vname, data[vname])
+    if problem:
+        return problem
     if verdict.tool.version != doc.courant_version:
         return (f"{vname} was made by courant {verdict.tool.version}, and {SUMMARY_JSON} says "
                 f"courant {doc.courant_version}")
-    problem = _pack_problem(row.pack, verdict, doc, data, rendered)
+    problem = _pack_problem(row.pack, verdict, data, rendered,
+                            rates=doc.error_rates.model_dump(mode="json", by_alias=True),
+                            version=doc.courant_version)
     if problem:
         return problem
     mine =(row.verdict, row.basis, row.rule, [(r.code, r.severity, r.summary) for r in row.reasons])
@@ -639,8 +700,41 @@ def _row_problem(i: int, row: PrecheckRow, n: int, doc: PrecheckSummary,
 def check_archive(path: str | Path) -> tuple[bool, str]:
     """(intact, message) for a pre-check archive, read in memory and never extracted. Raises
     `ArchiveError` when the file is not a zip archive that can be read."""
+    ok, message, _data, _digest, _doc = read_checked(path)
+    return ok, message
+
+
+def read_checked(path: str | Path
+                 ) -> tuple[bool, str, dict[str, bytes], str, PrecheckSummary | None]:
+    """(intact, message, members, archive SHA-256, summary) for a pre-check archive: the one
+    check (`check_archive` is its first two values), and the bytes it checked, so a reader of the
+    archive (the Validation Report, GATE-15) renders from those and opens the file once. The
+    members are every member but the solver logs; the summary is None unless intact. Raises
+    `ArchiveError` when the file is not a zip archive that can be read."""
     path = Path(path)
-    data, sha, problem = _read_members(path)
+    try:
+        fh = open(path, "rb")  # noqa: SIM115 -- the one open: hashed, then read as a zip below
+    except OSError as exc:
+        raise ArchiveError(f"{path} is not a readable zip archive ({type(exc).__name__})") from exc
+    with fh:
+        whole = hashlib.sha256()
+        try:
+            while chunk := fh.read(1 << 20):
+                whole.update(chunk)
+            fh.seek(0)
+        except OSError as exc:
+            raise ArchiveError(f"{path} is not a readable zip archive "
+                               f"({type(exc).__name__})") from exc
+        data, sha, problem = _read_members(path, opened=fh)
+    ok, message = _check_members(data, sha, problem)
+    # Intact: the summary is the one just checked, read again from the same bytes.
+    doc = PrecheckSummary.model_validate(json.loads(data[SUMMARY_JSON])) if ok else None
+    return ok, message, data, whole.hexdigest(), doc
+
+
+def _check_members(data: dict[str, bytes], sha: dict[str, str], problem: str | None
+                   ) -> tuple[bool, str]:
+    """`check_archive`'s verdict on the members `_read_members` read (and its first problem)."""
     if problem:
         return False, problem
     names = sorted(sha)                               # the layout was checked on reading them

@@ -282,6 +282,7 @@ def _offline_invocations(w: dict) -> dict[str, list[list[str]]]:
         "version": [[]],
         "update": [[], ["--check"]],
         "precheck": [[runs, "-o", str(tmp / "p.zip")], ["--check", str(tmp / "p.zip")]],
+        "report": [[str(tmp / "p.zip"), "-o", str(tmp / "r.html")]],
     }
 
 

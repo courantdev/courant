@@ -123,6 +123,44 @@ def fields_unread(time: str, names) -> str:
             f"({', '.join(names)}): the checks that need them were not run.")
 
 
+#: A finding its law's own condition set aside under the default
+#: (`policy.held_by_own_condition`), GATE-4 cause `run`: the case's own conditions set the law
+#: aside (the third review of 0.8.0, minor 4).
+FINDING_HELD = "{code} was found and did not decide: {why} (its condition, TRD APL-3)."
+
+
+def finding_held(code: str, why: str) -> str:
+    """`FINDING_HELD`, filled: the finding is reported here and does not decide."""
+    return FINDING_HELD.format(code=code, why=why)
+
+
+def _listed(names, most: int = 8) -> str:
+    shown = list(names)[:most]
+    more = len(names) - len(shown)
+    return ", ".join(shown) + (f" and {more} more" if more > 0 else "")
+
+
+def fields_in_regions(names) -> str:
+    """In NO_FIELDS' place for a case whose fields are under its time's region directories
+    (`FieldData.regions_unread`, read off the disk): the files exist, and the field checks read a
+    time directory's own fields, not a region's. `names` are those no reader read
+    (`pipeline._regions_unread`: the energy-flow balance may read an open region's phi, T and
+    U, VER-22 (c)); none left, the sentence says where the fields are without a list."""
+    if not names:
+        return ("Solution fields were not read by the field checks: the run wrote them under its "
+                "regions' time directories, and the field checks read a time directory's own "
+                "fields, not a region's.")
+    return ("Solution fields were not read: the run wrote them under its regions' time "
+            f"directories ({_listed(names)} were read by no check), and the field checks read "
+            "a time directory's own fields, not a region's.")
+
+
+def regions_unread_missing(names) -> str:
+    """The reading check's item (e) (`courant.verify.reading`): the files a run wrote under its
+    time's `<region>/` directories that no reader read (`pipeline._regions_unread`)."""
+    return f"the fields the run wrote under its regions, read by no check: {_listed(names)}"
+
+
 def _on_ranks(partial) -> str:
     return ", ".join(f"{name} on {read} of {ranks}" for name, read, ranks in partial)
 
@@ -249,6 +287,16 @@ ZERO_COMPONENT = ("{names} not held to the residual bar: in U at t = {time} {whi
 TOLERANCE_UNMET = ("{names} did not reach the residualControl tolerance set below the residual "
                    "target {target} ({values}): a tolerance below the target is not held against "
                    "the run, so {verb} judged against the target.")
+#: APL-9 (`residual.flow_fields`, behind --checks next): residuals the residual checks would have
+#: read that are of a non-flow family the solver's own tables name (`convergence.ResidualScope`),
+#: judged by no flow bar.
+RESIDUAL_NOT_FLOW = ("{names} not judged by a flow residual bar: {families}, not an equation of "
+                     "the flow the solver solves.")
+#: The families of `courant.case.solvers.NON_FLOW_FAMILIES`, in words (a test holds the keys).
+FAMILY_WORDS = {"finiteAreaFilm": "a finite-area film's", "motion": "the mesh motion's",
+                "pcorr": "the flux correction's (pcorr)", "pyrolysis": "a pyrolysis region's",
+                "radiation": "the radiation model's", "surfaceFilm": "a surface film's",
+                "wallDistance": "the wall distance's"}
 
 
 def skewness_zero_area(mesh) -> str | None:
@@ -277,6 +325,18 @@ def zero_components(components, time: str) -> str:
 
 def _and(names) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def residuals_not_flow(apart) -> str:
+    """APL-9's sentence: `apart` are (residual name, family) pairs, in name order; the names of
+    one family are said together, the families in the order they first appear."""
+    by_family: dict[str, list[str]] = {}
+    for name, family in apart:
+        by_family.setdefault(family, []).append(name)
+    words = [f"{_and(names)} {'is' if len(names) == 1 else 'are'} "
+             f"{FAMILY_WORDS.get(family, family)}" for family, names in by_family.items()]
+    return RESIDUAL_NOT_FLOW.format(names=_and([name for name, _ in apart]),
+                                    families="; ".join(words))
 
 
 def tolerances_unmet(unmet) -> str:
@@ -385,6 +445,32 @@ SPEC_ROLE_UNRESOLVED = ("A value the task specification names by role resolves t
                         "to more than one, in this case.")
 TIME_SCHEME_UNREADABLE = ("The time scheme could not be read, so the run cannot be judged steady "
                           "or transient.")
+#: APL-7, VER-5.17 (`reading.check`, behind --checks next): the gate's own reading of the run is
+#: incomplete, so a provisional accept is not given. The line that names what was not read is
+#: `READING_NOT_READ`.
+READING_INCOMPLETE = ("Courant's reading of this run is incomplete, so it cannot be accepted on "
+                      "what was read.")
+READING_NOT_READ = "Not read, so the run is not accepted: {missing}."
+#: VER-5.18 (`version.unread`, behind --checks next; P-BANNER-DEPTH): the fork or the version
+#: could not be read, so the run cannot be placed inside the set the error rates were measured on.
+#: The not-checked line ADP-1 adds says what was read and why the rest was not.
+UNREAD_VERSION = ("The OpenFOAM fork or version this run was solved on could not be read, so it "
+                  "cannot be shown to be one the gate's error rates were measured on.")
+
+
+def reading_not_read(missing) -> str:
+    """APL-7's line: what the reading check did not find (`reading.Reading.missing`)."""
+    return READING_NOT_READ.format(missing="; ".join(missing))
+
+
+def reading_missing_in(not_assessed) -> str | None:
+    """What `reading_not_read` named, from a verdict's not-assessed lines; None if none says
+    it. The value `insufficient.reading_incomplete` carries (GATE-4)."""
+    head, tail = READING_NOT_READ.split("{missing}")
+    for line in not_assessed:
+        if line.startswith(head) and line.endswith(tail):
+            return line[len(head):len(line) - len(tail)]
+    return None
 
 
 #: SPEC-7, VER-5.12, VER-15 step 6: the specification was extracted by a model and nobody
@@ -404,13 +490,15 @@ VERSION_UNMEASURED = ("The gate's error rates were measured on {measured} only; 
 VERSION_UNREAD = ("The OpenFOAM {what} not read: {why}; the gate's error rates were measured on "
                   "{measured} only.")
 #: Only an input names one: `system/controlDict`'s header, never taken for the run's version.
-VERSION_GIVEN_ONLY = ("The OpenFOAM fork and version the run was solved on were not read: the "
-                      "solver log has no banner, and no file the run wrote names one; {source}, "
+#: `{no_banner}` here and in `VERSION_FROM_RUN_FILE` is "the solver log has no banner", or, for a
+#: log longer than `courant.forks.BANNER_SCAN`, how far into it the banner was looked for.
+VERSION_GIVEN_ONLY = ("The OpenFOAM fork and version the run was solved on were not read: "
+                      "{no_banner}, and no file the run wrote names one; {source}, "
                       "an input that may have been copied from another version's tutorial, "
                       "names {label}. The gate's error rates were measured on {measured} only.")
 #: A measured version, read from the header of a file the run wrote: the log has no banner.
 VERSION_FROM_RUN_FILE = ("The OpenFOAM fork and version ({label}) were read from {source}, a file "
-                         "the run wrote: the solver log has no banner.")
+                         "the run wrote: {no_banner}.")
 
 
 #: TRD VER-5a (an internal evaluation on rebuilt runs, 22 Oct 2026): a run on a moving mesh, or one joined
@@ -499,6 +587,13 @@ INSUFFICIENT: dict[str, Insufficient] = {e.name: e for e in (
                  "task specification (role)", "role resolver for the case's fork (SPEC-11)"),
     Insufficient("time_scheme_unreadable", "VER-5.14", TIME_SCHEME_UNREADABLE, "fork",
                  "system/fvSchemes", "ddtSchemes reader (ADP-4)"),
+    Insufficient("reading_incomplete", "VER-5.17", READING_INCOMPLETE, "fork",
+                 "solver log, the solver tables and system/fvSolution",
+                 "reading check: the solver, its pressure, velocity and energy residuals, the "
+                 "time loop and its end, the Courant number (APL-7)"),
+    Insufficient("unread_version", "VER-5.18", UNREAD_VERSION, "fork",
+                 "solver log banner, or the header of a file the run wrote",
+                 "banner reader: no fork and version read (ADP-1)"),
 )}
 
 #: The rule that decided, to the code its reason carries. VER-5.1 gives `no_output` until ADP-3's
@@ -512,6 +607,8 @@ BY_RULE: dict[str, Insufficient] = {
     "VER-5.12": INSUFFICIENT["spec_extracted_mismatch"],
     "VER-5.13": INSUFFICIENT["spec_role_unresolved"],
     "VER-5.14": INSUFFICIENT["time_scheme_unreadable"],
+    "VER-5.17": INSUFFICIENT["reading_incomplete"],
+    "VER-5.18": INSUFFICIENT["unread_version"],
 }
 
 #: Every not-checked sentence of a fixed text, and every template one is filled from, with its
@@ -526,6 +623,7 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     DISCRETISATION: "run", NO_MONITORS: "run",
     VALIDATION: "spec", NO_SPEC: "spec", SPEC_SCOPE: "spec", SPEC_VOID: "spec",
     UNRECOGNISED_LOG: "fork", UNSUPPORTED_VERSION: "fork", TIME_SCHEME_UNREADABLE: "fork",
+    READING_INCOMPLETE: "fork", READING_NOT_READ: "fork", UNREAD_VERSION: "fork",
     SPEC_UNREADABLE: "spec", SPEC_INVALID: "spec", SPEC_EXTRACTED_MISMATCH: "spec",
     SPEC_ROLE_UNRESOLVED: "fork", SPEC_EXTRACTED: "spec",
     VERSION_UNMEASURED: "fork", VERSION_UNREAD: "fork", VERSION_GIVEN_ONLY: "fork",
@@ -546,10 +644,13 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     REYNOLDS_NOT_FED: "courant",
     # What the run's own mesh, regime and fields show, each set aside on that evidence.
     SKEW_ZERO_AREA: "run", COURANT_STEADY: "run", ZERO_COMPONENT: "run",
+    RESIDUAL_NOT_FLOW: "run",
     # The run's own stopping rule, which its residuals did not meet: the run's, not Courant's.
     TOLERANCE_UNMET: "run",
     # A keyword the reader's matcher does not evaluate (VER-3b, T-VER3B-ONE): Courant's.
     KEYWORDS_NOT_EVALUATED: "courant",
+    # A law the case's own conditions set aside under the default (a supersonic inlet's p and U).
+    FINDING_HELD: "run",
 }
 
 _FIELD = re.compile(r"\{\w+\}")

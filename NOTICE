@@ -2,3 +2,36 @@ Courant
 Copyright 2026 Courant Labs, Inc. (https://courant.dev)
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party software
+--------------------
+
+The Python package courant-dev is Courant's own code only. It depends on these
+distributions and does not include them; each is under its own licence:
+
+  pydantic   MIT
+  typer      MIT
+  rich       MIT
+  numpy      BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+  foamlib    GPL-3.0-only
+  httpx      BSD-3-Clause
+
+The optional extra `mcp` adds:
+
+  mcp        MIT
+
+The standalone binaries (one file per platform, built with PyInstaller) include
+the Python distributions PyInstaller bundled from the build environment, the
+native libraries it bundled from the build host outside any wheel, the CPython
+runtime and PyInstaller's bootloader. Each binary carries
+THIRD-PARTY-LICENSES.txt, which lists each of those with its version, its
+licence, the full text of its licence files and where its source is. Because
+they include foamlib, each binary as a whole is conveyed under the GNU General
+Public License, version 3 only (GPL-3.0-only). Courant's own code remains
+licensed under the Apache License, Version 2.0.
+
+The Linux binaries carry OpenSSL 3 (Apache-2.0), built from source. The build
+of any binary fails if a bundled library is OpenSSL 1.x by its file name, and
+the build of a Linux binary also fails if any bundled library carries or needs
+OpenSSL 1.x. The OpenSSL and SSLeay licences of OpenSSL 1.x are widely held to
+be incompatible with GPL-3.0.

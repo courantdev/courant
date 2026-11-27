@@ -180,7 +180,7 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default") -> RunInputs
     from courant.case.reads import reading, recording, unreadable_dir
     from courant.case.solvers import solver_exec
     from courant.cli.tail import find_log, utility_logs
-    from courant.verify.checks import CASE_MERGE_WITH_VALUE, FOAM_GUARD, enabled
+    from courant.verify.checks import CASE_MERGE_WITH_VALUE, FOAM_GUARD, FOAM_LINEAR, enabled
 
     enabled("", checks)                                 # refuse an unknown mode first
 
@@ -192,7 +192,8 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default") -> RunInputs
     why = unreadable_dir(case_dir)
     if why is not None:
         raise InputError(f"{case_dir.name} {why}")
-    with recording(case_dir) as reads, guarded(enabled(FOAM_GUARD, checks)):
+    with recording(case_dir) as reads, guarded(enabled(FOAM_GUARD, checks),
+                                               linear=enabled(FOAM_LINEAR, checks)):
         # notes every log it ranked; a `log.*.gz` only when no plain log is the solve's (T-GZ-CASE)
         log = find_log(case_dir, checks=checks, finished=True)
         if log is None:

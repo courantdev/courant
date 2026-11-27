@@ -589,6 +589,7 @@ def test_a_non_finite_integral_is_major(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------------------------- C5
+@pytest.mark.usefixtures("checks_as_070")
 @pytest.mark.parametrize("name", list(SOLVES))
 def test_the_default_never_opens_the_heat_output(tmp_path, name, monkeypatch):
     """C5, GATE-13, as it can be tested (see the work order's log, 2 Nov 2026): v0.6.0's own

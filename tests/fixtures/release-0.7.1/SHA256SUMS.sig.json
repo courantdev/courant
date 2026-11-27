@@ -1,0 +1,8 @@
+{
+  "algorithm": "ed25519",
+  "public_key": "0493639167582138b1e28f188354301ff23c6c881cd064c778a2db5d5c821192",
+  "schema": "courant.release-signature/1",
+  "signature": "41ed0763c0b19f76e83bf8b0b9779f7d1f2ca439ee4835397ad1ceb7ec77e3a9d580175e4d93cdaaa1f037e554a992be62bc2847b71c2f39c1b2dc31f5b5b901",
+  "signed": "SHA256SUMS",
+  "signed_sha256": "00faa6ec75394299f6556a02875bc71845414c172eea5e954c8e7e358b51a8d6"
+}

@@ -1,0 +1,125 @@
+{
+ "assumed": {
+  "booking_factor": 2,
+  "built_image_build_s": 1200,
+  "built_image_sized_as": "foundation-10",
+  "container_overhead_s": 20,
+  "disk_per_compressed_byte": 2.5,
+  "free_disk_factor": 2,
+  "inputs_tar_gz_bytes_per_run": 10000,
+  "pull_bytes_per_s": 10000000,
+  "tutorials_fetch_s": 300
+ },
+ "assumptions": [
+  "each fork's run takes as long as its v2406 equivalent on the laptop; the slowest of the twelve sets the cap, not the sum",
+  "every value in `assumed` is assumed, not measured here"
+ ],
+ "basis": "certification/RESULTS.json (environment: v2406 on the laptop, macOS arm64) and certification/corpus/*.log.gz",
+ "derived": {
+  "box_hours_to_book": 2,
+  "committed_inputs_bytes": 480000,
+  "committed_log_gz_bytes": 1020196,
+  "containers": 52,
+  "containers_s": 1142,
+  "disk_bytes": 6711022672,
+  "free_disk_bytes_to_have": 13422045344,
+  "how": "containers_s = containers x container_overhead_s + v2406_solve_s_sum x versions; pull_s = image_compressed_bytes_pulled / pull_bytes_per_s; wall_s = containers_s + pull_s + built_image_build_s + tutorials_fetch_s; box_hours_to_book = ceil(wall_s x booking_factor / 3600 s); image_disk_bytes = amd64 compressed bytes x disk_per_compressed_byte (the built image sized as built_image_sized_as); committed_log_gz_bytes = the mean corpus log of the runs_with_a_corpus_log x runs; committed_inputs_bytes = runs x inputs_tar_gz_bytes_per_run",
+  "image_disk_bytes": {
+   "esi-v2406": 1177077612,
+   "esi-v2606": 697614180,
+   "foundation-10": 2418165440,
+   "foundation-14": 2418165440
+  },
+  "pull_s": 172,
+  "runs": 48,
+  "wall_s": 2814
+ },
+ "image_compressed_bytes": {
+  "esi-v2406": 470831045,
+  "esi-v2606": 279045672,
+  "foundation-10": 967266176,
+  "foundation-14": null
+ },
+ "image_compressed_bytes_pulled": 1717142893,
+ "rows": [
+  {
+   "log_gz_bytes": 9659,
+   "run": "laminar_cavity__healthy",
+   "scenario": "icoFoam_cavity::healthy",
+   "solve_s": 0.45534706115722656
+  },
+  {
+   "log_gz_bytes": 1887,
+   "run": "laminar_cavity__cfl_blowup",
+   "scenario": "icoFoam_cavity::cfl_blowup",
+   "solve_s": 0.3562960624694824
+  },
+  {
+   "log_gz_bytes": 727,
+   "run": "laminar_cavity__missing_dict",
+   "scenario": "icoFoam_cavity::missing_dict",
+   "solve_s": 0.33289027214050293
+  },
+  {
+   "log_gz_bytes": 10136,
+   "run": "laminar_cavity__transport_units",
+   "scenario": "icoFoam_cavity::transport_units",
+   "solve_s": 0.39188218116760254
+  },
+  {
+   "log_gz_bytes": 22361,
+   "run": "ras_cavity__healthy",
+   "scenario": "pisoFoam_RAS_cavity::healthy",
+   "solve_s": 0.9183361530303955
+  },
+  {
+   "log_gz_bytes": 2589,
+   "run": "ras_cavity__laminar_on_turbulent",
+   "scenario": "pisoFoam_RAS_cavity::laminar_on_turbulent",
+   "solve_s": 0.5384068489074707
+  },
+  {
+   "log_gz_bytes": 21484,
+   "run": "steady_pitzdaily__healthy",
+   "scenario": "simpleFoam_pitzDaily::healthy",
+   "solve_s": 5.595898151397705
+  },
+  {
+   "log_gz_bytes": 1222,
+   "run": "steady_pitzdaily__over_relaxation",
+   "scenario": "simpleFoam_pitzDaily::over_relaxation",
+   "solve_s": 0.503770112991333
+  },
+  {
+   "log_gz_bytes": 18876,
+   "run": "compressible_cavity__healthy",
+   "scenario": "rhoPimpleFoam_RAS_cavity::healthy",
+   "solve_s": 0.5040812492370605
+  },
+  {
+   "log_gz_bytes": 17579,
+   "run": "vof_dambreak__healthy",
+   "scenario": "interFoam_damBreak::healthy",
+   "solve_s": 1.288520336151123
+  },
+  {
+   "log_gz_bytes": null,
+   "run": "vof_dambreak__max_co_too_high",
+   "scenario": "interFoam_damBreak::max_co_too_high",
+   "solve_s": 1.222297191619873
+  },
+  {
+   "log_gz_bytes": 127275,
+   "run": "buoyant_hotroom__healthy",
+   "scenario": "buoyantPimpleFoam_hotRoom::healthy",
+   "solve_s": 13.496344089508057
+  }
+ ],
+ "runs_per_version": 12,
+ "runs_with_a_corpus_log": 11,
+ "runs_with_a_v2406_record": 12,
+ "v2406_log_gz_bytes_sum": 233795,
+ "v2406_solve_s_max": 13.5,
+ "v2406_solve_s_sum": 25.6,
+ "versions": 4
+}

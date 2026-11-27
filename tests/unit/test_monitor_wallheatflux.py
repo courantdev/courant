@@ -65,6 +65,7 @@ def _doc(case: Path, checks: str) -> dict:
     return json.loads(verify_inputs(from_case_dir(case, checks=checks)).to_json())
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_name_is_its_own_and_ships_in_070():
     from courant.verify.checks import NEXT
 
@@ -90,6 +91,7 @@ def test_the_table_header_is_the_heat_readers_one_fact():
     assert tuple(_hot_box_header()[1].lstrip("#").split()) == COLUMNS
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_default_reads_the_table_as_four_monitors_as_v060_did(tmp_path):
     """GATE-13: v0.6.0's reading, kept under the default (pinned here so a change is seen)."""
     case = _hot_box(tmp_path)
@@ -115,6 +117,7 @@ def test_discovery_refuses_an_unknown_mode_only_as_enabled_does(tmp_path, checks
         discover(_hot_box(tmp_path / "x"), checks="nope")
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_cavity_default_counts_four_monitors_and_next_none(tmp_path):
     """The finding as recorded (T-ENERGY-BALANCE log, test-author note 3): on a heated_cavity copy
     with a v2406-shaped table the default's `monitors_found` goes 0 to 4. Under next the
@@ -141,6 +144,7 @@ def test_hot_box_under_next_has_the_convergence_block_of_no_table(tmp_path):
     assert TABLE in {i["path"] for i in with_doc["run"]["inputs"]}
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_default_document_does_not_move(tmp_path):
     """The default document of hot_box keeps v0.6.0's four monitors and lists the table."""
     doc = _doc(_hot_box(tmp_path), "default")
@@ -155,6 +159,7 @@ def _write(case: Path, rel: str, lines: list[str]) -> None:
     out.write_text("\n".join(lines) + "\n")
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_patch_header_whose_names_parse_as_numbers_is_not_read_as_restarts(tmp_path):
     """A `Time patch ...` table whose patch names happen to parse as numbers reads, by default,
     as one row per patch, each time going back: restarts (CONV.RESTART_OVERLAP). Under next it is
@@ -169,6 +174,7 @@ def test_a_patch_header_whose_names_parse_as_numbers_is_not_read_as_restarts(tmp
     assert nxt.monitors == [] and nxt.ignored == ["postProcessing/q/0/q.dat"]
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_any_table_whose_second_column_is_a_patch_name_is_ignored_under_next(tmp_path):
     """v2406's yPlus (`Time patch min max average`) and a table with no header whose every row
     names a patch second: both per-patch, neither a monitor under next."""
@@ -217,6 +223,7 @@ def test_the_html_page_charts_what_the_verdict_found(tmp_path, monkeypatch, chec
     assert asked and set(asked) == {checks}
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_solverinfo_table_is_set_aside_under_next(tmp_path):
     """v2406's solverInfo writes the solver's name second (`# Time U_solver Ux_initial ...`,
     rows `1 smoothSolver 0.01 ...`): by default every row is unreadable, so its columns are

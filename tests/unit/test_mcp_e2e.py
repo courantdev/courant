@@ -105,7 +105,7 @@ def test_a_scripted_client_calls_every_tool_on_the_demo_case(demo, tmp_path):
     assert _doc(conv)["status"]
     assert _doc(code)["code"] == "NUM.CFL_VIOLATION"
     assert len(_doc(modes)) == 25
-    assert _doc(cert)["certified"] is True
+    assert _doc(cert)["certified"] is __import__("courant.verify.about", fromlist=["error_rates"]).error_rates()["measured"]  # OPS-10
     assert e9 and "outside the allowed roots" in str(refused)
 
 

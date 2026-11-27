@@ -352,6 +352,46 @@ def test_the_manifest_is_exactly_what_the_readers_opened(tmp_path, subject, mode
                               f"listed but not read: {sorted(listed - opened)}")
 
 
+@pytest.mark.parametrize("mode", ["default", "next"])
+@pytest.mark.parametrize("store", ["dictionary", "field"])
+def test_the_manifest_lists_the_headers_the_region_listing_read(tmp_path, mode, store):
+    """The third review of 0.8.0, C3, C4: with no `constant/regionProperties`, whether a time
+    subdirectory is a region is read off its files' headers (`_fluid_reader._holds_a_field`).
+    Those bytes decide the verdict, so the files read are listed: a function object's storage
+    (`120/myStore/state`, a dictionary) and a region's field alike. Read means listed."""
+    case = tmp_path / "duct"
+    shutil.copytree(REAL / "duct" / "converged", case)
+    (case / "120" / "myStore").mkdir()
+    cls = "dictionary" if store == "dictionary" else "volScalarField"
+    (case / "120" / "myStore" / "state").write_text(_foam(cls, "state", "value 1;\n"))
+    verdict, opened = _verify_observed(case, None, mode)
+    listed = {f.path for f in verdict.run.inputs}
+    assert "120/myStore/state" in opened
+    assert listed == opened, (f"read but not listed: {sorted(opened - listed)}; "
+                              f"listed but not read: {sorted(listed - opened)}")
+    want = ("accept", "VER-5.6") if store == "dictionary" else ("insufficient", "VER-5.17")
+    assert (verdict.verdict, verdict.rule) == want
+
+
+def test_a_corrupt_gz_in_a_time_subdirectory_leaves_the_fields_read(tmp_path):
+    """The third review of 0.8.0, C5: a `.gz` whose deflate stream is bad (`zlib.error`) in a
+    time subdirectory holds no field, and the run's own fields are still read (before, the
+    exception escaped the region listing and the field reading was lost)."""
+    from courant.verification._fluid_reader import read_fields
+
+    case = tmp_path / "duct"
+    shutil.copytree(REAL / "duct" / "converged", case)
+    store = case / "120" / "probesStore"
+    store.mkdir()
+    good = gzip.compress(b"FoamFile { class volScalarField; object data; }\n" * 200)
+    (store / "data.gz").write_bytes(good[:10] + bytes([0xFF]) * 64 + good[74:])
+    data = read_fields(str(case))
+    assert data.internal and data.source_time == "120", data
+    assert data.regions_unread == ()
+    v = verify_path(case)
+    assert (v.verdict, v.rule) == ("accept", "VER-5.6"), v.not_assessed
+
+
 @pytest.mark.usefixtures("checks_as_060")
 @pytest.mark.parametrize("mode", ["default", "next"])
 @pytest.mark.parametrize("with_spec", [False, True], ids=["no_spec", "spec"])

@@ -74,9 +74,11 @@ curl -fsSL https://github.com/courantdev/courant/releases/latest/download/instal
 ```
 
 The installer checks the binary's SHA-256 against the release's `SHA256SUMS`, and the signature
-of `SHA256SUMS` against the release key it carries when python3 with the `cryptography` package
-or OpenSSL 3 is on the machine. With neither, it says that only the checksum was checked and how
-to check the signature by hand; `COURANT_REQUIRE_SIGNATURE=1` makes it refuse instead.
+of `SHA256SUMS` against the release key it carries. On macOS it verifies the signature with the
+system's own JavaScript (`osascript`) and refuses if it cannot, unless
+`COURANT_REQUIRE_SIGNATURE=0`; elsewhere it uses python3 with `cryptography` or OpenSSL 3. On
+Linux with neither, it says that only the checksum was checked and how to check the signature by
+hand; `COURANT_REQUIRE_SIGNATURE=1` makes it refuse instead.
 `courant update` installs nothing unless the signature verifies against the key built into the
 binary.
 
@@ -214,7 +216,7 @@ run, and fails the check unless every run is accepted. Its logic is `courant gat
 the same way on any CI system.
 
 ```yaml
-- uses: courantdev/courant/.github/actions/courant-gate@v0.7.1
+- uses: courantdev/courant/.github/actions/courant-gate@v0.8.0
   with:
     paths: runs/*.log.gz
     spec: task/spec.json
@@ -254,7 +256,8 @@ verify a run. What it reads when it is there:
 | `COURANT_GATE_*` | Every `courant gate` option but `--jobs`, `--cache` and `--debug` as an environment variable; the Action sets them from its inputs |
 | `COURANT_CACHE_DIR` | Where `courant verify --batch` and `courant gate --cache` keep the verdict cache (else `$XDG_CACHE_HOME/courant/verdicts`, else `~/.cache/courant/verdicts`); for `--batch`, off by default where `CI` is set; for `courant gate`, off unless `--cache` |
 | `COURANT_DEBUG=1` | Print the traceback of an internal error, as `--debug` does |
-| `COURANT_REQUIRE_SIGNATURE=1` | The installer refuses a binary whose signature it cannot check |
+| `COURANT_REQUIRE_SIGNATURE=1` | On Linux, the installer refuses a binary whose signature it cannot check (on macOS it refuses without it) |
+| `COURANT_REQUIRE_SIGNATURE=0` | On macOS, where the installer cannot check the signature, it installs after the checksum alone and says so (without it, it refuses) |
 | `COURANT_SKIP_VERIFY=1` | On a machine with neither `sha256sum` nor `shasum`, the installer installs the binary without comparing its SHA-256 (without it, it refuses) |
 | `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` | Used only by the commands whose purpose is a model call you name, and `courant doctor` says whether one is set; a paid model is refused unless `COURANT_ALLOW_PAID_LLM=1` is set. A key may also sit in a `.env` file; `COURANT_NO_DOTENV=1` ignores it |
 
@@ -368,4 +371,9 @@ purpose, and a release whose signature check can be bypassed all count. See
 
 Licensed under the [Apache License 2.0](https://github.com/courantdev/courant/blob/main/LICENSE).
 
-Copyright 2026 Shivanshu Dwivedi (Courant, https://courant.dev)
+Courant's code and the PyPI package `courant-dev` are Apache-2.0; the standalone binaries include
+foamlib, which is GPL-3.0-only, so each binary as a whole is conveyed under GPL-3.0-only and
+carries `THIRD-PARTY-LICENSES.txt`, the licence of every component it includes (see
+[NOTICE](https://github.com/courantdev/courant/blob/main/NOTICE)).
+
+Copyright 2026 Courant Labs, Inc. (https://courant.dev)

@@ -43,6 +43,11 @@ from courant.verify import verify_path
 from courant.verify.preflight import preflight_path
 from tests.unit.test_mass_flux import _unpack_fixture
 
+#: TRD APL-3 (T-APPLIES-1): a test marked so judges a rule of practice under `--checks next`
+#: on a case no measured kind has, where `decide.applicability` makes it an advisory; it
+#: tests its own behaviour with that switch off (tests/conftest.py).
+practice_outside = pytest.mark.usefixtures("without_applicability")
+
 ROOT = Path(__file__).resolve().parents[2]
 CHT = ROOT / "tests" / "fixtures" / "real_openfoam" / "cht_plate" / "converged"
 CHECKMESH = ROOT / "tests" / "fixtures" / "real_openfoam" / "polymesh" / \
@@ -66,6 +71,14 @@ def cht(tmp_path_factory) -> Path:
     modes (`test_the_solve_as_it_ran_is_rejected_on_rho_under_next`)."""
     case = _unpack_fixture(CHT, tmp_path_factory.mktemp("cht_damped") / "converged")
     _sub(case / "system" / "air" / "fvSolution", r"^(\s*rho\s+)1;", r"\g<1>0.9;")
+    # Its fields at 3000 are under the regions (`3000/air/`, `3000/plate/`), which no field reader
+    # reads; from 0.8.0 a run with such files is insufficient (`tests/unit/test_region_fields.py`,
+    # P-REGION-FIELDS). These tests judge what each region's dictionaries make of the run, so the
+    # unread files are left out.
+    import shutil as _shutil
+
+    for region in ("air", "plate"):
+        _shutil.rmtree(case / "3000" / region)
     return case
 
 
@@ -173,6 +186,8 @@ def test_next_reads_each_regions_dictionaries_keyed_by_place(cht, tmp_path):
     assert "air_to_plate@region1" in config.boundary
 
 
+@pytest.mark.usefixtures("checks_as_070")
+@practice_outside
 def test_a_region_relaxation_fault_is_rejected_under_next_only(cht, tmp_path):
     """U fully undamped in the air region's own fvSolution: the default reads the top level,
     which says nothing, and accepts as 0.6.0 did; next reads the region and rejects."""
@@ -187,6 +202,8 @@ def test_a_region_relaxation_fault_is_rejected_under_next_only(cht, tmp_path):
     assert preflight_path(case).verdict == "NO_SETUP_FAULT_FOUND"
 
 
+@pytest.mark.usefixtures("checks_as_070")
+@practice_outside
 def test_a_loose_tolerance_in_the_solid_region_is_rejected_under_next(cht, tmp_path):
     case = _copy(cht, tmp_path)
     _sub(case / "system" / "plate" / "fvSolution", r"^(\s*tolerance\s+)1e-12;", r"\g<1>0.1;")
@@ -197,6 +214,7 @@ def test_a_loose_tolerance_in_the_solid_region_is_rejected_under_next(cht, tmp_p
     assert verify_path(case).verdict == "accept"
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_stale_top_level_is_not_read_under_next(cht, tmp_path):
     """The heat sink's shape: a top-level `0/` and `fvSolution` left from a single-region case.
     The default reads them (0.6.0: a stale over-constrained patch rejects a run that never read
@@ -215,6 +233,7 @@ def test_the_stale_top_level_is_not_read_under_next(cht, tmp_path):
     assert not {"0/U", "0/p"} & {f.path for f in nxt.run.inputs}
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_preflight_reads_the_regions_zero_not_the_stale_top_level(cht, tmp_path):
     case = _copy(cht, tmp_path)
     (case / "0" / "U").write_text(_STALE_U)
@@ -282,6 +301,7 @@ def test_the_top_level_outer_correctors_are_read_in_a_multi_region_case(cht, tmp
 HOT_BOX = ROOT / "tests" / "fixtures" / "real_openfoam" / "hot_box" / "converged"
 
 
+@practice_outside
 def test_a_stray_region_properties_beside_a_single_region_solver_is_not_read(tmp_path):
     """The review (B1, a false accept): buoyantSimpleFoam never reads `constant/regionProperties`,
     so a stray one does not make the case multi-region: its own fvSolution is still read, and a
@@ -327,6 +347,8 @@ def _region_checkmesh(case: Path, region: str, non_ortho: float | None = None) -
     (case / f"log.checkMesh.{region}").write_text(text)
 
 
+@pytest.mark.usefixtures("checks_as_070")
+@practice_outside
 def test_each_regions_checkmesh_log_is_read_under_next(cht, tmp_path):
     case = _copy(cht, tmp_path)
     _region_checkmesh(case, "air")
@@ -341,6 +363,8 @@ def test_each_regions_checkmesh_log_is_read_under_next(cht, tmp_path):
     assert {"log.checkMesh.air", "log.checkMesh.plate"} <= {f.path for f in nxt.run.inputs}
 
 
+@pytest.mark.usefixtures("checks_as_070")
+@practice_outside
 def test_some_regions_checkmesh_logs_still_count_and_the_rest_are_said(cht, tmp_path):
     """The review (M2): a fault in the logs that are there is never thrown away for the log that
     is not; what needs every region (the cell count) is not given."""
@@ -372,6 +396,7 @@ def _post_process_log(case: Path) -> Path:
     return log
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_post_process_is_a_utility_under_next(cht, tmp_path):
     """A postProcess run after the solve prints `Time =` and is newer than the solver's log:
     0.6.0 took it for the run. Under next it is the utility it is."""

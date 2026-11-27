@@ -41,7 +41,11 @@ The hidden split (210 tasks: `buoyantPimpleFoam_hotRoom` 30, `icoFoam_cavity` 30
 
 At the reveal the task list is published as JSONL and must hash to this value. Tasks whose reference answer the gate does not accept (feasibility) are excluded before scoring, and the excluded task ids are published with the reveal.
 
-## The Courant Test (31 runs, courant 0.7.1)
+## Shipped tutorials Courant was never built on
+
+48 OpenFOAM v2406 tutorials named nowhere in Courant's code or tests were run unmodified and judged by courant 0.7.1 with its default policy and no specification. Of the 40 whose own solve completed, Courant did not accept 21 (37–67%) and rejected 20 (35–65%). The pre-registered bars were under 10% and under 5%: both hypotheses are refuted. No reference answer exists for these cases, so a non-accept is disagreement with the settings OpenCFD ships, not an error found.
+
+## The Courant Test (31 runs, courant 0.8.0)
 
 Judged correctly 31 of 31; wrong results accepted 0 of 23; good results rejected 0 of 8.
 

@@ -503,6 +503,26 @@ def application(case_dir: str | os.PathLike[str]) -> str | None:
     return str(value) if value is not None else None
 
 
+def momentum_predictor(case_dir: str | os.PathLike[str], loop: str) -> bool | None:
+    """`system/fvSolution`'s `<loop>/momentumPredictor` (`loop` is `SIMPLE`, `PIMPLE` or `PISO`,
+    the dictionary the solver's control reads), as a `Switch` (`_switch`); None when the file, the
+    dictionary or the entry is not there, or the value is not a switch word (a `$macro`, a
+    directive). Noted when read (VER-14); asked only by the reading check (APL-7, under
+    `--checks next`), which supplies the default itself (`solvers.MOMENTUM_PREDICTOR_DEFAULT`,
+    solutionControl.C's `getOrDefault("momentumPredictor", true)`)."""
+    from foamlib import FoamFile
+
+    path = os.path.join(os.fspath(case_dir), "system", "fvSolution")
+    if not may_read(path) or not path_kind(path, stat.S_ISREG):
+        return None
+    try:
+        f = FoamFile(path)
+        _parse(f, path)
+    except Exception:  # noqa: BLE001 - unreadable: nothing read
+        return None
+    return _switch(_get(f, loop, "momentumPredictor"))
+
+
 def single_region_solver(case_dir: str | os.PathLike[str], solver: str | None) -> bool:
     """Whether a case beside a `regionProperties` was solved as one region
     (T-MULTI-REGION-2, `case.regions.whole`): the solver (the log's, else `application`) is one
@@ -583,11 +603,22 @@ def read_phase_properties(case_dir: str | os.PathLike[str]) -> tuple[str, ...] |
     Raises `OSError` when it cannot be read, and `ValueError` when the list is not read whole: a
     directive or a macro at the file's top level (either may write `phases`), no `phases` entry,
     or one that is not a list of words. Unlike `read_region_properties`, which refuses a `#` or
-    `$` anywhere, it refuses them at the top level only: a nested one cannot write `phases`. Asked only by the
-    specification reader under `spec.turbulence_block` (`spec.as_run.AsRun._per_phase`)."""
+    `$` anywhere, it refuses them at the top level only: a nested one cannot write `phases`. Asked by
+    the specification reader under `spec.turbulence_block` (`spec.as_run.AsRun._per_phase`) and by
+    the case fingerprint (`courant.case.fingerprint`, TRD APL-2)."""
+    return read_phase_list(case_dir, PHASE_PROPERTIES)
+
+
+def read_phase_list(case_dir: str | os.PathLike[str], rel: str) -> tuple[str, ...] | None:
+    """The `phases` word list of the dictionary `rel` under the case, as `read_phase_properties`
+    reads `constant/phaseProperties` (its one implementation): in the file's order; None when the
+    file is not there. The case fingerprint asks it of `constant/thermophysicalProperties` too,
+    where compressibleInterFoam and its kin list their phases (`phases (water air);`). Noted once
+    read (VER-14), confined (MCP-3); raises `OSError` and `ValueError` as `read_phase_properties`
+    does."""
     from courant.spec import deck
 
-    path = os.path.join(os.fspath(case_dir), PHASE_PROPERTIES)
+    path = os.path.join(os.fspath(case_dir), rel)
     if not os.path.lexists(path):
         return None
     with reading(path), open(path, encoding="utf-8", errors="replace") as fh:
@@ -714,9 +745,15 @@ def _readable(f, path: str, rel: str, unreadable: dict[str, str], missing: list[
         unreadable[rel] = f"{type(exc).__name__}: {exc.strerror or exc}"
         return False
     except Exception as exc:            # noqa: BLE001
-        unreadable[rel] = f"{type(exc).__name__}: {str(exc).splitlines()[0][:160]}"
+        unreadable[rel] = _parse_failure(exc)
         return False
     return True
+
+
+def _parse_failure(exc: BaseException) -> str:
+    """Why a file foamlib was handed did not parse: its type and the first line of its message,
+    160 characters at most (a message can quote the file)."""
+    return f"{type(exc).__name__}: {str(exc).splitlines()[0][:160]}"
 
 
 def _parse(f, path: str) -> None:
@@ -730,7 +767,7 @@ def _parse(f, path: str) -> None:
     from courant.case import foamguard
 
     with reading(path):
-        foamguard.check_path(path)      # never a list foamlib would backtrack on for ever
+        foamguard.check_path(path)      # foamlib in linear time (TRD VER-23)
         try:
             list(f.items())
         except KeyError:
@@ -851,6 +888,42 @@ def _fv_solution(fv) -> dict:
 #: How `CaseConfig.unreadable` names the start-time directory when it cannot be listed or
 #: searched (T-ZERO-UNLISTABLE): a directory, so with its slash, beside the files it names.
 ZERO_DIR = "0/"
+
+#: The turbulence dictionaries, in the order the case reader opens them (the first that opens is
+#: read): OpenFOAM.org's `momentumTransport`, then ESI's `turbulenceProperties`.
+TURBULENCE_FILES = ("constant/momentumTransport", "constant/turbulenceProperties")
+
+
+def turbulence_entries(tf) -> dict:
+    """What one turbulence dictionary (`TURBULENCE_FILES`, or a region's or a phase's copy) says,
+    as `CaseConfig` holds it: `turbulence_type` (`simulationType`), `turbulence_model` and
+    `turbulence_switch`, each only when written. The one reading of the file's entries, for the
+    case reader and the case fingerprint (`courant.case.fingerprint`, TRD APL-2). `tf` is an
+    opened dictionary (`_Dictionary` or a parsed `FoamFile`)."""
+    data: dict = {}
+    sim = _get(tf, "simulationType")
+    if sim is not None:
+        data["turbulence_type"] = str(sim)
+    # `RASModel` / `LESModel`, which is what OpenFOAM actually calls
+    # them. The key here was `model`, so `turbulence_model` has been
+    # `None` on every RAS case in the corpus — `pisoFoam/RAS/cavity` and
+    # `simpleFoam/pitzDaily` included — while `RASModel kEpsilon;` sat in
+    # the dictionary being read. Found independently by two solver
+    # families at once, and the asymmetry is telling: the fault injector
+    # already writes `RAS/RASModel` correctly, so the writer and the
+    # reader disagreed about the same key.
+    model = (_get(tf, "RAS", "RASModel") or _get(tf, "LES", "LESModel")
+             or _get(tf, "RAS", "model") or _get(tf, "LES", "model")
+             or _get(tf, "model"))
+    if model is not None:
+        data["turbulence_model"] = str(model)
+    # The model's own switch (`getOrDefault<Switch>("turbulence", true)`, RASModel.C and
+    # LESModel.C): off, the model solves nothing (TRD VER-17a).
+    block = {"RAS": "RAS", "LES": "LES"}.get(str(sim).strip().upper()) if sim else None
+    switch = _switch(_get(tf, block, "turbulence")) if block else None
+    if switch is not None:
+        data["turbulence_switch"] = switch
+    return data
 
 
 @wordre.bounded                                     # the case's keyword patterns (SPEC-2)
@@ -1016,31 +1089,10 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
                      compressed=compressed, patches=patches)
 
     # --- turbulence --- (none at the top level of a multi-region case)
-    for rel in (() if multi else ("constant/momentumTransport", "constant/turbulenceProperties")):
+    for rel in (() if multi else TURBULENCE_FILES):
         tf = open_file(rel)
         if tf is not None:
-            sim = _get(tf, "simulationType")
-            if sim is not None:
-                data["turbulence_type"] = str(sim)
-            # `RASModel` / `LESModel`, which is what OpenFOAM actually calls
-            # them. The key here was `model`, so `turbulence_model` has been
-            # `None` on every RAS case in the corpus — `pisoFoam/RAS/cavity` and
-            # `simpleFoam/pitzDaily` included — while `RASModel kEpsilon;` sat in
-            # the dictionary being read. Found independently by two solver
-            # families at once, and the asymmetry is telling: the fault injector
-            # already writes `RAS/RASModel` correctly, so the writer and the
-            # reader disagreed about the same key.
-            model = (_get(tf, "RAS", "RASModel") or _get(tf, "LES", "LESModel")
-                     or _get(tf, "RAS", "model") or _get(tf, "LES", "model")
-                     or _get(tf, "model"))
-            if model is not None:
-                data["turbulence_model"] = str(model)
-            # The model's own switch (`getOrDefault<Switch>("turbulence", true)`, RASModel.C and
-            # LESModel.C): off, the model solves nothing (TRD VER-17a).
-            block = {"RAS": "RAS", "LES": "LES"}.get(str(sim).strip().upper()) if sim else None
-            switch = _switch(_get(tf, block, "turbulence")) if block else None
-            if switch is not None:
-                data["turbulence_switch"] = switch
+            data.update(turbulence_entries(tf))
             break
 
     # --- transport --- (none at the top level of a multi-region case)
@@ -1100,7 +1152,8 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
                 if zero_unlisted and (why := unknown(fpath)) is not None:
                     unreadable.setdefault(ZERO_DIR, reason(why))
                 continue
-            _boundary_types(fpath, field, boundary, written)
+            _boundary_types(fpath, field, boundary, written, unreadable=unreadable,
+                            rel=f"0/{fname}")
     if written:
         boundary = _by_patch(case_dir, None, boundary, written)
     if boundary:
@@ -1193,17 +1246,32 @@ def _zero_files(names, compressed: bool) -> list[tuple[str, str]]:
 
 
 def _boundary_types(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
-                    written: dict[str, list] | None = None) -> None:
+                    written: dict[str, list] | None = None, *,
+                    unreadable: dict[str, str] | None = None, rel: str = "") -> None:
     """Each patch's boundary condition type in one field file into `boundary` (patch -> field ->
     type): the one reading of a `0/` field file's types, for the top level and for a region. A
     file that cannot be read or parsed adds nothing (noted once read, VER-14). With `written`
     (`case.boundary_patches`), the file's `boundaryField` entries as written, in order, go into
-    `written[fname]` for `_by_patch`."""
-    from foamlib import FoamFile
+    `written[fname]` for `_by_patch`. Under `case.foam_guard` (`foamguard.asked`, TRD VER-23,
+    the guard's review M6) a file foamlib cannot parse (its `FoamFileDecodeError`, or bytes that
+    are not text) is also said: `unreadable[rel]`, as a dictionary that does not parse is
+    (`case.unreadable_dict`), so a `0/T` cut mid-write is not passed over in silence. Nothing
+    else is said here: an error in Courant's own reading after the parse is not the file's.
+    Under the default it adds nothing, as in 0.7.0."""
+    from foamlib import FoamFile, FoamFileDecodeError
+
+    from courant.case import foamguard
 
     try:
         ff = FoamFile(fpath)
         _parse(ff, fpath)               # VER-14: noted once read, parsed or not
+    except (FoamFileDecodeError, UnicodeDecodeError) as exc:
+        if unreadable is not None and foamguard.asked():    # foamlib's own: it does not parse
+            unreadable.setdefault(rel, _parse_failure(exc))
+        return
+    except Exception:  # noqa: BLE001 - not read, as 0.7.0 (OSError: not this rule's to say)
+        return
+    try:
         for patch, spec in _subdict_items(ff, "boundaryField"):
             t = _tokens(spec.get("type")) if hasattr(spec, "get") else None
             if t:
@@ -1211,7 +1279,7 @@ def _boundary_types(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
         field = _get_quiet(ff, "boundaryField") if written is not None else None
         if field is not None:                           # no boundaryField: not a field (`_by_patch`)
             written[fname] = None if _written_twice(fpath) else _entries_of(field)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - Courant's own reading after the parse: nothing said
         return
 
 
@@ -1552,7 +1620,8 @@ def _read_region(data: dict, region: str, tag: str, open_file, case_dir: str, *,
             if zero_said:
                 unreadable.setdefault(rel, reason(cast(OSError, unknown(fpath))))
         if is_regular:
-            _boundary_types(fpath, field, found, written)
+            _boundary_types(fpath, field, found, written, unreadable=unreadable,
+                            rel=f"{rel}{fname}")
     if written:
         found = _by_patch(case_dir, region, found, written)
     if found:
@@ -1666,3 +1735,25 @@ def _held_walls(case_dir: str, fixed: dict[str, list[float]], gravity) -> dict:
 
     return {"fixed_temperature_range": (lo, hi), "hot_faces_box": box(hi),
             "cold_faces_box": box(lo)}
+
+
+def patch_entries(case_dir: str | os.PathLike[str], rel: str, compressed: bool = False
+                  ) -> dict[str, dict[str, object]] | None:
+    """{patch key: {"type", "value", "supersonic"}} of a `0/` field file's `boundaryField`, as
+    written (the file's keys, not resolved against the mesh), read through `_field_file` (guarded,
+    noted, VER-14); None when the file is missing or cannot be read. `value` is every number of
+    the entry's `value` (`_numbers`): one for a uniform scalar, three for a uniform vector;
+    `supersonic` its `Switch` (freestreamPressureFvPatchScalarField.C reads it). TRD APL-3
+    (T-APPLIES-1): what `bc.overconstrained`'s condition reads of an inlet and of a freestream."""
+    f = _field_file(os.fspath(case_dir), rel, compressed)
+    if f is None:
+        return None
+    out: dict[str, dict[str, object]] = {}
+    for patch, spec in _subdict_items(f, "boundaryField"):
+        if not hasattr(spec, "get"):
+            continue
+        value = spec.get("value")
+        out[str(patch)] = {"type": _tokens(spec.get("type")),
+                           "value": _numbers(getattr(value, "value", value)),
+                           "supersonic": _switch(spec.get("supersonic"))}
+    return out

@@ -23,6 +23,11 @@ What the pack still decides, and the OK line says: in a directory of runs (the
 corpus), which log it judged, by a file name in printable ASCII directly under
 the root; and, with no hash from the reviewer, whether it was judged against a
 specification and at which locked hash.
+
+A pack another courant version made is refused by version before any input is read (OPS-8,
+OPS-10): this build cannot re-derive another version's bytes, so `check_pack` raises
+`OtherVersion`, naming the version to re-derive it with (and its install line only when that
+version is a published release), and never reports it as a difference.
 """
 
 from __future__ import annotations
@@ -45,16 +50,21 @@ SPEC = "spec.json"
 
 def pack_files(verdict: AnyVerdict, target_name: str, case_json_name: str | None = None, *,
                spec_path: str | Path | None = None,
-               spec_locked_sha256: str | None = None) -> dict[str, bytes]:
+               spec_locked_sha256: str | None = None,
+               spec_bytes: bytes | None = None) -> dict[str, bytes]:
     """The pack's files and their bytes, by name: the one implementation of what a pack holds,
-    for `write_pack` and for `courant precheck` (GATE-14)."""
+    for `write_pack`, for `courant precheck` (GATE-14) and for the Validation Report's check of a
+    pack (GATE-15). A specification is given by its path, or by its bytes (`spec_bytes`, the
+    bytes already read and checked, so they are the bytes compared)."""
     files = {VERDICT: verdict.to_json().encode(), REPORT: render_markdown(verdict).encode()}
     lines = [f"{sha}  {size}  {path}" for sha, size, path in _entries(verdict)]
     meta = {"tool": verdict.tool.name, "version": verdict.tool.version, "schema": verdict.schema_,
             "source": verdict.run.source, "target": target_name, "case_json": case_json_name,
             "error_rates": about.error_rates()}                 # GATE-12
-    if spec_path is not None:
-        files[SPEC] = Path(spec_path).read_bytes()
+    if spec_bytes is None and spec_path is not None:
+        spec_bytes = Path(spec_path).read_bytes()
+    if spec_bytes is not None:
+        files[SPEC] = spec_bytes
         meta["spec"] = SPEC
         if spec_locked_sha256:
             meta["spec_locked_sha256"] = spec_locked_sha256
@@ -97,6 +107,30 @@ def _entries(verdict: AnyVerdict) -> list[tuple[str, int, str]]:
     """The manifest's lines for `verdict`: its inputs, in its order (one implementation, for
     the writer and the check)."""
     return [(f.sha256, f.bytes, f.path) for f in verdict.run.inputs]
+
+
+class OtherVersion(Exception):
+    """The pack was made by another courant version (`made_by`), so this build cannot re-derive
+    its bytes: refused by version, not called changed (OPS-8, OPS-10)."""
+
+    def __init__(self, made_by: str, message: str):
+        super().__init__(message)
+        self.made_by = made_by
+
+
+def _other_version(made_by: str) -> OtherVersion:
+    from courant import DISTRIBUTION, __version__
+    from courant.release import ReleaseError, is_release
+
+    try:
+        release = is_release(made_by)
+    except ReleaseError:
+        release = False
+    how = (f"(pip install {DISTRIBUTION}=={made_by})" if release
+           else "(a development version, not published)")
+    return OtherVersion(made_by, f"the pack was made by courant {made_by} and this is "
+                                 f"{__version__}, which cannot re-derive another version's bytes: "
+                                 f"re-derive it with courant {made_by} {how}")
 
 
 class ManifestError(ValueError):
@@ -199,6 +233,19 @@ def _difference(listed: list[tuple[str, int, str]], read: list[tuple[str, int, s
     return "its lines are not the verdict's inputs line for line"
 
 
+def _mode_of(pack: Path) -> str:
+    """The checks a pack's verdict says it ran (`tool.checks`, GATE-13): "next" when it says
+    so, else "default". A `--checks next` verdict states its coverage (TRD APL-5), so it is
+    re-derived in its own mode; a claim that is not true of the run still fails the byte
+    comparison, since the mark is in the bytes compared. An unreadable verdict is "default"."""
+    try:
+        doc = json.loads((pack / VERDICT).read_text())
+    except (OSError, ValueError):
+        return "default"
+    tool = doc.get("tool") if isinstance(doc, dict) else None
+    return "next" if isinstance(tool, dict) and tool.get("checks") == "next" else "default"
+
+
 def check_pack(pack_dir: str | Path, root: str | Path, *,
                spec_sha256: str | None = None) -> tuple[bool, str]:
     """Re-verify a pack from its inputs under `root`. (identical, message).
@@ -219,6 +266,14 @@ def check_pack(pack_dir: str | Path, root: str | Path, *,
         return False, f"the manifest cannot be read: {exc}"
     except OSError as exc:
         return False, f"the manifest cannot be read: {type(exc).__name__}"
+    # OPS-8, OPS-10: a verdict carries the version that made it, so another version cannot
+    # re-derive its bytes. Decided before any input is read, and refused by version (never a
+    # difference); the one comparison of a pack's version with this build's.
+    from courant import __version__
+
+    made_by = meta.get("version")
+    if made_by and made_by != __version__:
+        raise _other_version(str(made_by))
     case_dir = meta.get("source") == "case_dir"
     target, sidecar = meta.get("target"), meta.get("case_json") or None
     named = []                                          # the files a log pack verifies
@@ -255,14 +310,6 @@ def check_pack(pack_dir: str | Path, root: str | Path, *,
         data = p.read_bytes()
         if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
             return False, f"input changed: {rel} (sha256 {hashlib.sha256(data).hexdigest()[:12]} != {sha[:12]})"
-    # OPS-8: a verdict carries the version that made it, so another version cannot re-derive its
-    # bytes. Name the one to install (every release stays installable) instead of a byte offset.
-    from courant import DISTRIBUTION, __version__
-
-    made_by = meta.get("version")
-    if made_by and made_by != __version__:
-        return False, (f"the pack was made by courant {made_by} and this is {__version__}: "
-                       f"re-derive it with that version (pip install {DISTRIBUTION}=={made_by})")
     # SEC070-9: what the meta claims about the tool is this tool's, or the pack is not its.
     if meta.get("tool") != ToolInfo.model_fields["name"].default or meta.get("error_rates") != about.error_rates():
         return False, ("the manifest's tool or published error rates are not this tool's: "
@@ -297,12 +344,14 @@ def check_pack(pack_dir: str | Path, root: str | Path, *,
                            f"{', '.join(extra[:3])}{more} there, which this log pack's verdict "
                            "did not; a case directory is re-verified from its own pack "
                            "(courant verify CASE --pack DIR)")
+    mode = _mode_of(pack)
     if case_dir:
-        verdict = verify_path(root, spec=spec, spec_locked_sha256=locked)
+        verdict = verify_path(root, spec=spec, spec_locked_sha256=locked, checks=mode)
         what, scope = f"the case directory {root}", []
     else:
         cj = root / sidecar if sidecar else None
-        verdict = verify_path(root / cast(str, target), cj, spec=spec, spec_locked_sha256=locked)
+        verdict = verify_path(root / cast(str, target), cj, spec=spec, spec_locked_sha256=locked,
+                              checks=mode)
         what = f"{target} under {root}"
         scope = [f"a log with its sidecar {sidecar}" if sidecar else "a log, no sidecar"]
     scope.append("no specification" if carried is None else (

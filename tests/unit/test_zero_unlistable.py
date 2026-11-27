@@ -30,6 +30,11 @@ from courant.verify.preflight import preflight_path
 from tests.unit.test_case_inputs_robust import _Mode
 from tests.unit.test_mass_flux import _unpack_fixture
 
+#: TRD APL-3 (T-APPLIES-1): a test marked so judges a rule of practice under `--checks next`
+#: on a case no measured kind has, where `decide.applicability` makes it an advisory; it
+#: tests its own behaviour with that switch off (tests/conftest.py).
+practice_outside = pytest.mark.usefixtures("without_applicability")
+
 ROOT = Path(__file__).resolve().parents[2]
 HOT_BOX = ROOT / "tests" / "fixtures" / "real_openfoam" / "hot_box" / "converged"
 NO_CONFIG = "The case configuration could not be read; setup rules that need it were not run."
@@ -68,6 +73,7 @@ def _codes(verdict) -> list[str]:
 
 
 # ---------------------------------------------------------------- the reproduction
+@practice_outside
 def test_the_readable_copy_is_rejected_on_its_relaxation_in_both_modes(hot_box, tmp_path):
     case = _copy(hot_box, tmp_path)
     for checks in ("default", "next"):
@@ -105,6 +111,7 @@ def test_the_default_keeps_060s_document_on_a_zero_that_cannot_be_listed(hot_box
     assert _normalised_sha(got) == V060_ZERO_000
 
 
+@practice_outside
 def test_next_records_zero_as_unreadable_and_rejects_as_the_readable_copy(hot_box, tmp_path):
     case = _copy(hot_box, tmp_path)
     readable = verify_path(case, checks="next")
@@ -119,6 +126,8 @@ def test_next_records_zero_as_unreadable_and_rejects_as_the_readable_copy(hot_bo
     assert not any(f.path.startswith("0/") for f in got.run.inputs)
 
 
+@pytest.mark.usefixtures("checks_as_070")
+@practice_outside
 def test_next_says_zero_was_not_read_when_it_lists_and_cannot_be_searched(hot_box, tmp_path):
     """Mode 644: `os.listdir` names the files and none can be opened. 0.6.0 read the rest (no
     exception), so the default already rejected; under next `0/` is said."""
@@ -132,6 +141,8 @@ def test_next_says_zero_was_not_read_when_it_lists_and_cannot_be_searched(hot_bo
     assert any(ZERO_UNREAD in s for s in nxt.not_assessed)
 
 
+@pytest.mark.usefixtures("checks_as_070")
+@practice_outside
 def test_preflight_under_next_reads_the_rest_and_names_zero(hot_box, tmp_path):
     case = _copy(hot_box, tmp_path)
     with _Mode(case / "0", 0o000):
@@ -176,6 +187,7 @@ def test_no_directory_a_verdict_reads_ends_it_in_a_traceback(hot_box, tmp_path, 
     assert v.to_json()
 
 
+@practice_outside
 def test_the_cli_exits_with_a_verdict_not_an_internal_error(hot_box, tmp_path):
     from typer.testing import CliRunner
 

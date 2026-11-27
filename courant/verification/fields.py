@@ -62,6 +62,10 @@ class FieldData:
     partial: tuple[tuple[str, int, int], ...] = ()
     later_ranks: str | None = None
     after_log: tuple[str, ...] = ()
+    #: The files under the time read's `<region>/` directories, read off the disk, which the
+    #: internal-field reader does not read (`_fluid_reader.region_files`, the one listing);
+    #: another reader may read some (`courant.verify.pipeline._regions_unread` subtracts them).
+    regions_unread: tuple[str, ...] = ()
 
     def velocity_magnitude(self) -> np.ndarray | None:
         u = self.internal.get("U")

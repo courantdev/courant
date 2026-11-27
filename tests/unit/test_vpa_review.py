@@ -115,6 +115,7 @@ def test_vpa_r1_a_stray_region_properties_beside_a_single_region_solver(tmp_path
     assert got.conforms is (True if read else None)
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_vpa_r1_the_default_never_asks_about_regions(tmp_path):
     """GATE-13: under the default the pattern is read as 0.7.0 read it, whatever the solver."""
     from courant.spec import check_conformance

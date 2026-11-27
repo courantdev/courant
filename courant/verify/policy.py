@@ -37,7 +37,20 @@ def recognised(log_text: str) -> bool:
     return bool(_RECOGNISED.search(log_text))
 
 
-def is_suspect(findings, trust) -> bool:
+def counted(findings, trust, decision=None):
+    """(findings, trust) as VER-5.3 and VER-5.4 count them: as given, or under
+    `decide.applicability` only what `deciding` says may decide (`decision`), the Trust Grade
+    computed from those results alone (TRD APL-4)."""
+    if decision is None:
+        return findings, trust
+    if trust is not None:
+        from courant.verification.grade import TrustReport
+
+        trust = TrustReport.from_results(trust.run_id, list(decision.results))
+    return list(decision.findings), trust
+
+
+def is_suspect(findings, trust, decision=None) -> bool:
     """Whether a run that finished still needs explaining.
 
     There are two independent signals, because they catch different mistakes:
@@ -56,6 +69,7 @@ def is_suspect(findings, trust) -> bool:
     from courant.diagnosis.findings import FindingSeverity
     from courant.verification.grade import TrustGrade
 
+    findings, trust = counted(findings, trust, decision)    # APL-4, under the switch
     if any(f.severity is not FindingSeverity.INFO for f in evidential(findings)):
         return True
     return trust is not None and trust.grade in (TrustGrade.C, TrustGrade.D)
@@ -79,7 +93,7 @@ def is_residual_step(event) -> bool:
 
 
 def decide(is_recognised: bool, events, findings, trust, *,
-           truncated: bool = False) -> tuple[str, str]:
+           truncated: bool = False, decision=None) -> tuple[str, str]:
     """(verdict, rule). Rules are evaluated in order; the first that matches wins.
 
     `truncated` (VER-5.16): no exit code was given and the log does not end in `End`
@@ -88,7 +102,11 @@ def decide(is_recognised: bool, events, findings, trust, *,
     log, and a non-finite residual (VER-5.2). VER-5.3 and VER-5.4 judge a run that finished (an
     unconverged residual is what a run cut early looks like), so a log whose end is unknown is
     `NOT_ASSESSABLE` before they are asked.
+
+    `decision` (TRD APL-4, under `decide.applicability`): `deciding`'s answer; VER-5.3 and VER-5.4
+    then count only the findings and results it says may decide (`counted`). None: every one.
     """
+    findings, trust = counted(findings, trust, decision)
     if not is_recognised or not events:
         return "NOT_ASSESSABLE", "VER-5.1"
     kinds = {e.kind for e in events}
@@ -109,6 +127,117 @@ def decide(is_recognised: bool, events, findings, trust, *,
             return "NOT_ASSESSABLE", "VER-5.15"
         return "NOT_ASSESSABLE", "VER-5.5"
     return "TRUSTWORTHY", "VER-5.6"
+
+
+def held_by_own_condition(findings, *, config, solver: str | None, case_dir: str | None,
+                          checks: str) -> tuple[list, list[tuple[str, str]]]:
+    """Without the applicability decision (`decide.applicability` off: the default): the
+    findings that may decide, and `(code, why)` for each one its law's own condition sets aside.
+    One law today, `bc.overconstrained`: asked `applicability.overconstrained_holds` (the
+    decision's `_overconstrained`, one implementation), it does not decide where what was read
+    of every over-constrained patch's own conditions shows the flow through it may be
+    supersonic (the re-judging of RRD RM-40's kept tutorials: rhoCentralFoam LadenburgJet60psi).
+    The finding is not rewritten: its severity stays the checker's, and it leaves what decides
+    as an abstained item leaves `deciding`'s findings. The one place both default paths ask,
+    `courant verify` (`pipeline._verify`) and the pre-run check (`preflight._views`); under
+    `decide.applicability`, `deciding` asks the same condition."""
+    from courant.diagnosis.findings import FindingSeverity
+
+    kept: list = []
+    held: list[tuple[str, str]] = []
+    for f in findings:
+        if f.id == "bc.overconstrained" and f.severity is not FindingSeverity.INFO:
+            from courant.verify.applicability import overconstrained_holds
+
+            holds, why = overconstrained_holds(config=config, solver=solver, case_dir=case_dir,
+                                               checks=checks)
+            if not holds:
+                held.append((f.id, why))
+                continue
+        kept.append(f)
+    return kept, held
+
+
+def deciding(findings, trust_results, fingerprint, *, events=(), config=None,
+             solver: str | None = None, log_text: str | None = None, checks: str = "default",
+             zero_components: tuple[str, ...] = (), laminar=None, env: dict | None = None,
+             residual_set_aside=frozenset(), case_dir: str | None = None,
+             envelope_fingerprint=None):
+    """TRD APL-4: the one definition of which findings and verification results may decide a run
+    (`courant.verify.applicability.Decision`). Under `decide.applicability` (`--checks next`)
+    VER-5.3, VER-5.4 and the Trust Grade count only what it returns, on every verdict path: the
+    pipeline (`courant verify` single, `--batch`, `--pack`, `--record`, `courant precheck`,
+    `courant watch`, the MCP tools and the gate command behind the Action) and the pre-run check
+    (`SETUP_FAULT`).
+
+    Each finding and each result that ran is matched to its registry entry (`kinds`), its bar
+    re-asked of the one definition its check asked (`applicability.bar_of`), and asked whether
+    it applies (`applicability.applies`): a law where its conditions hold, a contract where its
+    criterion is written and the solver stops on it, a rule of practice only on a measured kind
+    of case. A code with no entry decides, as it did. A reader limitation passes through
+    (`evidential` keeps it out of VER-5.4, as before), and so does a skipped result, which
+    grades nothing. What does not apply is dropped from what decides and listed under
+    `abstained` with its reason; a rule of practice above INFO or OK is an advisory too, with its
+    value, threshold and why. With no case directory (`fingerprint.source == "view"`, or none)
+    the envelope is not assessed and every check decides as it does without the switch. No model
+    takes part (INV-1).
+
+    `envelope_fingerprint` (TRD APL-11, `spec.fingerprint`): with a binding specification that
+    pins membership facts, the fingerprint whose membership the envelope is asked of (the
+    reference's pinned facts, the run's others: `courant.spec.fingerprint_items.pinned`), so an
+    inert edit to the run's case cannot take it out of the envelope; the run's own `fingerprint`
+    is still what the laws read and what the decision states."""
+    from courant.verify import applicability as ap
+    from courant.verify import kinds
+
+    subject = ap.Subject(fingerprint=fingerprint, events=tuple(events), config=config,
+                         solver=solver, log_text=log_text, checks=checks,
+                         zero_components=tuple(zero_components), laminar=laminar, env=env,
+                         residual_set_aside=frozenset(residual_set_aside),
+                         case_dir=str(case_dir) if case_dir else None,
+                         envelope_fingerprint=envelope_fingerprint)
+    kept_findings, kept_results, advisories, decided, abstained = [], [], [], [], []
+
+    def judge(code: str, severity: str, quiet: bool, value, threshold) -> bool:
+        bar = ap.bar_of(code, subject)
+        entry = ap.entry_for(code, bar)
+        if entry is None:                       # no entry: decides as it did
+            decided.append(ap.Item(code, bar, None))
+            return True
+        ok, why = entry.applies(subject)
+        if ok:
+            decided.append(ap.Item(code, bar, entry.kind))
+            return True
+        abstained.append(ap.Item(code, bar, entry.kind, why))
+        if entry.kind == kinds.PRACTICE and not quiet:
+            advisories.append(ap.Advisory(code, bar, severity, value, threshold, why))
+        return False
+
+    for f in findings:
+        if f.id in READER_LIMITATIONS:
+            kept_findings.append(f)
+            continue
+        sev = f.severity.value
+        if judge(f.id, sev, sev == "info", f.value, f.threshold):
+            kept_findings.append(f)
+    for r in trust_results or ():
+        if r.skipped:
+            kept_results.append(r)
+            continue
+        sev = r.severity.value
+        if judge(r.check_code, sev, sev == "ok", r.value, r.threshold):
+            kept_results.append(r)
+    assessed = subject.not_assessed is None
+    kind, why = subject.kind if assessed else (None, None)
+    asked = envelope_fingerprint if envelope_fingerprint is not None else fingerprint
+    return ap.Decision(findings=tuple(kept_findings), results=tuple(kept_results),
+                       advisories=tuple(advisories), decided=tuple(decided),
+                       abstained=tuple(abstained), fingerprint=fingerprint, envelope_kind=kind,
+                       not_assessed=subject.not_assessed, envelope_reason=why,
+                       membership_source=(None if not assessed else "run"
+                                          if envelope_fingerprint is None else "specification"),
+                       membership_unread=ap.membership_unread(asked, kind, env)
+                       if assessed else ())
 
 
 def apply_conformance(verdict: str, rule: str, block, *,
@@ -142,7 +271,8 @@ def apply_conformance(verdict: str, rule: str, block, *,
     return verdict, rule
 
 
-def apply_version(verdict: str, rule: str, measured: bool | None) -> tuple[str, str]:
+def apply_version(verdict: str, rule: str, measured: bool | None, *,
+                  unread: bool = False) -> tuple[str, str]:
     """VER-5.10 (ADP-1; VER-15 step 5): only a provisional accept changes. A run whose fork or
     version is outside the set the error rates were measured on is `insufficient`; a reject on
     the run's own evidence, and an `insufficient` under its own rule, stand.
@@ -150,9 +280,27 @@ def apply_version(verdict: str, rule: str, measured: bool | None) -> tuple[str, 
     `measured` is the adapter's answer (`courant.forks.SolverVersion.measured`), so this names
     no fork and no version (ARC-14): True inside the set, False outside it, None when the
     version could not be read from the solver log or a file the run wrote (an input's header
-    never counts), which leaves the verdict as it is."""
-    if measured is False and verdict == "TRUSTWORTHY":
+    never counts). None leaves the verdict as it is unless `unread` (VER-5.18, `version.unread`,
+    behind `--checks next`): then an unread fork or version is not the measured set either, and
+    the accept is `insufficient` under VER-5.18."""
+    if verdict != "TRUSTWORTHY":
+        return verdict, rule
+    if measured is False:
         return "NOT_ASSESSABLE", "VER-5.10"
+    if measured is None and unread:
+        return "NOT_ASSESSABLE", "VER-5.18"
+    return verdict, rule
+
+
+def apply_reading(verdict: str, rule: str, reading) -> tuple[str, str]:
+    """VER-5.17 (TRD APL-7; VER-15 step 5, after VER-5.10): only a provisional accept changes. A
+    run whose reading by the gate is incomplete (`courant.verify.reading.Reading`: the solver
+    not one whose equations the gate reads, a flow field with no residual history, the time loop
+    or its end not read, a Courant number printed and not read) is `insufficient`,
+    `reading_incomplete`; a reject on the run's own evidence, and an `insufficient` under its
+    own rule, stand. `reading` None (not checked) leaves the verdict as it is."""
+    if reading is not None and not reading.complete and verdict == "TRUSTWORTHY":
+        return "NOT_ASSESSABLE", "VER-5.17"
     return verdict, rule
 
 

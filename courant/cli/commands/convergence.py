@@ -46,6 +46,7 @@ def convergence(
 
     from courant.converge import Options, from_run_inputs, render_text, to_document
     from courant.converge.series import solver_from_log
+    from courant.verify import checks
     from courant.verify.ingest import InputError, from_path
     from courant.verify.schema import canonical_json
 
@@ -60,7 +61,8 @@ def convergence(
         print(f"courant convergence: {exc}", file=sys.stderr)
         raise typer.Exit(4) from exc
     name = Path(path).name
-    solver = inputs.solver_hint or solver_from_log(inputs.log_text)
+    solver = inputs.solver_hint or solver_from_log(
+        inputs.log_text, deep=checks.enabled(checks.BANNER_DEPTH, inputs.checks))
     if as_json:
         sys.stdout.write(canonical_json(to_document(conv, name, solver)))
     else:

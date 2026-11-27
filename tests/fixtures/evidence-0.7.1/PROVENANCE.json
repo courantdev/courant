@@ -1,0 +1,27 @@
+{
+  "what": "A pack and a pre-check archive that the published courant 0.7.1 made, for T-DEV-VERSION (TRD OPS-10). Real bytes, never hand-edited; tests/unit/test_dev_version.py pins every hash below.",
+  "made_by": {
+    "courant_version": "0.7.1",
+    "commit": "e49327f",
+    "tree": "git archive e49327f courant | tar -x -C $SCRATCH/r071",
+    "note": "The repository's editable install puts a meta-path finder ahead of PYTHONPATH, and `python -m` from the repository root puts its courant/ first, so PYTHONPATH alone runs this checkout. The fixtures were made through a driver that drops the editable finder from sys.meta_path, puts $SCRATCH/r071 first on sys.path, asserts courant.__file__ is under it, and runs courant.cli.main.app: `run071 ARGS` below.",
+    "date": "2026-11-17"
+  },
+  "commands": [
+    "mkdir $SCRATCH/logroot && cp certification/corpus/icoFoam_cavity__cfl_blowup.log.gz $SCRATCH/logroot/",
+    "run071 verify $SCRATCH/logroot/icoFoam_cavity__cfl_blowup.log.gz --pack $SCRATCH/out/pack   (exit 2, reject VER-5.3)",
+    "mkdir $SCRATCH/runs && cp certification/corpus/icoFoam_cavity__{cfl_blowup,healthy}.{log.gz,case.json} $SCRATCH/runs/",
+    "cd $SCRATCH && run071 precheck runs -o pc.zip   (exit 0)",
+    "cp $SCRATCH/out/pack/* tests/fixtures/evidence-0.7.1/pack/ && cp $SCRATCH/pc.zip tests/fixtures/evidence-0.7.1/precheck.zip"
+  ],
+  "sha256": {
+    "pack/inputs.manifest": "8b4a7c3059ac152e05714669e5273d53712b7b133f3a58ae0da48700e039ec71",
+    "pack/report.md": "193fd1838d7be058cfa6903eada17f9474a5636985d5e9e686eb8192e8acda6a",
+    "pack/verdict.json": "bccb0d147871bdb1647338d4c4b340792fc2dfdb89305495ceb6c74e2a6424c0",
+    "precheck.zip": "3d3e165287102a6b6f278def5ce56e2e4cdf87d1c959e330a39aea569e452928"
+  },
+  "checked_by_0_7_1": {
+    "run071 verify --check-pack $SCRATCH/out/pack --root $SCRATCH/logroot": "OK       identical: icoFoam_cavity__cfl_blowup.log.gz under $SCRATCH/logroot re-verified (a log, no sidecar, no specification), 1 inputs re-hashed, verdict re-derived byte for byte (exit 0)",
+    "run071 precheck --check $SCRATCH/pc.zip": "OK       intact: 9 members match MANIFEST.sha256; 2 rows, 2 verdicts valid and in agreement with summary.json (exit 0)"
+  }
+}

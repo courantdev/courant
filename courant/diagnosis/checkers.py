@@ -66,6 +66,12 @@ class CheckContext:
     #: TRD VER-16b: the velocity components the latest U shows to be zero to machine precision
     #: (`convergence.zero_components`), left out of the residual bar. () without fields.
     zero_components: tuple[str, ...] = ()
+    #: TRD APL-9, under `--checks next` (`residual.flow_fields`): the fields whose residuals are
+    #: not the flow's (`convergence.ResidualScope.set_aside`), judged by no residual check here:
+    #: not the bar, the stall, `residual.growth`, `residual.plateau` nor
+    #: `physics.laminar_unstable`. `residual.nan` and VER-5.2 still read every field. () under
+    #: the default.
+    residual_set_aside: frozenset[str] = frozenset()
     #: TRD VER-5b, under `--checks next` (`LAMINAR_REGIME`): how to read the case's Reynolds
     #: number from the files its solver read (`courant.case.reynolds.reynolds_number`), given by
     #: the run that has its case directory. Called at most once (`reynolds`), and only for a
@@ -121,7 +127,8 @@ class CheckContext:
         c = self.config
         if c is None or not c.is_laminar(self.checks):
             return None
-        oscillating = any(is_residual_climb(e) for e in self.events_of(EventKind.DIVERGENCE))
+        oscillating = any(is_residual_climb(e) and _flow_event(self, e)
+                          for e in self.events_of(EventKind.DIVERGENCE))
         stalled_high = _finished_above_tolerance(self)
         died = bool(self.events_of(EventKind.CRASH))
         within = bool((oscillating or stalled_high or died) and _courant_within(self))
@@ -132,13 +139,15 @@ class CheckContext:
                 not judged_on_the_bar(c, self.checks):
             numbers = regime_numbers(self.buoyant, self.reynolds, still=self.still)
         return LaminarReading(oscillating=oscillating, stalled_high=stalled_high, died=died,
-                              courant_within=within, numbers=numbers)
+                              courant_within=within, numbers=numbers,
+                              spares=not enabled(DECIDE_APPLICABILITY, self.checks))
 
 
 #: TRD VER-5b: `physics.laminar_unstable` defers to the case's own regime numbers on a
 #: time-marching run, behind `--checks next` (`courant.verify.checks.NEXT`). A behaviour of the
 #: finding: under the default it is v0.6.0's on every run.
-from courant.verify.checks import LAMINAR_REGIME  # its NEXT name, defined once in checks
+# Its NEXT name, defined once in checks; and APL-3's (T-APPLIES-1).
+from courant.verify.checks import DECIDE_APPLICABILITY, LAMINAR_REGIME
 
 
 @dataclass(frozen=True)
@@ -156,6 +165,10 @@ class LaminarReading:
     #: Some signature holds and the run kept within its Courant limit (`_courant_within`).
     courant_within: bool
     numbers: tuple[RegimeNumber, ...] = ()
+    #: Whether `spared` keeps the finding from being raised (VER-5b's own switch). Under
+    #: `decide.applicability` (TRD APL-3) False: the finding is raised and `spared` is its
+    #: `applies` (`courant.verify.applicability`), so it does not decide.
+    spares: bool = True
 
     @property
     def spared(self) -> tuple[RegimeNumber, ...]:
@@ -178,7 +191,8 @@ class LaminarReading:
         its limit, and a residual history not set aside (`spared`)."""
         if not self.courant_within:
             return False
-        return self.died or (not self.spared and (self.oscillating or self.stalled_high))
+        spared = bool(self.spared) and self.spares
+        return self.died or (not spared and (self.oscillating or self.stalled_high))
 
 
 class Checker(Protocol):
@@ -238,7 +252,13 @@ class CourantChecker:
         # by the case reader, a run whose log does not show the default region from its start
         # and one whose log says the solver read `fvSchemes` again. The file is read as it is
         # when verified: an edit after the run leaves nothing in the log, and is not checked.
-        if steady_courant(ctx.config, ctx.log_text, ctx.checks) is not None:
+        # Under `decide.applicability` (TRD APL-3) this is the `applies` of every `cfl.*` entry
+        # (`courant.verify.applicability`), not a suppression here: the finding is raised and
+        # does not decide, and the policy says why.
+        from courant.verify.checks import enabled
+
+        if steady_courant(ctx.config, ctx.log_text, ctx.checks) is not None \
+                and not enabled(DECIDE_APPLICABILITY, ctx.checks):
             return []
         max_co, at_time = max(cos, key=lambda t: t[0])
         # VER-13: the limit that applies to *this* run, from the one definition.
@@ -343,26 +363,44 @@ class CourantChecker:
             # planarContraction (deltaT x10, adjustTimeStep left absent) ranked the missing
             # switch first, and its `fixed_dt_on_adaptive_solver` twin, which writes `no`, is
             # the one fault whose repair is to turn it on (the fault catalogue).
-            solver = ctx.config.solver if ctx.config is not None else None
+            #
+            # With no case configuration (a log given alone), the solver is the one the log's own
+            # `Exec` line names, the reading `run.solver` already uses (TRD VER-13b).
+            solver = (ctx.config.solver if ctx.config is not None
+                      else _log_solver(ctx.log_text))
             adaptive_possible = _honours_adaptive_dt(solver, ctx.checks)
-            switched_off = ctx.config is None or ctx.config.adjust_timestep is False
+            # With no case configuration, the log itself can show the step adapted: v2406's
+            # setDeltaT.H prints `deltaT = <value>` only inside `if (adjustTimeStep)`, and the
+            # parser already reads it into each step's `delta_t` (one reading, not a second
+            # regex). Then adjustTimeStep was on and the climb is past its maxCo (T-CFL-LOG-SOLVER
+            # round 2).
+            adapted = (ctx.config is None and adaptive_possible
+                       and any(e.payload.delta_t is not None
+                               for e in ctx.events_of(EventKind.RESIDUAL)))
+            switched_off = (ctx.config is None and not adapted) or \
+                (ctx.config is not None and ctx.config.adjust_timestep is False)
             climbing_suggests = (["NUM.MISSING_ADJUSTABLE_DT"]
                                  if adaptive_possible and switched_off
                                  else ["NUM.CFL_VIOLATION"])
+            if ctx.config is None:
+                title, why = _unconfigured_climbing_words(solver, adaptive_possible, ctx.checks,
+                                                          adapted=adapted)
+            else:
+                title = ("Courant number climbing without adaptive timestep"
+                         if adaptive_possible
+                         else "Courant number climbing on a fixed timestep")
+                why = ("adjustTimeStep off/unknown" if adaptive_possible
+                       else f"{solver or 'this solver'} has no adaptive timestep")
             out.append(Finding(
                 id="cfl.climbing", checker=self.name,
-                title=("Courant number climbing without adaptive timestep"
-                       if adaptive_possible
-                       else "Courant number climbing on a fixed timestep"),
+                title=title,
                 # Severity from the tail, like `cfl.max` above. A climb that came
                 # back down is the startup transient `cfl.max` already calls INFO.
                 # Warning on it here while calling it recovered there was one
                 # fact with two answers inside one checker. It raised a WARN on
                 # the unmodified hotRoom tutorial (RRD RM-01 v1).
                 severity=INFO if recovered else WARN,
-                detail=(f"Co rose {first_co:.3g} -> {max_co:.3g}; "
-                        + ("adjustTimeStep off/unknown" if adaptive_possible
-                           else f"{solver or 'this solver'} has no adaptive timestep")),
+                detail=f"Co rose {first_co:.3g} -> {max_co:.3g}; {why}",
                 # `value` is the *first* reading, not the peak — cfl.max already
                 # carries the peak, and the early one is the more useful number:
                 # it describes the flow before divergence corrupted it, so it is
@@ -456,6 +494,12 @@ def steady_courant(config, log_text: str | None = None, checks: str = "default")
     return f"ddtSchemes default {STEADY_DDT}"
 
 
+def _flow_event(ctx: CheckContext, event: Event) -> bool:
+    """Whether a residual climb or plateau is of a field a flow bar may judge (TRD APL-9): not one
+    the run's `residual_set_aside` names. An event naming no field is kept."""
+    return getattr(event.payload, "field", None) not in ctx.residual_set_aside
+
+
 class ResidualAnalyzer:
     name = "residual"
     #: Imported, not restated. This was a literal `1e-3` sitting beside
@@ -479,7 +523,8 @@ class ResidualAnalyzer:
                 detail=f"field {dp.field} residual became "
                        f"{'NaN' if dp.is_nan else 'Inf'}",
             ))
-        slope_divs = [d for d in divs if cast(DivergencePayload, d.payload).slope is not None]
+        slope_divs = [d for d in divs if cast(DivergencePayload, d.payload).slope is not None
+                      and _flow_event(ctx, d)]
         if slope_divs:
             d = max(slope_divs, key=lambda e: cast(float, cast(DivergencePayload, e.payload).slope))
             dp = cast(DivergencePayload, d.payload)
@@ -500,7 +545,8 @@ class ResidualAnalyzer:
                 # factors are high — and not otherwise.
                 suggests=_growth_suggests(ctx.config, ctx.checks),
             ))
-        if any(cast(StallPayload, s.payload).reason == "residual_plateau" for s in stalls):
+        if any(cast(StallPayload, s.payload).reason == "residual_plateau" and _flow_event(ctx, s)
+               for s in stalls):
             out.append(Finding(
                 id="residual.plateau", checker=self.name,
                 title="Residuals plateaued above tolerance", severity=WARN,
@@ -529,7 +575,8 @@ class ResidualAnalyzer:
             # point of the simulation. Every healthy VOF run would have been
             # told its residuals were above tolerance.
             judged = judge_residuals(ctx.events, ctx.config, ctx.checks,
-                                     exclude=ctx.zero_components)
+                                     exclude=ctx.zero_components,
+                                     set_aside=ctx.residual_set_aside)
             # **Not on a transient run whose case we can read.** A time-marching
             # solve is judged on stability, not on a residual bar: its final
             # initial-residual is a function of the timestep. That is the single
@@ -890,6 +937,49 @@ def _honours_adaptive_dt(solver: str | None, checks: str = "default") -> bool:
     from courant.case.solvers import honours_adjust_time_step
 
     return honours_adjust_time_step(solver, checks)
+
+
+def _log_solver(log_text: str | None) -> str | None:
+    """The solver the log's own `Exec` line names (`solvers.solver_exec`, the reading
+    `run.solver` uses), or None when none does. Imported lazily, as `_honours_adaptive_dt`."""
+    from courant.case.solvers import solver_exec
+
+    ex = solver_exec(log_text)
+    return ex.program if ex is not None else None
+
+
+#: `cfl.climbing`'s title when the run's timestep control was not read (TRD VER-13b).
+_CONTROL_NOT_READ = "Courant number climbing, its timestep control not read"
+
+
+def _unconfigured_climbing_words(solver: str | None, adaptive_possible: bool,
+                                 checks: str = "default", *,
+                                 adapted: bool = False) -> tuple[str, str]:
+    """`cfl.climbing`'s title and the clause after "Co rose a -> b; " for a run judged with no
+    case configuration (TRD VER-13b). It says a solver has no adaptive timestep only when the
+    capability table says the solver does not read `adjustTimeStep`; that the step adapted when
+    the log printed an adapted `deltaT` (`adapted`); and otherwise that whether the step adapts
+    is not known."""
+    from courant.case.solvers import is_known
+
+    if adaptive_possible and adapted:
+        return ("Courant number climbing with an adaptive timestep",
+                (f"{solver} printed an adapted deltaT, so adjustTimeStep was on; with no case "
+                 "configuration given its maxCo was not read"))
+    if adaptive_possible:
+        return (_CONTROL_NOT_READ,
+                (f"{solver} reads adjustTimeStep, and with no case configuration given and no "
+                 "adapted deltaT in the log, whether it was on is not known"))
+    if is_known(solver, checks):
+        return ("Courant number climbing on a fixed timestep",
+                f"{solver} has no adaptive timestep")
+    if solver:
+        return (_CONTROL_NOT_READ,
+                (f"{solver} is not in Courant's solver table, and with no case "
+                 "configuration given whether its timestep adapts is not known"))
+    return (_CONTROL_NOT_READ,
+            ("the log names no solver, and with no case configuration given whether the "
+             "timestep adapts is not known"))
 
 
 def _unbounded_scheme_symptom(ctx: CheckContext) -> str | None:
@@ -1467,7 +1557,7 @@ def _finished_above_tolerance(ctx: CheckContext) -> bool:
     if not residuals:
         return False
     judged = judge_residuals(ctx.events, ctx.config, ctx.checks,  # the same bar
-                             exclude=ctx.zero_components)
+                             exclude=ctx.zero_components, set_aside=ctx.residual_set_aside)
     return judged is not None and bool(judged.over)
 
 

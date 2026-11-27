@@ -6,8 +6,11 @@ it starts and ends each one; a mutant that has not ended within `BUDGET_S` is a 
 is killed and the run resumes at the next mutant. A hang is a failure like a traceback: a gate
 that never answers is a gate the run goes around.
 
-The child runs every reader with `case.foam_guard` on, in both modes (`readerfuzz._with_the_guard`):
-under the default foamlib still hangs on a list cut mid-write (A6-1, until T-FOAMGUARD-2).
+The child reads with foamlib in linear time in both modes (`courant.case.foamlinear`,
+`case.foam_linear` switched on for the lane, `readerfuzz._with_the_guard`): a list cut
+mid-write, on which foamlib 1.7.10 hangs under the default until the minor after 0.8.0 (A6-1),
+fails with foamlib's own error. A `:shipped` lane runs the readers as they ship, foamlib as it
+ships, and counts a crash, not a hang (A6-1).
 """
 
 from __future__ import annotations
@@ -89,6 +92,21 @@ def _check(lane: str, n: int):
 
 def test_the_readers_refuse_or_read():
     _check("readers", N_READERS_FAST)
+
+
+#: The shipped default (foamlib as it ships, `case.foam_linear` off): a mutant foamlib 1.7.10
+#: hangs on is A6-1, open until the promotion, so a hang is not counted here; a crash is.
+N_SHIPPED_FAST, BUDGET_SHIPPED_S = 60, 5.0
+
+
+@pytest.mark.parametrize("lane", ["readers", "verify"])
+def test_the_shipped_readers_never_crash(lane):
+    out = run_lane(f"{lane}:shipped", 0, N_SHIPPED_FAST, budget=BUDGET_SHIPPED_S)
+    assert len(out) == N_SHIPPED_FAST, f"{N_SHIPPED_FAST - len(out)} mutants were never run"
+    crashed = [f for f in _failures(out) if "crash" in f]
+    hung = sum(1 for why in out.values() if why == "hang")
+    assert not crashed, (f"{len(crashed)} of {N_SHIPPED_FAST} mutants crashed ({hung} hung, "
+                         f"A6-1):\n" + "\n".join(crashed[:20]))
 
 
 @pytest.mark.slow

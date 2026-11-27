@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, cast
 
 from courant.gate.config import ConfigError, GateConfig, RunGroup
 from courant.verify.outcome import check_fails, first_reason, spec_integrity
+from courant.verify.render import _md_code, _md_name
 
 if TYPE_CHECKING:
     from courant.verify.verdict2 import VerdictV2
@@ -52,6 +53,9 @@ class Row:
     why: str = ""                  # why it fails the check, or why it passes though not an accept
     error: str | None = None
     pack: str | None = None
+    #: TRD APL-5: what the verdict rests on, in plain words (`coverage.headline`), when the
+    #: verdict states its coverage (`verdict.coverage`, `--checks next`); None otherwise.
+    rests_on: str | None = None
 
 
 @dataclass
@@ -218,6 +222,7 @@ def run_gate(root: str | Path, config: GateConfig, *, packs_dir: str | Path | No
              jobs: int = 1, cache=None) -> GateResult:
     """Verify every run `config` names under `root`."""
     from courant import __version__
+    from courant.verify import coverage
     from courant.verify.pack import write_pack
 
     root = Path(root).resolve()
@@ -238,7 +243,8 @@ def run_gate(root: str | Path, config: GateConfig, *, packs_dir: str | Path | No
         row = Row(run=j.label, kind="verdict", verdict=verdict.verdict, basis=verdict.basis,
                   rule=verdict.rule, grade=verdict.grade,
                   reason_code=reason[0] if reason else None,
-                  reason=reason[1] if reason else None, failed=fails)
+                  reason=reason[1] if reason else None, failed=fails,
+                  rests_on=coverage.headline(verdict))
         if spec_integrity(verdict):
             row.why = f"the specification's integrity: {verdict.rule}"
         elif fails:
@@ -263,9 +269,19 @@ def run_gate(root: str | Path, config: GateConfig, *, packs_dir: str | Path | No
     return result
 
 
-def _cell(text: str | None, limit: int = 180) -> str:
-    text = (text or "").replace("\n", " ").replace("|", "\\|")
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+def _cut(text: str | None, limit: int = 180) -> str:
+    """At most the evidence's first `limit` characters of a job-summary table cell (GATE-15
+    R11): a longer string cut to its first `limit - 1` and `…`. The cut comes before any escape
+    so that no escape is cut in half: cutting `\\\\` to `\\` or `&amp;` to `&am` would undo the
+    escape or show a different string."""
+    text = text or ""
+    return text[: limit - 1] + "…" if len(text) > limit else text
+
+
+def _cell(text: str | None) -> str:
+    """A table cell of the job summary holding a reason or an error: `_cut`, then R9's one
+    Markdown escape, `render._md_name`."""
+    return _md_name(_cut(text))
 
 
 def render_summary(result: GateResult) -> str:
@@ -279,14 +295,18 @@ def render_summary(result: GateResult) -> str:
            "| Run | Verdict | Basis | First reason |", "|---|---|---|---|"]
     for r in rows:
         if r.kind != "verdict":
-            out.append(f"| `{_cell(r.run)}` | **{r.kind.replace('-', ' ')}** | – | {_cell(r.error)} |")
+            out.append(f"| {_md_code(_cut(r.run), cell=True)} | **{r.kind.replace('-', ' ')}** | – | {_cell(r.error)} |")
             continue
-        verdict = f"{r.verdict} ({r.rule})" + (f", grade {r.grade}" if r.grade else "")
+        verdict = f"{r.verdict} ({_md_name(r.rule)})" + (f", grade {r.grade}" if r.grade else "")
         if r.verdict == "insufficient" and not r.failed:
             verdict += " – passes: fail-on is reject"
-        first = f"`{r.reason_code}`: {_cell(r.reason)}" if r.reason_code else "none"
-        out.append(f"| `{_cell(r.run)}` | {'**' + verdict + '**' if r.failed else verdict} "
+        first = f"{_md_code(r.reason_code, cell=True)}: {_cell(r.reason)}" if r.reason_code else "none"
+        out.append(f"| {_md_code(_cut(r.run), cell=True)} | {'**' + verdict + '**' if r.failed else verdict} "
                    f"| {r.basis} | {first} |")
+    stated = [r for r in rows if r.kind == "verdict" and r.rests_on]
+    if stated:                                  # TRD APL-5: only a verdict with its coverage
+        out += ["", "**What each verdict rests on:**", ""]
+        out += [f"- {_md_code(_cut(r.run))}: {_md_name(r.rests_on)}" for r in stated]
     failing = [r for r in rows if r.failed]
     out.append("")
     if result.exit_code == EXIT_PASS:
@@ -298,12 +318,12 @@ def render_summary(result: GateResult) -> str:
                    + ("could not be judged or fail it." if result.exit_code == EXIT_UNJUDGED
                       else "fail it."))
         for r in failing:
-            cite = f", first reason `{r.reason_code}`" if r.reason_code else ""
-            out.append(f"- `{r.run}`: {r.why or r.error}{cite}")
+            cite = f", first reason {_md_code(r.reason_code)}" if r.reason_code else ""
+            out.append(f"- {_md_code(r.run)}: {_md_name(r.why or r.error or '')}{cite}")
     if result.packs_dir:
         out.append("")
         if result.pack_store:
-            out.append(f"Evidence packs are kept in `{result.pack_store}/` and attached to the "
+            out.append(f"Evidence packs are kept in {_md_code(result.pack_store + '/')} and attached to the "
                        "workflow run.")
         else:
             out.append("> **Warning:** the evidence packs exist only as workflow artefacts, which "

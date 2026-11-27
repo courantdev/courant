@@ -70,6 +70,14 @@ def doctor(
     check("config dir", config_dir().exists(), str(config_dir()))
     # Said, because "does it phone home" is the question a security review asks first.
     check("network", True, "doctor contacted nothing; which commands do: docs/NETWORK.md")
+    # TRD VER-23: whether `--checks next` (`case.foam_linear`) can read with foamlib in linear
+    # time, or reads with foamlib as it ships, and why.
+    from courant.case import foamlinear
+
+    foamlinear.install()                                # as `courant.case.foamguard` does
+    check("foamlib reader", foamlinear.INSTALLED,
+          "linear under --checks next (case.foam_linear)" if foamlinear.INSTALLED
+          else f"as foamlib ships, also under --checks next: {foamlinear.WHY_NOT}")
 
     # The reasoning model, as the model door decides it. On a customer laptop
     # this is normally none, and that is correct: the deterministic diagnoser is

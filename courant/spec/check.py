@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from courant.case import wordre
-from courant.spec import deck
+from courant.spec import baseline, deck
 from courant.spec.model import SPEC_SCHEMA, Spec, SpecItem
 
 
@@ -141,7 +141,7 @@ def _tolerance(item: SpecItem, rel: float, angle_deg: float) -> str:
 @wordre.bounded                                     # the case's keyword patterns (SPEC-2)
 def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sha256: str,
                       locked_sha256: str | None = None, checks: str = "default",
-                      run=None):
+                      run=None, kind=None):
     """The conformance block for one case. Never raises on a case it cannot read.
 
     `checks` is `--checks` (GATE-13). Under `next` each value is also checked against what ran
@@ -152,9 +152,15 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
     `deck.read`'s `macros`), and as the solver finds and parses it (`spec.read_as_solver`,
     VPA-SPEC-1/3/4/6: `deck.read`'s `solver`), a word value whole and the end time's controlDict
     with its includes (`spec.read_whole`, deck-oracle DO-3, DO-4); a turbulence model is compared
-    only in the block the regime that ran selects (`spec.turbulence_block`, VPA-DRAFT-1)."""
+    only in the block the regime that ran selects (`spec.turbulence_block`, VPA-DRAFT-1).
+
+    `kind` (`fingerprint_items.Kind`): the run's fingerprint as the verdict already read it (the
+    pipeline's one reading, TRD APL-11); without it the fingerprint items read the case here."""
     from courant.spec.impossible import impossibilities
     from courant.verify.checks import (
+        BANNER_DEPTH,
+        SPEC_BASELINE,
+        SPEC_FINGERPRINT,
         SPEC_READ_AS_SOLVER,
         SPEC_READ_WHOLE,
         SPEC_TURBULENCE_BLOCK,
@@ -163,6 +169,8 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
     from courant.verify.schema import ConformanceBlock, ConformanceItem
 
     macros = enabled("spec.directives", checks)
+    by_fingerprint = enabled(SPEC_FINGERPRINT, checks)          # APL-11, behind next
+    by_baseline = enabled(SPEC_BASELINE, checks)                # APL-13, behind next
     solver = enabled(SPEC_READ_AS_SOLVER, checks)
     whole = enabled(SPEC_READ_WHOLE, checks)
     compressed = enabled("case.zero_compressed", checks)        # VER-3f, behind next
@@ -193,9 +201,48 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
             unreadable=len(not_compared),
             invalid=invalid)
     items: list[ConformanceItem] = []
+    run_kind = kind                     # the run's fingerprint, read once, when an item asks it
+    run_app: str | None = None          # the run's application, read once, for the baseline
     for item in spec.items:
+        if item.fingerprint is not None:
+            # TRD APL-11 (`spec.fingerprint`, --checks next): the run's fingerprint against the
+            # reference's, exactly; an unknown fact is not checked (VER-5.9). Under the default
+            # it is not checked at all, never passed.
+            from courant.spec import fingerprint_items as fpi
+
+            if not by_fingerprint:
+                ok, shown, file, note = None, None, item.file, fpi.not_checked_note()
+            else:
+                if run_kind is None and case_dir is not None:
+                    # the run's log; with none given (`courant spec check`), the case's own,
+                    # chosen as `courant verify` chooses it, as the drafter read the reference
+                    log_text = run.log_text if run is not None else fpi.case_log(case_dir)
+                    # the fork from the banner where the verdict reads it (P-FINGERPRINT-FORK-DEPTH)
+                    run_kind = fpi.read(case_dir, log_text or None,
+                                        deep=enabled(BANNER_DEPTH, checks))
+                ok, shown, file, note = fpi.compare(item, run_kind, case_dir)
+            items.append(ConformanceItem(
+                name=item.name, file=file, location=item.location, specified=item.value,
+                found=shown, conforms=ok, tolerance="exact",
+                modelling_choice=item.modelling_choice, note=note))
+            continue
         rel = item.rel_tol if item.rel_tol is not None else spec.rel_tol
         angle = item.angle_tol_deg if item.angle_tol_deg is not None else spec.angle_tol_deg
+        if by_baseline and case_dir is not None and baseline.is_baseline(item):
+            # TRD APL-13 (`spec.baseline`, --checks next): the run's numerics no looser than its
+            # reference's, each read as the solver resolves it for its field. Under the default
+            # every item, a `numerics` one too, is read as before (review M5).
+            if run_app is None:
+                run_app = baseline.application(case_dir, macros) or ""
+            read = baseline.resolve(case_dir, item, macros=macros, solver=solver, whole=whole,
+                                    app=run_app or None)
+            ok, shown, note, basis = baseline.compare(item, read)
+            items.append(ConformanceItem(
+                name=item.name, file=read.file, location=item.location,
+                specified=_specified(item), found=shown, conforms=ok,
+                tolerance=_tolerance(item, rel, angle),
+                modelling_choice=item.modelling_choice, note=note, basis=basis))
+            continue
         if case_dir is None:
             found = deck.Found(None, item.file, "only a log was given; the case directory is needed")
         else:
@@ -322,7 +369,9 @@ def draft_spec(case_dir: str | Path, *, task: str | None = None,
     """
     from courant.spec.as_run import _TURBULENCE_FILES, AsRun, names_the_mesh
     from courant.verify.checks import (
+        SPEC_BASELINE,
         SPEC_DRAFT_AS_RUN,
+        SPEC_FINGERPRINT,
         SPEC_READ_AS_SOLVER,
         SPEC_READ_WHOLE,
         SPEC_TURBULENCE_BLOCK,
@@ -470,4 +519,16 @@ def draft_spec(case_dir: str | Path, *, task: str | None = None,
 
     if not items:
         raise ValueError(f"nothing in {case} could be read into a specification")
+    # TRD APL-13 (`spec.baseline`, --checks next): the reference's numerics, each no looser in a
+    # run (`courant.spec.baseline`), before the fingerprint's items. Under the default, none.
+    if enabled(SPEC_BASELINE, checks):
+        items.extend(baseline.draft_items(case, names, macros=macros, solver=solver,
+                                          whole=whole))
+    # TRD APL-11 (`spec.fingerprint`, --checks next): the reference's fingerprint membership,
+    # each fact that was read (an unknown one is never pinned), so a run cannot leave the
+    # envelope its practice rules decide in by an inert edit. Under the default, 0.7.0's draft.
+    if enabled(SPEC_FINGERPRINT, checks):
+        from courant.spec.fingerprint_items import draft_items
+
+        items.extend(draft_items(case, names))
     return Spec(schema=SPEC_SCHEMA, task=task, items=tuple(items))

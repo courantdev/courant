@@ -141,7 +141,7 @@ def explain_code(code: str) -> dict:
 
 def _parse_certified_codes(text: str) -> set[str]:
     """Tier 1 of docs/COVERAGE.md: named on output a real solver produced."""
-    m = re.search(r"## 1\..*?(?=\n## 2\.)", text, re.S)
+    m = re.search(r"## 1\..*?(?=\n## 2\.)", text, re.DOTALL)
     return set(re.findall(r"`([A-Z]+\.[A-Z_]+)`", m.group(0))) if m else set()
 
 
@@ -162,16 +162,27 @@ def list_failure_modes() -> list[dict]:
 
 
 def verifier_certification() -> dict:
-    """The verifier's own measured error rates, from the packaged results only (PKG-5)."""
+    """The error rates published for this build, or, on a development build, the last measured
+    release's, named as that release's; from the packaged results only (PKG-5)."""
     from courant.data import certification
 
     data = certification()
     if data is None:
         return {"certified": False, "note": "no certification results in this build"}
-    card = data["scorecard"]["all"]
-    return {"certified": True, "tag": data.get("tag"), "date": data.get("date"),
-            "policy": data.get("policy"), "corpus": data.get("corpus"),
-            "false_accepts": {k: card["far"][k] for k in ("n", "of", "lo", "hi")},
-            "false_alarms": {k: card["frr"][k] for k in ("n", "of", "lo", "hi")},
-            "abstentions": {k: card["abstain"][k] for k in ("n", "of")},
-            "hypotheses": data.get("hypotheses", {})}
+    from courant.verify import about
+
+    # One decision of which rates this build states: about.error_rates (OPS-10). The rates, the
+    # flag and the note all come from it; a build it gives no rates to gets none here.
+    doc = about.error_rates()
+    out = {"certified": bool(doc["measured"]), "courant_version": doc["courant_version"],
+           "measured_on": doc.get("measured_on"),
+           "tag": data.get("tag"), "date": data.get("date"),
+           "policy": data.get("policy"), "corpus": data.get("corpus")}
+    if not doc["measured"]:
+        out["note"] = doc.get("note")
+    for key in ("false_accepts", "false_alarms", "abstentions"):
+        if doc.get(key) is not None:
+            out[key] = doc[key]
+    if doc.get("false_accepts") is not None:
+        out["hypotheses"] = data.get("hypotheses", {})
+    return out

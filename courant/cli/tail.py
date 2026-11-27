@@ -307,7 +307,7 @@ def _by_exec_lines(head: str, utilities: frozenset[str]) -> int | None:
 
 
 def _log_rank(path: Path, utilities: frozenset[str] = _UTILITIES, *,
-              every_exec: bool = False) -> int:
+              every_exec: bool = False, deep: bool = False) -> int:
     """2 = a solve · 1 = unknown · 0 = a known utility.
 
     THE BANNER WINS, and this order is the whole point. The obvious rule —
@@ -319,11 +319,62 @@ def _log_rank(path: Path, utilities: frozenset[str] = _UTILITIES, *,
     So a log whose `Exec :` line names a known utility is a utility, whatever it
     printed. Content is the fallback for an application we do not have in the
     list, where evidence of a time loop is the best signal available.
+
+    `deep` (`version.banner_depth`, behind `--checks next`) as `_read_head` takes it.
     """
+    return _rank_head(path, _read_head(path, deep=deep), utilities, every_exec=every_exec)
+
+
+def _read_head(path: Path, *, deep: bool = False) -> str | None:
+    """The log's head as text, or None when it cannot be read: its first `_head` bytes.
+
+    With `deep` (`version.banner_depth`, behind `--checks next`; P-TAIL-BANNER-DEPTH), when that
+    head holds no `Exec :` line, the log is read for its banner as the verdict reads it
+    (`courant.forks.banner(deep=True)`, the one reading of where a banner is: its first
+    `forks.BANNER_SCAN` characters, past a cluster's preamble too), and the head is the
+    `_head`-long window from the banner's `Exec :` line on, so a solver's log whose banner is
+    past 64 KB ranks on its banner, not as a log with none. A head that holds an `Exec :` line,
+    and every head by default, is read as before."""
     try:                                # VER-14: this head decided which log is the solve's
         with reading(path):
             head = _head(path).decode("utf-8", "replace")
-    except OSError:                     # unread: its name is all there is to go by (T-MANIFEST-3)
+            if deep and _EXEC_LINE.search(head) is None:
+                head = _banner_window(path) or head
+            return head
+    except OSError:
+        return None
+
+
+def _banner_window(path: Path) -> str | None:
+    """The `_head`-long text from the log's banner's `Exec :` line on, the banner found by
+    `forks.banner(deep=True)` in the log's first `forks.BANNER_SCAN` characters (and one more,
+    so a longer log reads as one), decoded as `courant verify` reads a log; None when it finds
+    none, and None when the longer read fails (a `.gz` cut short past its first `_head` bytes, a
+    file gone since): the head already read then stands, as it is by default.
+
+    Only the window's first `_head` characters rank the log, as a banner-first log's head does,
+    so a log written by several applications behind a preamble (`(snappyHexMesh; simpleFoam)`)
+    whose first application's output fills the window ranks on that application alone, as the
+    same log with no preamble ranks on its first 64 KB."""
+    from courant import forks
+
+    try:
+        if path.name.endswith(".gz"):
+            with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+                text = fh.read(forks.BANNER_SCAN + 1)
+        else:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read(forks.BANNER_SCAN + 1)
+    except (OSError, EOFError, zlib.error):
+        return None
+    at = forks.banner(text, deep=True).exec_at
+    return None if at is None else text[at:at + _HEAD_SIZE]
+
+
+def _rank_head(path: Path, head: str | None, utilities: frozenset[str], *,
+               every_exec: bool = False) -> int:
+    """`_log_rank` of a log whose head was read (`_read_head`)."""
+    if head is None:                    # unread: its name is all there is to go by (T-MANIFEST-3)
         return 0 if _named_utility(path, utilities) else 1
 
     if every_exec:
@@ -346,7 +397,12 @@ def _log_rank(path: Path, utilities: frozenset[str] = _UTILITIES, *,
     return 0 if _named_utility(path, utilities) else 1
 
 
-def _head(path: Path, size: int = 64 * 1024) -> bytes:
+#: How much of a log's head ranks it (and, under `version.banner_depth`, of the text from its
+#: banner on).
+_HEAD_SIZE = 64 * 1024
+
+
+def _head(path: Path, size: int = _HEAD_SIZE) -> bytes:
     """The first `size` bytes of a log, decompressed when its name ends `.gz` (T-GZ-CASE C3). A
     `.gz` head that cannot be decompressed (`EOFError`, `zlib.error`) raises `OSError`, as a file
     that cannot be opened does, so `reading` does not note it and the log is ranked by its name."""
@@ -399,39 +455,120 @@ def find_log(case_dir: str | Path, *, checks: str = "default",
     is absent is ranked with the plain ones on its decompressed head, as the case's unzipped
     copy ranks them, so a plain log that ranks 1 (`log.potentialFoam`) does not hide a gzipped
     solve or a gzipped crash. A plain log that shows a solve is judged as before. Without `finished` (`courant watch`, live) a `.gz` is never followed.
+
+    Under `--checks next` (`log.by_application`, TRD APL-10) a solver's run (its `Exec` names a
+    solver, or `system/controlDict`'s `application`) comes before a log of equal banner rank
+    that is none (a converter that prints `Time =`); among solver runs the newest wins, and a
+    solve of the application that is not the one chosen is recorded (`choose_log`). A plain
+    solve settles it, before any `.gz` is read, only when it is a solver's run.
     """
+    return choose_log(case_dir, checks=checks, finished=finished).log
+
+
+@dataclass(frozen=True)
+class LogChoice:
+    """`find_log`'s answer (`log`), with, under `--checks next` (`log.by_application`, TRD
+    APL-10), the case's `application` as read and `application_log`: the newest log of a solve
+    whose `Exec` names that application, when that is not `log`. A controlDict left naming an
+    older solver (a copied case run with another solver), or a later solve of another solver,
+    is then on record, for the verdict to say (no node says it yet)."""
+
+    log: Path | None
+    application: str | None = None
+    application_log: Path | None = None
+
+
+def choose_log(case_dir: str | Path, *, checks: str = "default",
+               finished: bool = False) -> LogChoice:
+    """`find_log`, with what `LogChoice` records."""
     case = Path(case_dir)
     candidates = [
         p for p in case.glob("log.*")
         if p.is_file() and not p.name.endswith((".gz", ".bak"))
     ]
     candidates += [p for p in case.glob("*.log") if p.is_file()]
-    rank, found = _best(candidates, checks)
-    if rank >= 2 or not finished:
-        return found if rank > 0 else None
-    # No plain log shows a solve. Each gzipped log whose plain twin is absent is ranked with the
-    # plain ones (banner, then mtime, then path), exactly as the unzipped copy's logs are, so
-    # neither `log.potentialFoam` nor a newer crashed `log.simpleFoam.gz` is hidden; a `.gz`
-    # beside its own plain file is that file's copy and is not read (T-GZ-CASE rounds 2, 3).
-    plain = {p.name for p in candidates}
-    gz = [p for p in case.glob("log.*.gz")
-          if p.is_file() and not p.name.endswith(".bak.gz") and p.name[:-3] not in plain]
-    rank, found = _best(candidates + gz, checks)   # as its unzipped copy ranks them
-    return found if rank > 0 else None
+    from courant.verify.checks import LOG_BY_APPLICATION, enabled
+
+    by_application = enabled(LOG_BY_APPLICATION, checks)
+    application = _application(case) if by_application else None
+    run, rank, found, named = _best(candidates, checks, application)
+    # Under `log.by_application` a plain solve settles it only when it is a solver's run: a
+    # gzipped solve is not hidden by a plain converter's log that prints `Time =`.
+    settled = rank >= 2 and (not by_application or run)
+    if not settled and finished:
+        # No plain log shows a solve. Each gzipped log whose plain twin is absent is ranked with
+        # the plain ones (banner, then mtime, then path), exactly as the unzipped copy's logs
+        # are, so neither `log.potentialFoam` nor a newer crashed `log.simpleFoam.gz` is hidden;
+        # a `.gz` beside its own plain file is that file's copy and is not read (T-GZ-CASE
+        # rounds 2, 3).
+        plain = {p.name for p in candidates}
+        gz = [p for p in case.glob("log.*.gz")
+              if p.is_file() and not p.name.endswith(".bak.gz") and p.name[:-3] not in plain]
+        run, rank, found, named = _best(candidates + gz, checks, application)
+    log = found if rank > 0 else None
+    return LogChoice(log, application, named if named != log else None)
 
 
-def _best(candidates: list[Path], checks: str) -> tuple[int, Path | None]:
-    """The highest-ranked of `candidates` (banner, then mtime, then path) and its rank, or
-    (0, None) when there are none. Rank 0 is a known utility's log, never the run's."""
+def _application(case: Path) -> str | None:
+    """`system/controlDict`'s `application`, read by the case reader's one reading of it
+    (`_foam_reader.application`: guarded, confined, noted in the manifest), or None when it is
+    not there or cannot be read. Asked only under `--checks next` (`log.by_application`, TRD
+    APL-10)."""
+    from courant.case._foam_reader import application
+
+    return application(case)
+
+
+def _runs(head: str | None, application: str | None) -> tuple[bool, bool]:
+    """(whether the log is a solver's run, whether it is the application's). A solver's run: an
+    `Exec` line that names a solver (`solvers.names_a_solver`, the one reading: the tables' and
+    any `*Foam`) or the case's `application`. An `Exec` run with `-postProcess` only
+    post-processes and is neither."""
+    from courant.case.solvers import exec_lines, names_a_solver
+
+    programs = [e.program for e in exec_lines(head) if "-postProcess" not in e.args]
+    named = bool(application) and application in programs
+    return named or any(names_a_solver(p) for p in programs), named
+
+
+def _best(candidates: list[Path], checks: str, application: str | None = None
+          ) -> tuple[bool, int, Path | None, Path | None]:
+    """(whether the chosen log is a solver's run, its banner rank, the chosen log, the newest
+    log of a solve of `application`) over `candidates`; (False, 0, None, None) when there are
+    none. Rank 0 is a known utility's log, never the run's. Under the default the choice is the
+    banner's rank, then age, then path, and the rest is False and None.
+
+    Under `--checks next` (`log.by_application`, TRD APL-10) a solver's run (`_runs`) comes
+    before a log of equal rank that is none, then age, then path. The banner's rank comes first,
+    so a known solver run with no time loop (`log.potentialFoam`, rank 1) never outranks a solve
+    (rank 2); among solver runs the newest wins, so a controlDict left naming an older solver
+    does not choose a superseded run (it is recorded instead). RM-39's elbow: after
+    `log.icoFoam`, its Allrun writes `log.foamMeshToFluent` and `log.foamDataToFluent`, a
+    converter that prints `Time = ` for each time it converts and is no known utility; newer and
+    of equal rank, it was judged as the run."""
     if not candidates:
-        return 0, None
-    from courant.verify.checks import enabled
+        return False, 0, None, None
+    from courant.verify.checks import BANNER_DEPTH, LOG_BY_APPLICATION, enabled
 
     utilities = _utilities(checks)
     every = enabled("log.post_process", checks)
-    rank, _, best = max((_log_rank(p, utilities, every_exec=every), p.stat().st_mtime, p)
-                        for p in candidates)
-    return rank, best
+    deep = enabled(BANNER_DEPTH, checks)                # P-TAIL-BANNER-DEPTH, behind next
+    if not enabled(LOG_BY_APPLICATION, checks):
+        rank, _, best = max((_log_rank(p, utilities, every_exec=every, deep=deep),
+                             p.stat().st_mtime, p)
+                            for p in candidates)
+        return False, rank, best, None
+    keyed, named = [], []
+    for p in candidates:
+        head = _read_head(p, deep=deep)
+        rank = _rank_head(p, head, utilities, every_exec=every)
+        run, its = _runs(head, application) if rank > 0 else (False, False)
+        mtime = p.stat().st_mtime
+        keyed.append((rank, run, mtime, p))
+        if its:
+            named.append((rank, mtime, p))
+    rank, run, _, best = max(keyed)
+    return run, rank, best, (max(named)[2] if named else None)
 
 
 def utility_logs(case_dir: str | Path, *, checks: str = "default",

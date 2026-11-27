@@ -190,6 +190,7 @@ def test_the_foamrun_module_is_drafted_as_a_modelling_choice(tmp_path):
 # ---------------------------------------------------------------- draft_spec: boundary conditions
 # bdc8a5962b, 61f97c30fe: check.py:341 (`and` -> `or`, either one): a hidden file or a `.orig`
 # file in 0/ is not a field the solver reads, and nothing is drafted from it.
+@pytest.mark.usefixtures("checks_as_070")
 def test_hidden_and_orig_files_in_zero_are_not_drafted(tmp_path):
     patch = "    inlet { type fixedValue; value uniform (1 0 0); }\n"
     _field(tmp_path, "U", patch)
@@ -201,6 +202,7 @@ def test_hidden_and_orig_files_in_zero_are_not_drafted(tmp_path):
 
 # 20e54e2ce5: check.py:349 (`bf is None` -> False): a 0/ file without a boundaryField is skipped,
 # not a crash.
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_zero_file_without_a_boundary_field_is_skipped(tmp_path):
     _field(tmp_path, "U", "    inlet { type fixedValue; value uniform (1 0 0); }\n")
     _put(tmp_path, "0/notes", "something 1;\n")
@@ -209,6 +211,7 @@ def test_a_zero_file_without_a_boundary_field_is_skipped(tmp_path):
 
 # d83b37090b: check.py:356 (the label's quoting -> never): a patch named by a pattern is quoted
 # in the item's name.
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_pattern_patch_is_quoted_in_the_drafted_name(tmp_path):
     _field(tmp_path, "U", '    "(left|right)" { type fixedValue; value uniform (0 0 0); }\n')
     items = _by_name(draft_spec(tmp_path))
@@ -219,6 +222,7 @@ def test_a_pattern_patch_is_quoted_in_the_drafted_name(tmp_path):
 # 0c767a8fdc: check.py:357 (`key == "value"` -> True), 34275390d4 / 5719735d4c / 1d61c3dc26:
 # check.py:359 (`key == "value"` -> True / `!=` / False): a `value` item is named by its patch and
 # has no key; any other entry is named by it and keyed by it.
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_drafted_boundary_item_is_named_and_keyed_by_its_entry(tmp_path):
     _field(tmp_path, "U", "    inlet { type fixedValue; value uniform (1 0 0); }\n"
                           "    outlet { type inletOutlet; inletValue uniform (0 0 0); "
@@ -259,6 +263,7 @@ def test_include_mesh_false_drafts_no_cell_counts(tmp_path):
 
 # 7e3f1fe720: check.py:399 (`cells` -> True): a blockMeshDict without literal cell counts drafts
 # its scale and no cell item, and does not crash.
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_blockmeshdict_without_cell_counts_drafts_no_cells(tmp_path):
     _put(tmp_path, "system/blockMeshDict", "convertToMeters 0.1;\n")
     assert set(_by_name(draft_spec(tmp_path))) == {"mesh scale"}
@@ -266,6 +271,7 @@ def test_a_blockmeshdict_without_cell_counts_drafts_no_cells(tmp_path):
 
 # 70329782de (check.py:403, `tri.is_dir()` -> False), d9da878c80 (:405, `in` -> `not in`): every
 # surface file in constant/triSurface is drafted by its SHA-256, and only surface files.
+@pytest.mark.usefixtures("checks_as_070")
 def test_surface_geometry_is_drafted_by_hash_and_only_surfaces(tmp_path):
     tri = tmp_path / "constant" / "triSurface"
     tri.mkdir(parents=True)

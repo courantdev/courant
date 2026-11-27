@@ -26,6 +26,7 @@ from courant.verify import (
 )
 from courant.watcher.exitcode import ends_in_end, infer_exit_code, run_exit_code
 from courant.watcher.parser import LogParser
+from tests.unit.test_forks import esi
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "certification" / "corpus"
@@ -194,8 +195,11 @@ def test_a_non_finite_residual_in_a_cut_log_still_rejects(tmp_path):
 
 # ---------------------------------------------------------------- whose End (VER-3a, next)
 #: A utility's output ahead of the solver's in one file, as `(blockMesh && icoFoam) > log` writes
-#: it (synthetic lines in blockMesh's format).
-UTILITY_FIRST = "Exec   : blockMesh\n\nCreating block mesh topology\n\nWriting polyMesh\n\nEnd\n\n"
+#: it (synthetic lines in blockMesh's format), its banner first, as blockMesh prints one: the
+#: banner before a log's first `Exec :` line is the one the fork and version are read from, and
+#: under `next` an unread version makes an accept insufficient (VER-5.18).
+UTILITY_FIRST = esi("2406") + (
+    "Exec   : blockMesh\n\nCreating block mesh topology\n\nWriting polyMesh\n\nEnd\n\n")
 
 #: What Open MPI can print at finalize, after a parallel solver's End (synthetic lines in its
 #: format).

@@ -37,7 +37,6 @@ from courant.verification.grade import VerificationResult, VSeverity
 
 if TYPE_CHECKING:
     from courant.events import CrashPayload, DivergencePayload, ResidualPayload
-    from courant.verification.convergence import ResidualJudgement
     from courant.verification.fields import FluxSource
 
 OK, MINOR, MAJOR, CRIT = (VSeverity.OK, VSeverity.MINOR, VSeverity.MAJOR,
@@ -59,6 +58,10 @@ class VerifyContext:
     #: TRD VER-16b: the velocity components the latest U shows to be zero to machine precision
     #: (`convergence.zero_components`), left out of the residual bar, as `CheckContext` has them.
     zero_components: tuple[str, ...] = ()
+    #: TRD APL-9, under `--checks next` (`residual.flow_fields`): the fields whose residuals are
+    #: not the flow's (`convergence.ResidualScope.set_aside`), which `convergence.residual`
+    #: judges by no bar, as `CheckContext` has them. () under the default.
+    residual_set_aside: frozenset[str] = frozenset()
 
     def of(self, kind: EventKind) -> list[Event]:
         return [e for e in self.events if e.kind == kind]
@@ -142,7 +145,7 @@ class ConvergenceCheck:
         #
         # That reasoning was already written down, in the module this now
         # imports from. It just was not called from here.
-        worst = worst_final_residual(ctx.events)
+        worst = worst_final_residual(ctx.events, ctx.residual_set_aside)
         if worst is None:
             return _skip(self.code, self.name, "no residual values")
 
@@ -169,7 +172,8 @@ class ConvergenceCheck:
         # it for every asker of the bar (`judged_on_the_bar`: `residual.not_converged` and
         # VER-16b's exclusion too; the review of T-WEDGE-MESH).
         if not judged_on_the_bar(ctx.config, ctx.checks):
-            stable, why = solve_converged(ctx.events, config=ctx.config)
+            stable, why = solve_converged(ctx.events, config=ctx.config,
+                                          set_aside=ctx.residual_set_aside)
             return _result(
                 self.code, self.name,
                 OK if stable else MAJOR, stable, value=worst,
@@ -185,8 +189,10 @@ class ConvergenceCheck:
         # finding there); asking one function keeps that true per field. MAJOR stays where it
         # was, above LOOSE, because no declared tolerance moves a bar past LOOSE.
         # Not None: `worst` above is read from the same last step with a finite residual.
-        judged = cast("ResidualJudgement", judge_residuals(ctx.events, ctx.config, ctx.checks,
-                                                          exclude=ctx.zero_components))
+        judged = judge_residuals(ctx.events, ctx.config, ctx.checks,
+                                 exclude=ctx.zero_components, set_aside=ctx.residual_set_aside)
+        if judged is None:          # read from the step `worst` was read from: not reached
+            return _skip(self.code, self.name, "no residual values")
         # The judgement's own worst: the solve each field is read at is decided there (the
         # first, under VER-16a). Under the default it is `worst_final_residual`'s number.
         worst = judged.worst

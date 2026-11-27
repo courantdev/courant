@@ -689,6 +689,7 @@ def _steady(control: dict, **kw) -> CaseConfig:
                       ddt_scheme="steadyState", **kw)
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_a_residual_control_keyword_not_evaluated_before_the_match_holds_the_strictest():
     """`solutionControl` applies the first entry that matches. A lookahead before `".*"` may be
     that entry, so U is held to the stricter of the two, as `re` (and ESI) reads it, never to
@@ -864,6 +865,7 @@ def _verify_058(control: dict, tmp_path: Path, checks: str):
     return verify_inputs_v1(from_log(HEALTHY_058, side).model_copy(update={"checks": checks}))
 
 
+@pytest.mark.usefixtures("without_version_unread")
 @pytest.mark.usefixtures("checks_as_060")
 def test_the_review_case_a_lookahead_before_a_looser_entry_is_not_converged(tmp_path):
     """The healthy 058 run (U ends at 1.0e-3 on Uy) meets `U 1e-3`. With `"(?=U)U" 1e-6;` first,

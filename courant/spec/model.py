@@ -16,9 +16,10 @@ A specification names the values a task asked for and where each lives in the ca
 
 Each item has exactly one locator: `patch` (a boundary value; `key` defaults to `value`),
 `key` (an entry, inside the blocks named by `path`), `blocks: "cells"` (the cell counts of
-every `hex` block in a blockMeshDict) or `sha256` (the whole file's hash). Values are
-compared at a relative tolerance (default 1%; directions to 1°); cell counts and hashes
-exactly. An item marked `modelling_choice` is binding like any other: if the specification
+every `hex` block in a blockMeshDict), `sha256` (the whole file's hash) or `fingerprint` (a
+fact of the case's fingerprint, `courant.spec.fingerprint_items.SPEC_FACTS`, its value in words:
+TRD APL-11). Values are compared at a relative tolerance (default 1%; directions to 1°);
+cell counts, hashes and fingerprint facts exactly. An item marked `modelling_choice` is binding like any other: if the specification
 names it, the case must match it.
 
 A specification is locked by its file's SHA-256 before the run (`courant spec hash`); a
@@ -54,6 +55,11 @@ class SpecItem(BaseModel):
     path: tuple[str, ...] = ()
     blocks: Literal["cells"] | None = None
     sha256: str | None = None
+    #: TRD APL-11: a fact of the case's fingerprint (`fingerprint_items.SPEC_FACTS`), read by
+    #: `courant.case.fingerprint.read_kind`, not by the deck reader; `value` is its
+    #: words (`courant.spec.fingerprint_items.fact_text`), compared exactly, under
+    #: `--checks next` (`spec.fingerprint`). `file` names where the fact is declared.
+    fingerprint: str | None = None
     value: float | tuple[float, ...] | str | None = None
     units: str | None = None
     #: OpenFOAM dimension set, 5 or 7 exponents; checked when the case writes one.
@@ -74,10 +80,20 @@ class SpecItem(BaseModel):
         kinds = [k for k, on in (("patch", self.patch is not None),
                                  ("key", self.key is not None and self.patch is None),
                                  ("blocks", self.blocks is not None),
-                                 ("sha256", self.sha256 is not None)) if on]
+                                 ("sha256", self.sha256 is not None),
+                                 ("fingerprint", self.fingerprint is not None)) if on]
         if len(kinds) != 1:
-            raise ValueError(f"item '{self.name}': give exactly one of patch, key, blocks or "
-                             f"sha256 (got {', '.join(kinds) or 'none'})")
+            raise ValueError(f"item '{self.name}': give exactly one of patch, key, blocks, "
+                             f"sha256 or fingerprint (got {', '.join(kinds) or 'none'})")
+        if self.fingerprint is not None:
+            from courant.spec.fingerprint_items import SPEC_FACTS
+
+            if self.fingerprint not in SPEC_FACTS:
+                raise ValueError(f"item '{self.name}': fingerprint is one of "
+                                 f"{', '.join(SPEC_FACTS)}, not {self.fingerprint!r}")
+            if self.path or self.bounded or not isinstance(self.value, str):
+                raise ValueError(f"item '{self.name}': a fingerprint item takes its value in "
+                                 "words (a string), and no path or bound")
         if self.path and self.patch is not None:
             raise ValueError(f"item '{self.name}': 'path' applies to a key, not a patch")
         if self.bounded:
@@ -102,7 +118,7 @@ class SpecItem(BaseModel):
 
     @property
     def exact(self) -> bool:
-        return self.blocks is not None or self.sha256 is not None
+        return self.blocks is not None or self.sha256 is not None or self.fingerprint is not None
 
     @property
     def location(self) -> str:
@@ -112,6 +128,8 @@ class SpecItem(BaseModel):
             return "blocks: total hex cells" if self.bounded else "blocks: hex cell counts"
         if self.sha256 is not None:
             return "file SHA-256"
+        if self.fingerprint is not None:
+            return f"fingerprint: {self.fingerprint}"
         return "/".join([*self.path, self.key or ""])
 
 

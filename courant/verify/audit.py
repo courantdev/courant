@@ -6,8 +6,9 @@ For every run under a directory (`batch.discover`), it reports the verdict, the 
 block where the run has monitors, and the preflight result. Then it totals the compute,
 from the logs alone:
 - **core-hours per run** are `ranks × final ClockTime / 3600`. `nProcs` comes from the log
-  banner, and a serial run counts as 1. ClockTime is the solver's wall clock, MPI waits
-  included;
+  banner (`courant.forks.nprocs`: in the log's first 20,000 characters, and under `--checks
+  next`, `version.banner_depth`, in the banner's own lines past a cluster's preamble too), and
+  a serial run counts as 1. ClockTime is the solver's wall clock, MPI waits included;
 - **on results that cannot be trusted:** the core-hours of runs that ended NOT_TRUSTWORTHY;
 - **after the answer stopped changing:** the sum of each run's `wasted_core_hours`, on runs
   whose monitors settled;
@@ -26,15 +27,18 @@ from collections import Counter
 from pathlib import Path
 
 _CLOCK = re.compile(r"ExecutionTime = \S+ s\s+ClockTime = (\S+) s")
-_NPROCS = re.compile(r"^nProcs\s*:\s*(\d+)", re.M)
 SCHEMA = "courant.audit/1"
 
 
-def core_hours(log_text: str) -> tuple[float | None, int]:
-    """(ranks × final ClockTime / 3600, ranks), or (None, ranks) when the log has no clock."""
+def core_hours(log_text: str, *, deep: bool = False) -> tuple[float | None, int]:
+    """(ranks × final ClockTime / 3600, ranks), or (None, ranks) when the log has no clock.
+    The ranks are the banner's `nProcs` (`courant.forks.nprocs`: in the log's first 20,000
+    characters, as in 0.7.x; with `deep`, `version.banner_depth` behind `--checks next`, in the
+    banner's own lines past a cluster's preamble too), 1 when the log prints none."""
+    from courant import forks
+
     clocks = _CLOCK.findall(log_text[-20000:]) or _CLOCK.findall(log_text)
-    m = _NPROCS.search(log_text[:20000])
-    ranks = int(m.group(1)) if m else 1
+    ranks = forks.nprocs(log_text, deep=deep) or 1
     if not clocks:
         return None, ranks
     try:
@@ -45,7 +49,7 @@ def core_hours(log_text: str) -> tuple[float | None, int]:
 
 def audit(root: str | Path, cost_per_core_hour: float | None = None) -> dict:
     from courant import __version__
-    from courant.verify import from_path, verify_inputs
+    from courant.verify import checks, from_path, verify_inputs
     from courant.verify.batch import discover
     from courant.verify.ingest import InputError
     from courant.verify.preflight import preflight_path
@@ -62,7 +66,8 @@ def audit(root: str | Path, cost_per_core_hour: float | None = None) -> dict:
             row.update({"error": str(exc)})
             runs.append(row)
             continue
-        run_hours, ranks = core_hours(inputs.log_text)    # not `hours`: the helper below
+        run_hours, ranks = core_hours(                  # not `hours`: the helper below
+            inputs.log_text, deep=checks.enabled(checks.BANNER_DEPTH, inputs.checks))
         pre = None
         try:
             if target.is_dir():

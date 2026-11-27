@@ -22,7 +22,8 @@ FIXTURES = ROOT / "tests" / "fixtures" / "real_openfoam"
 
 NAMES = ("no_output", "unrecognised_log", "no_residuals", "no_time_markers", "truncated_log",
          "spec_hash_mismatch", "spec_value_unreadable", "unsupported_version", "spec_invalid",
-         "spec_extracted_mismatch", "spec_role_unresolved", "time_scheme_unreadable")
+         "spec_extracted_mismatch", "spec_role_unresolved", "time_scheme_unreadable",
+         "reading_incomplete", "unread_version")
 
 
 @pytest.fixture
@@ -74,7 +75,7 @@ def test_existing_sentences_are_reused_where_one_exists():
 def test_cause_tags_follow_gate_4():
     fork = {n for n, e in sentences.INSUFFICIENT.items() if e.cause == "fork"}
     assert fork == {"unrecognised_log", "unsupported_version", "spec_role_unresolved",
-                    "time_scheme_unreadable"}
+                    "time_scheme_unreadable", "reading_incomplete", "unread_version"}
     assert {e.cause for e in sentences.INSUFFICIENT.values()} <= set(sentences.CAUSES)
     assert set(sentences.NOT_CHECKED_CAUSE.values()) <= set(sentences.CAUSES)
     # every fixed sentence in the module has a cause tag

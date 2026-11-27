@@ -34,7 +34,7 @@ from courant.events import Event, EventKind
 from courant.events.diverged import diverged, is_residual_climb
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     from courant.events.core import DivergencePayload, ResidualPayload
 
@@ -94,6 +94,20 @@ def courant_limit(config) -> tuple[float, str]:
     is the setup error itself, not the run's criterion: `interFoam_damBreak::max_co_too_high`
     settled at 1.48 and was held to 13.5, so it passed with no finding (certification, 0.5.0).
     """
+    limit, why, _ = _courant_limit(config)
+    return limit, why
+
+
+def courant_bar(config) -> str:
+    """Which bar `courant_limit` holds this run to (TRD APL-3, `kinds.BAR_EVIDENCE["cfl.max"]`):
+    "own" when it is the case's own maxCo with the controller's slack, "default" when it is the
+    stability limit (a fixed step, or a maxCo above 1 with one outer corrector). The same
+    reading, so the deciding function and the `cfl.*` findings cannot disagree about it."""
+    return "own" if _courant_limit(config)[2] else "default"
+
+
+def _courant_limit(config) -> tuple[float, str, bool]:
+    """`courant_limit`'s (limit, why) and whether the limit is the case's own maxCo."""
     adaptive = bool(getattr(config, "adjust_timestep", False)) if config is not None else False
     declared = getattr(config, "max_co", None) if adaptive else None
     if declared:
@@ -102,9 +116,9 @@ def courant_limit(config) -> tuple[float, str]:
             why = (f"the stability limit of {COURANT_STABILITY:g} (its maxCo of {declared:g} "
                    f"is above it, and nOuterCorrectors {outer} has no outer iteration to "
                    f"allow that)")
-            return COURANT_STABILITY * COURANT_ADAPTIVE_SLACK, why
-        return declared * COURANT_ADAPTIVE_SLACK, f"its own maxCo of {declared:g}"
-    return COURANT_STABILITY, f"the stability limit of {COURANT_STABILITY:g}"
+            return COURANT_STABILITY * COURANT_ADAPTIVE_SLACK, why, False
+        return declared * COURANT_ADAPTIVE_SLACK, f"its own maxCo of {declared:g}", True
+    return COURANT_STABILITY, f"the stability limit of {COURANT_STABILITY:g}", False
 
 #: Volume-fraction fields. Their initial residual measures how far the
 #: *interface moved* since the previous step, not how far the solution is from
@@ -135,21 +149,19 @@ def _finite_items(mapping: dict[str, float | None]) -> dict[str, float]:
             and not _is_phase_fraction(name)}
 
 
-def final_residuals(events: list[Event]) -> dict[str, float]:
+def final_residuals(events: list[Event], set_aside: Collection[str] = ()) -> dict[str, float]:
     """Each field's initial residual on the last step that reported any (phase fractions,
-    NaN and infinity dropped, as `worst_final_residual` drops them)."""
-    for event in reversed(events):
-        if event.kind is not EventKind.RESIDUAL:
-            continue
-        # Event's validator ties kind to payload class: a RESIDUAL event holds a ResidualPayload.
-        payload = cast("ResidualPayload", event.payload)
-        values = _finite_items(cast("dict[str, float | None]", payload.initial_residuals or {}))
-        if values:
-            return values
-    return {}
+    NaN and infinity dropped, as `worst_final_residual` drops them). `set_aside` (APL-9, under
+    `residual.flow_fields`): fields that are not the flow's (`ResidualScope.set_aside`), read as
+    if the log had not reported them."""
+    payload = _last_step(events, set_aside)
+    if payload is None:
+        return {}
+    values = _finite_items(cast("dict[str, float | None]", payload.initial_residuals or {}))
+    return {name: v for name, v in values.items() if name not in set_aside}
 
 
-def worst_final_residual(events: list[Event]) -> float | None:
+def worst_final_residual(events: list[Event], set_aside: Collection[str] = ()) -> float | None:
     """The largest initial residual of the last step that reported any.
 
     "Initial residual" rather than final: the initial residual of a step is how
@@ -158,8 +170,108 @@ def worst_final_residual(events: list[Event]) -> float | None:
     job, which it does right up to the point the physics is nonsense — as the
     run described in the module docstring demonstrates.
     """
-    values = final_residuals(events)
+    values = final_residuals(events, set_aside)
     return max(values.values()) if values else None
+
+
+# ------------------------------------------------------------------ whose residuals (TRD APL-9)
+@dataclass(frozen=True)
+class ResidualScope:
+    """Which residuals a log reports are the flow's (TRD APL-9, D8 of the applicability design):
+    each field name the log gives a residual for, placed by the solver's own tables
+    (`courant.case.solvers.is_flow_residual`, generated from v2406's sources, APL-8).
+
+    `flow`: its own equations' or its turbulence model's (True). `apart`: (name, family) for a
+    name of a non-flow family (False: mesh motion, a finite-area film, radiation, wall distance,
+    pcorr; pyrolysis and a surface film where `region_families` names them). `unplaced`: a name
+    the tables do not place (None: a solver not read, a set a library leaves open, a function
+    object's field, a specie when the case's species are not read).
+
+    Only `apart` is `set_aside`: a positive, unambiguous reading that the residual is not the
+    flow's. An `unplaced` name is judged as 0.7.0 judges it (the review of T-READING-1, B1): the
+    tables' silence is no evidence, and setting such names aside turned a species ending at 0.05
+    on simpleReactingParcelFoam, or reactingTwoPhaseEulerFoam's climbing `h.gas`, from a reject
+    into an accept. `unplaced` is kept for whoever states the coverage, and APL-7 names it where
+    it is an item's only candidate.
+
+    `read`: whether the tables read the solver's equations at all (`solvers.solved_fields`): a
+    custom solver, or OpenFOAM.org's `foamRun` and `foamMultiRun` (a solver module the tables do
+    not read), places no name."""
+
+    solver: str | None
+    flow: tuple[str, ...]
+    apart: tuple[tuple[str, str], ...]
+    unplaced: tuple[str, ...]
+    read: bool = True
+
+    @property
+    def set_aside(self) -> frozenset[str]:
+        """The names no flow bar judges: `apart`'s, and only those."""
+        return frozenset(name for name, _ in self.apart)
+
+
+def residual_names(events: list[Event]) -> tuple[str, ...]:
+    """Every field name the log gives a residual for: a step's initial residual (first solve or
+    last, finite or not), and the field a divergence or a residual plateau names. Sorted."""
+    names: set[str] = set()
+    for event in events:
+        payload = event.payload
+        if event.kind is EventKind.RESIDUAL:
+            p = cast("ResidualPayload", payload)
+            names.update(p.initial_residuals or {})
+            names.update(getattr(p, "first_initial_residuals", None) or {})
+        elif event.kind in (EventKind.DIVERGENCE, EventKind.STALL):
+            field = getattr(payload, "field", None)
+            if field:
+                names.add(field)
+    return tuple(sorted(names))
+
+
+def residual_scope(events: list[Event], solver: str | None, *, phases=None, species=None,
+                   region_families=()) -> ResidualScope:
+    """`ResidualScope` of `events` for `solver` (the one that ran, as the verdict names it).
+    `phases` and `species` are the case's own names when read (`CaseConfig.phases`); a
+    multi-region key (`h@heater`, `courant.watcher.parser.REGION_SEPARATOR`) is placed by its
+    field. One placement, `solvers.is_flow_residual`, and `solvers.residual_kind` for the family
+    of a name that is not the flow's."""
+    from courant.case.solvers import is_flow_residual, residual_kind, solved_fields
+    from courant.watcher.parser import REGION_SEPARATOR
+
+    flow: list[str] = []
+    apart: list[tuple[str, str]] = []
+    unplaced: list[str] = []
+    for name in residual_names(events):
+        field = name.split(REGION_SEPARATOR, 1)[0]
+        placed = is_flow_residual(solver, field, phases=phases, species=species,
+                                  region_families=region_families)
+        if placed is True:
+            flow.append(name)
+        elif placed is False:
+            apart.append((name, residual_kind(solver, field, phases=phases, species=species,
+                                              region_families=region_families)))
+        else:
+            unplaced.append(name)
+    return ResidualScope(solver=solver, flow=tuple(flow), apart=tuple(apart),
+                         unplaced=tuple(unplaced), read=solved_fields(solver) is not None)
+
+
+def read_by_the_residual_checks(events: list[Event]) -> frozenset[str]:
+    """The fields a residual check reads (APL-9: the ones whose setting aside the verdict says):
+    those of the last step with a finite residual, which the bar, the stall detector and
+    `physics.laminar_unstable` read, and those a residual climb or plateau names
+    (`residual.growth`, `residual.plateau`, "oscillates"). A field the log reported only earlier,
+    as pcorr before interFoam's first step, was never judged, so setting it aside says nothing."""
+    step = _last_step(events)
+    names = set(_finite_items(cast("dict[str, float | None]", step.initial_residuals or {}))
+                if step is not None else ())
+    for event in events:
+        if is_residual_climb(event) or (
+                event.kind is EventKind.STALL
+                and getattr(event.payload, "reason", None) == "residual_plateau"):
+            field = getattr(event.payload, "field", None)
+            if field:
+                names.add(field)
+    return frozenset(names)
 
 
 # ------------------------------------------------------------------ the residual bar per field
@@ -225,6 +337,23 @@ def _control_lookup(config, field: str
                if tol is not None and math.isfinite(tol)]
     hit, unsure = _first([key for key, _ in entries], name)
     return entries, hit, unsure
+
+
+def control_entry(config, field: str) -> tuple[str, str, float] | None:
+    """The `residualControl` entry OpenFOAM applies to `field` with certainty (`_control_lookup`'s
+    match, the entry `_candidates` names certain): (the `fvSolution` dictionary that holds it,
+    `solvers.residual_control_loop`'s; its keyword as written; its tolerance), or None when no
+    entry certainly matches. TRD APL-5's citation of a contract reason reads it."""
+    entries, hit, _unsure = _control_lookup(config, field)
+    if hit is None:
+        return None
+    from courant.case.solvers import residual_control_loop
+
+    loop = residual_control_loop(getattr(config, "solver", None))
+    if loop is None:
+        return None
+    key, tolerance = entries[hit]
+    return loop, key, tolerance
 
 
 def _candidates(config, field: str) -> tuple[tuple[float, ...], bool] | None:
@@ -312,6 +441,14 @@ def _clamp(tolerance: float, checks: str = "default") -> tuple[float, bool]:
     if sets_bar(tolerance, checks):
         return min(tolerance, RESIDUAL_LOOSE), True
     return RESIDUAL_TARGET, False
+
+
+def unclamped(tolerance: float, checks: str = "default") -> bool:
+    """Whether `_clamp` holds a field to exactly the tolerance written: it sets the bar
+    (`sets_bar`, not floored by VER-16c) and is not past `RESIDUAL_LOOSE`. Only then is a field
+    over its bar over the case's own criterion (`ResidualJudgement.own`, TRD APL-3; the review
+    of T-COVERAGE-SCHEMA, B1)."""
+    return sets_bar(tolerance, checks) and _clamp(tolerance, checks) == (tolerance, True)
 
 
 def residual_bar(config, field: str, checks: str = "default") -> float:
@@ -624,6 +761,14 @@ class ResidualJudgement:
     #: where the judgement reads the keywords, under `--checks next`; reported, never judged
     #: (`sentences.keywords_not_evaluated`).
     unevaluated: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: TRD APL-3 (T-APPLIES-1; `kinds.BAR_EVIDENCE`): the fields whose bar is their own declared
+    #: `residualControl` tolerance, certainly read and setting the bar (`named` below;
+    #: `field_declared` is `field in own`). A field of `over` in it has broken the case's own
+    #: criterion, whichever field decides the sentence. Only a tolerance the bar is exactly
+    #: (`unclamped`: not capped at RESIDUAL_LOOSE, not floored by VER-16c) makes a field its own;
+    #: a capped one is still `named` (`declared`) and is Courant's bar. Read by the deciding
+    #: function alone.
+    own: frozenset[str] = frozenset()
 
     @property
     def converged(self) -> bool:
@@ -645,14 +790,24 @@ class ResidualJudgement:
         return f"the target {self.bar:.0e}"
 
 
-def _last_step(events: list[Event]) -> ResidualPayload | None:
-    """The payload of the last step that reported a finite residual (`final_residuals`'s)."""
+def _last_step(events: list[Event], set_aside: Collection[str] = ()) -> ResidualPayload | None:
+    """The payload of the last step that reported a finite residual (`final_residuals`'s), of a
+    field not in `set_aside` (APL-9)."""
+    event = last_residual_event(events, set_aside)
+    return cast("ResidualPayload", event.payload) if event is not None else None
+
+
+def last_residual_event(events: list[Event], set_aside: Collection[str] = ()) -> Event | None:
+    """The event of the step `judge_residuals` reads (`_last_step`): the last that reported a
+    finite initial residual of a field not in `set_aside`. TRD APL-5 finds the log line a
+    contract reason cites in that step (`LogParser.first_solve_at`, by the event's `seq`)."""
     for event in reversed(events):
         if event.kind is not EventKind.RESIDUAL:
             continue
         payload = cast("ResidualPayload", event.payload)   # kind RESIDUAL: Event's validator
-        if _finite_items(cast("dict[str, float | None]", payload.initial_residuals or {})):
-            return payload
+        values = _finite_items(cast("dict[str, float | None]", payload.initial_residuals or {}))
+        if any(name not in set_aside for name in values):
+            return event
     return None
 
 
@@ -732,7 +887,8 @@ def judged_on_the_bar(config, checks: str = "default") -> bool:
 
 def judge_residuals(events: list[Event], config,
                     checks: str = "default", *,
-                    exclude: tuple[str, ...] | frozenset[str] = ()) -> ResidualJudgement | None:
+                    exclude: tuple[str, ...] | frozenset[str] = (),
+                    set_aside: Collection[str] = ()) -> ResidualJudgement | None:
     """The residual bar per field, and the stall detector, on one run. None if no residuals.
 
     Each field's final value is read from the last step that reported residuals. A field held
@@ -793,13 +949,20 @@ def judge_residuals(events: list[Event], config,
     zero to machine precision (`zero_components`), whose normalised residual is round-off over
     round-off. They are judged by no bar and no stall; the verdict names them. A step whose
     every field is excluded is judged as if nothing were.
+
+    `set_aside` (TRD APL-9, `residual.flow_fields`, behind `--checks next`): the fields that are
+    not the flow's (`ResidualScope.set_aside`). The step read is the last with a flow residual,
+    and they are judged by no flow bar and no stall. One the case's own `residualControl` names
+    with certainty, on a run whose solver stops on it (`_candidates`), is still held to that
+    tolerance alone, as the solver holds it (the contract: exactly the fields the deck names);
+    never to the flat bar. None when no field is left.
     """
     from functools import cmp_to_key
 
     from courant.events.time_markers import no_time_markers
     from courant.verify.checks import RESIDUAL_NO_TIME_MARKERS, enabled
 
-    step = _last_step(events)
+    step = _last_step(events, set_aside)
     if step is None:
         return None
     control = enabled("residual.control", checks)       # the bar per field (VER-16)
@@ -816,6 +979,15 @@ def judge_residuals(events: list[Event], config,
         last = {name: v for name, v in last.items() if name not in exclude}
         first = {name: v for name, v in first.items() if name not in exclude}
     steady = control and config is not None and config.marches_to_steady_state(checks)
+    # APL-9: a field that is not the flow's is judged only against the residualControl entry
+    # that certainly names it (the contract), and not at all without one.
+    contract = {name for name in last if name in set_aside and steady
+                and (found := _candidates(config, name)) is not None and found[1]}
+    if set_aside:
+        last = {name: v for name, v in last.items() if name not in set_aside or name in contract}
+        first = {name: v for name, v in first.items() if name in last}
+        if not last:
+            return None
     candidates = {name: _candidates(config, name) for name in last} if steady else {}
     floor = enabled("residual.control.floor", checks)       # VER-16c: a tighter one is a note
     every_first = reads_first_solve(config, checks, events=events)
@@ -825,6 +997,7 @@ def judge_residuals(events: list[Event], config,
     bars: dict[str, float] = {}
     strict: dict[str, bool] = {}            # a tolerance is met strictly, the flat bar with <=
     named: set[str] = set()
+    held_own: set[str] = set()             # `ResidualJudgement.own`: named, and unclamped
     unsure: set[str] = set()
     unmet: list[UnmetTolerance] = []
     worst = -math.inf                       # the largest residual on any field's any reading
@@ -833,12 +1006,15 @@ def judge_residuals(events: list[Event], config,
         flat = (at_first if every_first else v, RESIDUAL_TARGET, False)
         found = candidates.get(name)
         readings = [flat] if found is None else _readings(found, at_first, flat, checks)
+        if found is not None and name in contract:      # APL-9: its own tolerance alone
+            readings = [r for r, (*_, at_flat) in zip(readings, _bars(found, checks))
+                        if not at_flat] or [(at_first, *_clamp(min(found[0]), checks))]
         final[name], bars[name], strict[name] = decided = max(
             [r for r in readings if not _within(*r)] or readings, key=nearer)
         worst = max(worst, *(r[0] for r in readings))
         if found is None:
             continue
-        if floor and not every_first:
+        if floor and not every_first and name not in contract:
             # VER-16c on a run whose flat bar reads another solve than the first (local time
             # stepping): past `RESIDUAL_LOOSE` there the field is MAJOR whatever the case says,
             # as it is with no residualControl. A held tolerance is read at the first solve alone
@@ -852,6 +1028,12 @@ def judge_residuals(events: list[Event], config,
             # bar then is (T-FOLLOWUP-MINORS (2): "its residualControl" was said of it).
             own = found[1] and _clamp(found[0][-1], checks) == decided[1:]
             (named if own else unsure).add(name)
+            # TRD APL-3 (the review of T-COVERAGE-SCHEMA, B1): the case's own criterion, as a
+            # contract, only where the bar IS the tolerance written: not capped at
+            # RESIDUAL_LOOSE and not floored by VER-16c. A run that met its own loose
+            # `p 0.05;` and missed the capped bar has broken Courant's bar, not its own.
+            if own and unclamped(found[0][-1], checks):
+                held_own.add(name)
         tightest = min(found[0])
         if floor and not sets_bar(tightest, checks) and not at_first < tightest:
             # certain: the tightest is the value of the entry that certainly matches, the last
@@ -870,7 +1052,7 @@ def judge_residuals(events: list[Event], config,
                              stall=stalled(events, config, final, bars, checks) if ask_stall
                              else None,
                              unsure=bool(unsure), field_unsure=field in unsure,
-                             unmet=tuple(unmet),
+                             unmet=tuple(unmet), own=frozenset(held_own),
                              unevaluated=_unevaluated(config, final, steady, ask_stall and (
                                  config is not None and config.is_steady(checks))))
 
@@ -966,7 +1148,7 @@ def sustained_courant(events: list[Event], fraction: float = 0.2) -> float | Non
 
 def solve_converged(events: list[Event], *,
                     tolerance: float = RESIDUAL_LOOSE,
-                    config=None) -> tuple[bool, str]:
+                    config=None, set_aside: Collection[str] = ()) -> tuple[bool, str]:
     """Whether these events describe a converged solve, and why not if not.
 
     Returns ``(converged, reason)``. The reason is recorded on the fix attempt,
@@ -1000,10 +1182,15 @@ def solve_converged(events: list[Event], *,
 
     The steady branch is unchanged. A steady solve has no timestep and its
     residual really is the convergence measure.
+
+    `set_aside` (TRD APL-9, under `residual.flow_fields`): the fields that are not the flow's
+    (`ResidualScope.set_aside`): a climb of one, and its final value, are not read. A non-finite
+    residual of any field still makes the solve not converged (VER-5.2).
     """
     if diverged(events):
         return False, "residuals went NaN or infinite"
-    climbs = [e for e in events if is_residual_climb(e)]
+    climbs = [e for e in events if is_residual_climb(e)
+              and getattr(e.payload, "field", None) not in set_aside]
     if climbs:
         # A soft divergence is a residual *trend* from the anomaly detector, not a non-finite
         # value, so the run did not diverge (ADP-5); it is still not a converged solve. Saying
@@ -1019,7 +1206,7 @@ def solve_converged(events: list[Event], *,
         return False, (f"Courant number reached {peak:.2e} — above {COURANT_ABSURD:.0e} "
                        f"the solution is not physical, whatever the residuals say")
 
-    worst = worst_final_residual(events)
+    worst = worst_final_residual(events, set_aside)
     if worst is None:
         return False, "the run reported no residuals"
 

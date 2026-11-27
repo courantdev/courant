@@ -7,7 +7,11 @@ this module is the one that reads the version. The decision code asks it one que
 
 **Where the version is read**, in order, and the first that names one wins:
 
-1. The solver log's banner, before its first `Exec :` line. The committed ESI v2406 runs print
+1. The solver log's banner, before its first `Exec :` line in the log's first `LOG_HEAD`
+   (64 KB) characters, as in 0.7.x; under `--checks next` (`version.banner_depth`, 0.8.0,
+   P-BANNER-DEPTH) wherever it is in the log's first `BANNER_SCAN` (4,194,304) characters
+   (`banner`: after a cluster's preamble too; never the whole of a long log). The committed
+   ESI v2406 runs print
    `| Version:  2406 |`, `| Website:  www.openfoam.com |` and
    `Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406`; older ESI releases print
    `Version:  v2012`. The Foundation fork prints `| Website:  https://openfoam.org`,
@@ -35,7 +39,13 @@ certification matrix, `courant/data/certification.json`) were measured on the pi
 image only. A version
 outside it is reported by default (a not-checked line); VER-5.10, behind `--checks next` in
 0.6.0 (GATE-13), makes a provisional accept on it `insufficient`. A version that could not be
-read is said to be unread, and judged as before.
+read is said to be unread, and judged as before by default; VER-5.18, behind `--checks next`
+from 0.8.0 (`version.unread`), makes a provisional accept on it `insufficient` too.
+
+The banner's place is read once (`banner`); the ranks it prints (`nprocs`) and the program it
+names (`exec_program`) start from it: under the default the first of each in the log's first
+`NPROCS_HEAD` characters, as in 0.7.x, and under `version.banner_depth` the same, or, when that
+head holds none, the one in the banner's own lines.
 
 The not-checked lines are templates in `courant.verify.sentences` (GATE-4: each carries the
 `fork` cause there); this module fills them in.
@@ -47,7 +57,7 @@ import gzip
 import os
 import re
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 #: ADP-1, VER-5.10: the (fork, version) pairs the gate's error rates were measured on: the
 #: certification matrix ran on the pinned ESI v2406 image (`packaging/images.lock`,
@@ -59,8 +69,28 @@ MEASURED: frozenset[tuple[str, str]] = frozenset({("esi", "v2406")})
 FORKS: dict[str, str] = {"esi": "ESI", "foundation": "Foundation", "opencfd": "OpenCFD",
                          "foam-extend": "foam-extend"}
 
-#: A log's banner is at its top; this much of the log is searched for it.
+#: How much of a log's text before its banner's `Exec :` line is read for the banner (the banner
+#: itself is about 1 KB), and how much of the head is read when the log has no `Exec :` line.
 LOG_HEAD = 64 * 1024
+#: How far into a log its banner is looked for, in characters (P-BANNER-DEPTH). A job on a
+#: cluster can write thousands of lines before the solver prints its banner: on 7 of the 8 public
+#: OHC-1 logs of RRD RM-42, 1,038 to 8,200 lines of login notices and `numactl` output put the
+#: first `Exec :` line 68,214 to 539,756 characters in, past `LOG_HEAD`, and the fork, the version
+#: and `nProcs` went unread. Bounded, so a log of many gigabytes is never scanned whole: only the
+#: first `BANNER_SCAN` characters are ever looked at, and a reader streaming a log needs to hand
+#: over no more than `BANNER_SCAN + 1` of them (the one more tells it the log goes on).
+BANNER_SCAN = 4 * 2**20
+#: The 0.7.x reading of a banner's `nProcs` and first `Exec :` line: the log's first this many
+#: characters (`nprocs`, `exec_program`), kept by default and read first under
+#: `version.banner_depth`.
+NPROCS_HEAD = 20_000
+#: Under `version.banner_depth`, when the banner's `Exec :` line is past `LOG_HEAD`: how much of
+#: the text before it is read for the fork and version. The banner itself is about 1 KB, so a
+#: cluster's preamble further up (a login notice naming its own website) is not read for it.
+BANNER_BEFORE = 4096
+#: How far past its `Exec :` line a banner's `nProcs` is looked for (a banner is about 12 lines;
+#: `courant.case.solvers` reads each application's banner the same way).
+BANNER_AFTER = 2000
 #: A dictionary's header comment is its first lines; this much of a file is read for it.
 FILE_HEAD = 2048
 
@@ -70,6 +100,12 @@ CONTROL_DICT = os.path.join("system", "controlDict")
 # `[ \t]*`, never `\s*`, around a key's colon: an empty `Build  :` must not take the next line
 # for its value.
 _EXEC = re.compile(r"^Exec[ \t]*:", re.MULTILINE)
+#: The program an `Exec :` line names (its first word, the directory kept as written).
+_EXEC_PROGRAM = re.compile(r"^Exec[ \t]*:[ \t]*(\S+)", re.MULTILINE)
+#: A solver's time step: output of the run, never of a banner or what came before it.
+_STEP = re.compile(r"^Time = ", re.MULTILINE)
+#: `nProcs : N`, printed in the banner of a parallel run only.
+_NPROCS = re.compile(r"^nProcs[ \t]*:[ \t]*(\d{1,9})", re.MULTILINE)
 _BUILD = re.compile(r"^Build[ \t]*:[ \t]*(?P<value>[^\n]*)$", re.MULTILINE)
 _VERSION = re.compile(r"\|[ \t]*Version:[ \t]*(?P<value>[^\s|]+)")
 _WEBSITE = re.compile(r"\|[ \t]*Web(?:site)?:[ \t]*(?P<value>[^\s|]+)", re.IGNORECASE)
@@ -89,13 +125,16 @@ class SolverVersion:
     run wrote), and whether the case's file headers were searched (a case directory whose log
     has no banner). `given` is what `system/controlDict`'s header names when nothing the run
     wrote names a fork: an input, said in the not-checked line and never in `fork`, `version`
-    or `measured`."""
+    or `measured`. `searched` is set, to `BANNER_SCAN`, when the log is longer than that and no
+    banner was found in its first `searched` characters: the rest was not searched, and the
+    not-checked line says so."""
 
     fork: str | None = None
     version: str | None = None
     source: str | None = None
     headers_searched: bool = False
     given: SolverVersion | None = None
+    searched: int | None = None
 
     @property
     def measured(self) -> bool | None:
@@ -200,10 +239,98 @@ def from_banner(text: str) -> tuple[str | None, str | None]:
     return None, version                     # another fork's website, or neither fork's
 
 
-def _log_banner(log_text: str) -> str:
-    head = log_text[:LOG_HEAD]
-    m = _EXEC.search(head)
-    return head[:m.start()] if m else head
+@dataclass(frozen=True)
+class Banner:
+    """Where a log's banner is (P-BANNER-DEPTH): the one reading of its place, which the fork
+    and version (`read`), the ranks (`nprocs`) and the program the banner names
+    (`exec_program`) all start from.
+
+    `text` is what is read for the fork and version: the text before the log's first `Exec :`
+    line, from the log's start when that line is within `LOG_HEAD` (as in 0.7.x), else (under
+    `version.banner_depth` only) the `BANNER_BEFORE` characters before it; when no banner is
+    found, the log's first `LOG_HEAD` characters. `exec_at` is where that `Exec :` line starts
+    (None: no banner found). `cut` is True when the log is longer than `BANNER_SCAN` and no
+    `Exec :` line was found in its first `BANNER_SCAN` characters (under `version.banner_depth`
+    only: the default never looks past `LOG_HEAD`)."""
+
+    text: str
+    exec_at: int | None = None
+    cut: bool = False
+
+
+#: The last log `banner(deep=True)` read, and its answer: one verify asks it of the same log
+#: string several times (`read`, `nprocs`, `exec_program`), as `courant.case.solvers.solver_exec`
+#: keeps its last answer (perf-070). The entry holds the string itself, so `is` names that very
+#: object; a string cannot change and `Banner` is frozen.
+_LAST_DEEP: tuple[str, Banner] | None = None
+
+
+def banner(log_text: str | None, *, deep: bool = False) -> Banner:
+    """The log's banner. By default (0.7.x's reading, GATE-13): before its first `Exec :` line
+    within its first `LOG_HEAD` characters. With `deep` (`version.banner_depth`, behind
+    `--checks next` from 0.8.0): before its first `Exec :` line within its first `BANNER_SCAN`
+    characters. An `Exec :` line past `LOG_HEAD` is the banner only when no time step
+    (`Time =`) comes before it: after the solver's own output it is another application's, in a
+    window cut from a longer log, and the log is read as having no banner, as it was before.
+    Reads no character past `BANNER_SCAN`."""
+    global _LAST_DEEP
+    text = log_text or ""
+    if not deep:
+        head = text[:LOG_HEAD]
+        m = _EXEC.search(head)
+        return Banner(head[:m.start()], m.start()) if m else Banner(head)
+    last = _LAST_DEEP
+    if last is not None and last[0] is text:
+        return last[1]
+    limit = min(len(text), BANNER_SCAN)
+    m = _EXEC.search(text, 0, limit)
+    if m is not None and m.start() <= LOG_HEAD:
+        found = Banner(text[:m.start()], m.start())
+    elif m is not None and _STEP.search(text, 0, m.start()) is None:
+        at = m.start()
+        found = Banner(text[at - BANNER_BEFORE:at], at)
+    else:
+        found = Banner(text[:LOG_HEAD], None, cut=m is None and len(text) > BANNER_SCAN)
+    if log_text is not None:
+        _LAST_DEEP = (text, found)
+    return found
+
+
+def nprocs(log_text: str | None, *, deep: bool = False) -> int | None:
+    """The ranks a parallel run's banner prints (`nProcs : N`); None when there is none (a
+    serial run prints none, and a log cut at its head has none). By default, as in 0.7.x, the
+    first such line in the log's first `NPROCS_HEAD` characters. With `deep`
+    (`version.banner_depth`) the same, or, when that head holds none, the one in the banner's own
+    lines (`banner(deep=True)`: within `BANNER_AFTER` characters past its `Exec :` line and
+    before the next one); never one of another application's banner that `banner` does not take
+    for the run's (after the solver's time steps). The reading of `nProcs` for the compute
+    audit, the convergence block and the solver-mesh reader."""
+    text = log_text or ""
+    m = _NPROCS.search(text, 0, min(len(text), NPROCS_HEAD))
+    if m is None and deep:
+        at = banner(text, deep=True).exec_at
+        if at is not None:
+            eol = text.find("\n", at)
+            stop = min(len(text), BANNER_SCAN, (len(text) if eol < 0 else eol) + BANNER_AFTER)
+            following = _EXEC.search(text, at + 1, stop)
+            m = _NPROCS.search(text, at, following.start() if following else stop)
+    return int(m.group(1)) if m else None
+
+
+def exec_program(log_text: str | None, *, deep: bool = False) -> str | None:
+    """The program the log's first `Exec :` line names, as written (the convergence block's
+    `solver` when the caller names none). By default, as in 0.7.x, from the log's first
+    `NPROCS_HEAD` characters. With `deep` (`version.banner_depth`) the same, or, when that head
+    holds none, the program on the banner's own `Exec :` line (`banner(deep=True)`); None when
+    there is no such line. Which program solved the run is `courant.case.solvers.solver_exec`'s
+    reading (the last `Exec :` line naming a solver), not this one."""
+    text = log_text or ""
+    m = _EXEC_PROGRAM.search(text, 0, min(len(text), NPROCS_HEAD))
+    if m is None and deep:
+        at = banner(text, deep=True).exec_at
+        if at is not None:
+            m = _EXEC_PROGRAM.match(text, at)
+    return m.group(1) if m else None
 
 
 # ---------------------------------------------------------------- the case's own headers
@@ -262,24 +389,37 @@ def _from_headers(case_dir: str, until: float | None = None) -> SolverVersion:
 
 
 def read(log_text: str, case_dir: str | None = None, *,
-         until: float | None = None) -> SolverVersion:
-    """ADP-1: the fork and version of the run behind `log_text`, from its banner; failing
-    that, from the headers of the files the run wrote in `case_dir` (and, kept apart as
-    `given`, `system/controlDict`'s), in no time directory later than `until` when it is given
-    (the log's last time step, under `--checks next`). Never raises: what cannot be read is
-    None."""
-    fork, version = from_banner(_log_banner(log_text or ""))
+         until: float | None = None, deep: bool = False) -> SolverVersion:
+    """ADP-1: the fork and version of the run behind `log_text`, from its banner (`banner`:
+    within the log's first `LOG_HEAD` characters, or with `deep`, `version.banner_depth` behind
+    `--checks next`, its first `BANNER_SCAN`); failing that, from the headers of the files the
+    run wrote in `case_dir` (and, kept apart as `given`, `system/controlDict`'s), in no time
+    directory later than `until` when it is given (the log's last time step, under `--checks
+    next`). Never raises: what cannot be read is None."""
+    found = banner(log_text, deep=deep)
+    fork, version = from_banner(found.text)
     if fork is not None or version is not None:
         return SolverVersion(fork, version, LOG_BANNER)
+    searched = BANNER_SCAN if found.cut else None
     if not case_dir:
-        return SolverVersion()
+        return SolverVersion(searched=searched)
     try:
-        return _from_headers(case_dir, until)
+        seen = _from_headers(case_dir, until)
     except Exception:                                   # noqa: BLE001  never a traceback (ADP-1)
-        return SolverVersion(headers_searched=True)
+        seen = SolverVersion(headers_searched=True)
+    return replace(seen, searched=searched)
 
 
 # ---------------------------------------------------------------- what the verdict says
+def _no_banner(seen: SolverVersion) -> str:
+    """What the not-checked line says of the log's banner when none was read: that the log has
+    none, or, for a log longer than `BANNER_SCAN`, how far it was searched."""
+    if seen.searched is None:
+        return "the solver log has no banner"
+    return (f"the solver log shows no banner in its first {seen.searched:,} characters, and "
+            "the rest of it was not searched")
+
+
 def not_checked(seen: SolverVersion) -> str | None:
     """The not-checked line ADP-1 adds to every verdict, or None for a version the error rates
     cover, read from the log's banner. The templates, each of cause `fork`, are
@@ -287,18 +427,21 @@ def not_checked(seen: SolverVersion) -> str | None:
     from courant.verify import sentences
 
     measured = measured_label()
+    no_banner = _no_banner(seen)
     if seen.measured is False:
         where = seen.source if seen.source == LOG_BANNER else \
-            f"{seen.source} (a file the run wrote; the solver log has no banner)"
+            f"{seen.source} (a file the run wrote; {no_banner})"
         return sentences.VERSION_UNMEASURED.format(measured=measured, where=where,
                                                    label=seen.label)
     if seen.measured is True:
         if seen.source == LOG_BANNER:
             return None
-        return sentences.VERSION_FROM_RUN_FILE.format(label=seen.label, source=seen.source)
+        return sentences.VERSION_FROM_RUN_FILE.format(label=seen.label, source=seen.source,
+                                                      no_banner=no_banner)
     if seen.given is not None:
         return sentences.VERSION_GIVEN_ONLY.format(source=seen.given.source,
-                                                   label=seen.given.label, measured=measured)
+                                                   label=seen.given.label, measured=measured,
+                                                   no_banner=no_banner)
     if seen.fork is not None:
         what = "version was"
         why = f"{seen.source} names the {FORKS.get(seen.fork, seen.fork)} fork and no version"
@@ -308,10 +451,12 @@ def not_checked(seen: SolverVersion) -> str | None:
                "or project")
     else:
         what = "fork and version were"
-        why = ("the solver log has no banner, and no header of the case's files names one"
-               if seen.headers_searched else "the solver log has no banner")
+        why = (f"{no_banner}, and no header of the case's files names one"
+               if seen.headers_searched else no_banner)
     return sentences.VERSION_UNREAD.format(what=what, why=why, measured=measured)
 
 
-__all__ = ["CONTROL_DICT", "FORKS", "LOG_BANNER", "MEASURED", "SolverVersion", "from_banner",
-           "label", "measured_label", "not_checked", "read"]
+__all__ = ["BANNER_AFTER", "BANNER_BEFORE", "BANNER_SCAN", "CONTROL_DICT", "FORKS", "LOG_BANNER",
+           "LOG_HEAD", "MEASURED", "NPROCS_HEAD", "Banner", "SolverVersion", "banner",
+           "exec_program", "from_banner", "label", "measured_label", "not_checked", "nprocs",
+           "read"]

@@ -27,7 +27,12 @@ RELEASE_PUBLIC_KEY: str | None = "0493639167582138b1e28f188354301ff23c6c881cd064
 KEY_ENV = "COURANT_RELEASE_SIGNING_KEY"
 
 _LINE = re.compile(r"([0-9a-f]{64}) [ *]([^\s/\\][^/\\]*)")
-_VERSION = re.compile(r"# courant-dev (\d+\.\d+\.\d+)")
+#: The one version grammar (OPS-4, OPS-10): a release `X.Y.Z`, or a development version
+#: `X.Y.Z.devN` between releases, which sorts below the release `X.Y.Z` it leads to.
+_RELEASE = r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+_FORM = re.compile(_RELEASE + r"(?:\.dev(0|[1-9]\d*))?")
+#: The first line of `SHA256SUMS`: a release only, so a signed file never names a dev version.
+_VERSION = re.compile(r"# courant-dev (" + _RELEASE.replace("(", "(?:") + r")")
 
 
 class ReleaseError(ValueError):
@@ -49,14 +54,33 @@ def sums_version(text: str) -> str | None:
     return m.group(1) if m else None
 
 
-def _version_tuple(v: str) -> tuple[int, ...]:
-    try:
-        parts = tuple(int(x) for x in str(v).strip().removeprefix("v").split("."))
-    except ValueError:
-        raise ReleaseError(f"{v!r} is not a version MAJOR.MINOR.PATCH") from None
-    if len(parts) != 3:
-        raise ReleaseError(f"{v!r} is not a version MAJOR.MINOR.PATCH")
-    return parts
+def _match(v: str) -> re.Match:
+    m = _FORM.fullmatch(str(v))
+    if not m:
+        raise ReleaseError(f"{v!r} is not a version MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.devN")
+    return m
+
+
+def version_key(v: str) -> tuple[int, int, int, int, int]:
+    """The order of versions: `(M, m, p, 1, 0)` for a release and `(M, m, p, 0, n)` for
+    `M.m.p.devn`, so a development version sorts below the release it leads to. Anything else,
+    a leading `v` included, raises ReleaseError (a tag strips its `v` at the caller)."""
+    m = _match(v)
+    major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if m.group(4) is None:
+        return major, minor, patch, 1, 0
+    return major, minor, patch, 0, int(m.group(4))
+
+
+def is_release(v: str) -> bool:
+    """True for a release `X.Y.Z`, False for a development version; ReleaseError otherwise."""
+    return _match(v).group(4) is None
+
+
+def release_base(v: str) -> str:
+    """The release `X.Y.Z` a version is, or leads to."""
+    m = _match(v)
+    return f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
 
 
 def check_version(signed: str | None, requested: str, current: str,
@@ -67,14 +91,15 @@ def check_version(signed: str | None, requested: str, current: str,
     if signed is None:
         raise ReleaseError(f"the signed {SUMS} names no version")
     if requested == "latest":
-        if _version_tuple(signed) <= _version_tuple(current):
+        if version_key(signed) <= version_key(current):
             raise ReleaseError(f"the release served as latest is {signed}, not newer than this "
                                f"agent ({current})")
         return signed
-    if _version_tuple(signed) != _version_tuple(requested):
-        raise ReleaseError(f"asked for {requested.removeprefix('v')}, the signed release is "
+    asked = requested.strip().removeprefix("v")
+    if version_key(signed) != version_key(asked):
+        raise ReleaseError(f"asked for {asked}, the signed release is "
                            f"{signed}")
-    if _version_tuple(signed) < _version_tuple(current) and not allow_older:
+    if version_key(signed) < version_key(current) and not allow_older:
         raise ReleaseError(f"{signed} is older than this agent ({current}); pass "
                            "--allow-downgrade to install it")
     return signed

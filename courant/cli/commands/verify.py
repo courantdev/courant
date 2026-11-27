@@ -8,6 +8,7 @@ Exit codes:
 - 2 reject (NOT_TRUSTWORTHY)
 - 3 insufficient (NOT_ASSESSABLE)
 - 4 the inputs could not be read
+- 4 also: --check-pack was given a pack another courant version made (refused by version)
 - 5 --check-pack or --check-record found a difference
 
 stdout carries the report. stderr carries diagnostics. Read-only: nothing in
@@ -50,7 +51,7 @@ def verify(
     junit: str = typer.Option(None, "--junit", help="With --batch: write JUnit XML here, one test per run."),
     about: bool = typer.Option(False, "--about", help="Print this version's published error rates (false accepts, false alarms, abstentions, each with its denominator and confidence interval); with --json or --report md, as data or Markdown."),
     pack: str = typer.Option(None, "--pack", help="Write an evidence pack (verdict.json, report.md, inputs.manifest) here."),
-    check_pack: str = typer.Option(None, "--check-pack", help="Re-verify a pack from its inputs under --root; exit 5 if anything differs. With --spec-sha256, the pack's specification must be the one locked at that hash."),
+    check_pack: str = typer.Option(None, "--check-pack", help="Re-verify a pack from its inputs under --root; exit 5 if anything differs; exit 4 if another courant version made the pack. With --spec-sha256, the pack's specification must be the one locked at that hash."),
     record: str = typer.Option(None, "--record", help="Write a verified record (courant.record/1: the specification, the verdict, provenance and the full manifest) here."),
     check_record: str = typer.Option(None, "--check-record", help="Re-derive a record from its inputs; exit 5 if anything differs."),
     producer: str = typer.Option(None, "--producer", help="With --record: who or what produced the run (an agent and its version)."),
@@ -116,9 +117,14 @@ def verify(
             sys.stdout.write(certification_summary())
         raise typer.Exit(0)
     if check_pack:
+        from courant.verify.pack import OtherVersion
         from courant.verify.pack import check_pack as _check
 
-        ok, message = _check(check_pack, root or ".", spec_sha256=spec_sha256)
+        try:
+            ok, message = _check(check_pack, root or ".", spec_sha256=spec_sha256)
+        except OtherVersion as exc:                     # OPS-10: refused by version, not changed
+            print("REFUSED  " + str(exc))
+            raise typer.Exit(4) from None
         print(("OK       " if ok else "MISMATCH ") + message)
         raise typer.Exit(0 if ok else 5)
     if check_record:

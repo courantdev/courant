@@ -17,9 +17,18 @@ behaviour of a check that raises no finding of its own: the code path that has i
 documents 0.6.0 gave under `--checks next` on the committed runs (`tests/unit/test_checks_next.py`,
 against `187d6ae`'s documents). VER-18's flux balance from `phi` is promoted with them on RM-37's
 result (the pre-registered measurement of 3 Nov 2026); `PROMOTE_MASS_FLUX_PHI`, one line, decides.
+
+At 0.8.0, 29 of the 31 names RRD RM-40 measured under `--checks next` are promoted (S, 25 Nov
+2026, on its result). `decide.applicability` stays opt-in (S's decision of the same day), and
+`verdict.coverage`, which states its decision and writes nothing without it, stays with it. The
+four merged after the freeze (`version.unread`, `version.banner_depth`, `case.foam_linear`,
+`spec.baseline`) stay in `NEXT` until they are measured.
 """
 
 from __future__ import annotations
+
+import os
+from pathlib import Path
 
 MODES = ("default", "next")
 
@@ -40,7 +49,17 @@ SPEC_LOCK_STRICT = "spec.lock_strict"
 CLI_OPTIONS_STRICT = "cli.options_strict"
 SPEC_DRAFT_AS_RUN = "spec.draft_as_run"
 FOAM_GUARD = "case.foam_guard"
+FOAM_LINEAR = "case.foam_linear"
 REGION_COURANT = "log.regions.courant"
+LOG_BY_APPLICATION = "log.by_application"
+DECIDE_APPLICABILITY = "decide.applicability"
+RESIDUAL_FLOW_FIELDS = "residual.flow_fields"
+READING_CHECK = "reading.check"
+SPEC_FINGERPRINT = "spec.fingerprint"
+VERDICT_COVERAGE = "verdict.coverage"
+VERSION_UNREAD = "version.unread"
+BANNER_DEPTH = "version.banner_depth"
+SPEC_BASELINE = "spec.baseline"
 
 #: Whether VER-18's flux balance from `phi` (`MASS_FLUX_PHI`) is promoted with 0.6.0's other names
 #: at 0.7.0: on RM-37's result (pre-registered 3 Nov 2026, every hypothesis supported)
@@ -48,9 +67,11 @@ REGION_COURANT = "log.regions.courant"
 #: tests and the preflight's sentence follow it.
 PROMOTE_MASS_FLUX_PHI = True
 
-#: {name: the minor release it is on by default from}: GATE-13's promotions. Each of these
-#: shipped behind `--checks next` in 0.6.0 and is on by default from 0.7.0, the minor after
-#: it (S's decision of 15 Oct 2026: the gate changes made after v0.5.0 follow GATE-13). A
+#: {name: the minor release it is on by default from}: GATE-13's promotions. Each tagged
+#: "0.7.0" shipped behind `--checks next` in 0.6.0 and is on by default from 0.7.0, the minor
+#: after it (S's decision of 15 Oct 2026: the gate changes made after v0.5.0 follow GATE-13);
+#: each tagged "0.8.0" shipped behind it in 0.7.0, or was added behind it after 0.7.0, and is on
+#: by default from 0.8.0 (S's decision of 25 Nov 2026, on RRD RM-40). A
 #: promoted name has left `NEXT`, so `enabled` gives it in both modes; it stays named here, with
 #: its TRD requirement, for the changelog and for `tests/unit/test_checks_next.py`.
 PROMOTED: dict[str, str] = {
@@ -133,11 +154,15 @@ PROMOTED: dict[str, str] = {
     # `fields.unread` (`courant.verification.checks.fields_unread`). Off (0.6.0's default) "not
     # assessed" says it, and the grade is v0.5.0's.
     "fields.unread": "0.7.0",
-}
-
-#: {name: the minor release it ships in behind `--checks next`}. A name tagged "0.7.0" is on
-#: by default from 0.8.0, one tagged "0.8.0" (added after 0.7.0 was released) from 0.9.0.
-NEXT: dict[str, str] = {
+    # 0.8.0 (GATE-13; S, 25 Nov 2026, on RRD RM-40's result): every name 0.7.0 shipped behind
+    # `--checks next` (tagged "0.7.0") and every name added behind it after 0.7.0 (tagged
+    # "0.8.0") that RM-40 measured, at its frozen commit, is on by default but
+    # `decide.applicability` and `verdict.coverage`: 29 names. Those two, and the four merged
+    # after the freeze, stay in `NEXT` (below). Each
+    # note below was written while its name was behind the flag: "under the default" there
+    # means 0.7.x's default, the off branch each code path keeps (`checks_as_070`,
+    # tests/conftest.py). `cfl.steady`, held for 0.7.0 until it was measured, is measured
+    # by RM-40 with the rest.
     # TRD VER-13a: a declared steady solve's Courant number decides nothing, so its `cfl.*`
     # findings are not raised, `physics.laminar_unstable` holds it against no limit, and "not
     # assessed" says it was printed (`checkers.steady_courant`); with it, the case reader's
@@ -149,7 +174,7 @@ NEXT: dict[str, str] = {
     # of 0.7.0, 4 Nov 2026): it was never measured, so it waits for a measurement. A behaviour:
     # under the default every `cfl.*` check and `physics.laminar_unstable`'s Courant condition
     # are v0.5.0's, and the reader reads nothing for it.
-    "cfl.steady": "0.7.0",
+    "cfl.steady": "0.8.0",
     # TRD VER-16c (S's decision on H-VER16-ENDTIME, 26 Oct 2026): a field's residual bar is its
     # `residualControl` tolerance clamped to [1e-3, 1e-2]. A tolerance below 1e-3 no longer
     # tightens the bar: the field is held to 1e-3, met as the flat bar is met, at the solve the
@@ -158,7 +183,7 @@ NEXT: dict[str, str] = {
     # (`sentences.tolerances_unmet`), never a reason. A behaviour of
     # `residual.control` (`convergence.sets_bar`): under the default no residualControl is read
     # for the bar, and nothing changes.
-    "residual.control.floor": "0.7.0",
+    "residual.control.floor": "0.8.0",
     # TRD VER-5b (T-LAMINAR-REGIME, S's decision on H-LAMINAR-TRANSIENT, 26 Oct 2026): on a
     # time-marching laminar run `physics.laminar_unstable` defers to the case's own regime numbers
     # (`courant.case.regime.regime_numbers`: physics.laminar_regime's Rayleigh number, and a
@@ -166,13 +191,13 @@ NEXT: dict[str, str] = {
     # number below its flow's laminar bound sets the residual history aside, and the verdict says
     # why; one above its turbulent bound is cited. A behaviour of the finding: under the default
     # it is 0.6.0's, and the reader reads nothing for it.
-    LAMINAR_REGIME: "0.7.0",
+    LAMINAR_REGIME: "0.8.0",
     # TRD VER-22 (T-ENERGY-BALANCE): a steady run's heat balance, `conservation.energy`, from the
     # per-patch integrals OpenFOAM's `wallHeatFlux` function object wrote
     # (`courant.verification._heat_reader`, `checks.energy_balance`), held to the boundary
     # balance's bars. A behaviour: under the default the reader is never called, so nothing of it
     # is read, and no result, reason or sentence of it appears.
-    ENERGY_WALLHEATFLUX: "0.7.0",
+    ENERGY_WALLHEATFLUX: "0.8.0",
     # TRD VER-22 (c) (T-ENERGY-FLOW): a steady region open to flow is judged on the heat through
     # its walls plus the heat carried through its openings, by the flow (`phi` and the face `T`
     # the solver wrote, the thermo's `Cp`) and by conduction (v2406's boundary gradient), in
@@ -186,13 +211,13 @@ NEXT: dict[str, str] = {
     # `#includeIfPresent` is followed, a merged `$name;` read. A behaviour of `deck.read`
     # (`macros`), asked by `check_conformance` and `draft_spec`: under the default the spec
     # reader keeps 0.6.0's lookup (the file's top level, then its `#include`s), byte for byte.
-    "spec.directives": "0.7.0",
+    "spec.directives": "0.8.0",
     # TRD VER-3 (T-ZERO-UNLISTABLE): a `0/` the case reader cannot list or search is recorded as
     # unreadable (`CaseConfig.unreadable["0/"]`, said under "not assessed") and the rest of the
     # configuration is kept, so the setup rules that read `system/` and `constant/` run. A
     # behaviour of the case reader: under the default the listing's exception ends the reading,
     # the configuration is lost, and the verdict is 0.6.0's (an accept its fvSolution rejects).
-    "case.zero_unlisted": "0.7.0",
+    "case.zero_unlisted": "0.8.0",
     # TRD VER-3d (T-MULTI-REGION): a multi-region case (`constant/regionProperties`) read as its
     # solver reads it: `CaseConfig.regions` from the one reader of the file, each region's
     # `system/<region>/fvSchemes`, `fvSolution` and `0/<region>/` in place of the top level's
@@ -201,7 +226,7 @@ NEXT: dict[str, str] = {
     # (a stale copy there is not what ran), each region's checkMesh log (`log.checkMesh.<region>`),
     # and the verdict's multi-region sentence says what was read. A behaviour of the case reader
     # and the mesh reader: under the default a multi-region case is read as 0.6.0 read it.
-    "case.regions": "0.7.0",
+    "case.regions": "0.8.0",
     # TRD VER-3 (T-MULTI-REGION): `postProcess` (and OpenFOAM.org's `foamPostProcess`) is a known
     # utility to `courant.cli.tail.find_log`, so a postProcess run after the solve, which prints
     # `Time =` and is newer, is not taken for the run's log. A behaviour of the log ranking.
@@ -209,14 +234,14 @@ NEXT: dict[str, str] = {
     # solver run with `-postProcess` is a utility's log too, and a log is ranked by every `Exec`
     # line it opens with, so `(blockMesh; simpleFoam) > log.run` is the solve's
     # (`tail._by_exec_lines`).
-    "log.post_process": "0.7.0",
+    "log.post_process": "0.8.0",
     # T-MONITOR-WALLHEATFLUX (TRD VER-22's GATE-13 bullet, GATE-13): monitor discovery
     # (`courant.converge.series.discover`, asked there) lists a table whose rows carry a word
     # second as ignored, never as a monitor (`series.per_patch`): a header naming `patch` second
     # (wallHeatFlux's, `_heat_reader.COLUMNS`; yPlus, wallShearStress), or a word second in every
     # row (a patch name, or solverInfo's solver name). A behaviour, apart from VER-22: it moves
     # runs with no energy equation too. Under the default the discovery is v0.6.0's.
-    "monitors.per_patch": "0.7.0",
+    "monitors.per_patch": "0.8.0",
     # T-EXECUTED-ONE (TRD VER-3, SB-11): SB-11's advisory `executed`
     # (`courant.verify.schema.executed_in_log`, asked there; read by the MCP `score_agent_output`
     # and SilentBench's `grade`, and through it the re-solver's `log_disagreement`) is the
@@ -224,7 +249,7 @@ NEXT: dict[str, str] = {
     # and the log parser reads no crash. A behaviour of its own, not VER-3a's 0.6.0 name: it
     # changes a 0.6.0 next output (a utility's End ahead of a solver killed by a signal: executed,
     # now not). Under the default it is v0.6.0's line rule.
-    "silentbench.executed.verdict_end": "0.7.0",
+    "silentbench.executed.verdict_end": "0.8.0",
     # TRD VER-3e (T-MULTI-REGION-2): the rest of a multi-region case that `case.regions` reads as
     # regions, as its solver reads it: each region's `constant/<region>/thermophysicalProperties`
     # (`physics.nu` on a fluid region's `mu`, the region named by its place), its correctors (no
@@ -314,11 +339,13 @@ NEXT: dict[str, str] = {
     # patch whose p is fixed by a pattern and whose U by its name. A behaviour of the case reader:
     # under the default the keys are taken for patch names, as v0.7.0 took them.
     "case.boundary_patches": "0.8.0",
-    # TRD VER-3h (the invariants at scale, INV6-F1, 5 Nov 2026): a file foamlib's parser would take
-    # minutes or for ever to read is refused before foamlib sees it (`courant.case.foamguard`), so
-    # a list cut mid-write gives a verdict. A behaviour of every reader that hands a file to
-    # foamlib: under the default none asks, and such a file hangs as it did in 0.7.0 (review of
-    # 0.7.0, A6-1). Its cost model has open gaps both ways (TRD VER-23).
+    # TRD VER-3h, VER-23 (the invariants at scale, INV6-F1; the guard's review, M6): a `0/` field
+    # file that exists and does not parse is said (`CaseConfig.unreadable`, `case.unreadable_dict`)
+    # where the default drops it with nothing recorded, as 0.7.0 did; so a `0/T` cut mid-write is
+    # not passed over (`_foam_reader._boundary_types`, `foamguard.asked`). The cost model that
+    # refused a file before foamlib saw it is retired since T-FOAMGUARD-2: under next foamlib
+    # reads in linear time (`courant.case.foamlinear`), so a list cut mid-write gives a verdict
+    # under next (review of 0.7.0, A6-1; `case.foam_linear`).
     FOAM_GUARD: "0.8.0",
     # TRD VER-20 (review of 0.7.0, A5-1): under `log.regions` a `Region: <name> Courant Number`
     # line is read as that region's (`_RE_REGION_COURANT`) before the bulk pattern is tried, so a
@@ -328,6 +355,129 @@ NEXT: dict[str, str] = {
     # pipeline: under the default such a line is read as 0.7.0 read it. It turns a false accept
     # into a reject, so it waits behind the flag (GATE-13).
     REGION_COURANT: "0.8.0",
+    # TRD APL-10 (T-SOLVER-LOG-APP): `courant.cli.tail.find_log` puts a solver's run (an `Exec`
+    # naming a solver, `solvers.names_a_solver`, or the case's `system/controlDict`
+    # `application`, read by `_foam_reader.application`, guarded and noted in the manifest)
+    # before a log of equal banner rank that is none; among solver runs the newest wins, and a
+    # solve of the application not chosen is recorded (`tail.choose_log`, `tail._best`). RRD
+    # RM-39: `incompressible/icoFoam/elbow` was judged on `log.foamDataToFluent`, a converter
+    # newer than the solve that prints `Time =`. A behaviour of the log ranking: under the
+    # default no `application` is read and the ranking is 0.7.0's.
+    LOG_BY_APPLICATION: "0.8.0",
+    # TRD APL-9 (T-READING-1): every residual-reading check (the bar per field and its
+    # first-solve reading, `residual.not_converged`, `residual.stalled`, `residual.growth`,
+    # `residual.plateau`, `convergence.residual`, `physics.laminar_unstable`'s "never reached
+    # tolerance" and "oscillates") judges only the fields the solver's own equations or its
+    # turbulence model solve (`convergence.residual_scope`, from `solvers.is_flow_residual`, the
+    # generated tables of APL-8). A field of a non-flow family (mesh motion, a finite-area film,
+    # radiation, wall distance, pcorr) is named apart in "not assessed"; one the tables do not
+    # place is judged as before (a miss is never "not the flow's"). A field the case's own
+    # `residualControl` names is still held to it (the contract); a non-finite residual on any
+    # field still rejects (VER-5.2). RRD RM-39: contactAngleCavity rejected on `cellMotionU`. A
+    # behaviour of the residual checks: under the default every field is judged as in 0.7.0.
+    RESIDUAL_FLOW_FIELDS: "0.8.0",
+    # TRD APL-7, VER-5.17 (T-READING-1): before a provisional accept the gate checks its own
+    # reading of the run (`courant.verify.reading.check_reading`): the solver is one of v2406's
+    # (APL-8's tables), its pressure, its velocity where `momentumPredictor` is on and its energy
+    # have residual history, the time loop and its end were read, and a Courant number the
+    # solver printed was read. Incomplete, the accept is `insufficient`, `reading_incomplete`,
+    # naming what was not read (`policy.apply_reading`). A behaviour of the policy, asked by the
+    # pipeline: under the default nothing is checked.
+    READING_CHECK: "0.8.0",
+    # TRD APL-11, design D10 (T-FINGERPRINT-SPEC): `courant spec init` records the reference's
+    # fingerprint membership facts (`courant.case.fingerprint.MEMBERSHIP`, each one read, never
+    # an `unknown`) as specification items (`SpecItem.fingerprint`), and conformance compares
+    # the run's fingerprint with them (`courant.spec.fingerprint_items`): a fact that differs is
+    # a nonconformance (VER-5.7) citing both values and the file the run's came from; a fact the
+    # run's case does not let be read is not checked (VER-5.9). So an idle `dynamicMeshDict` or
+    # a second phase cannot take a run out of its envelope (APL-3) when a specification is
+    # given. A behaviour of the drafter and of conformance: under the default nothing is drafted
+    # and a fingerprint item is not checked (VER-5.9), never passed.
+    SPEC_FINGERPRINT: "0.8.0",
+}
+
+#: {name: the minor release it ships in behind `--checks next`}. At 0.8.0 it holds
+#: `decide.applicability` with `verdict.coverage` (opt-in, S, 25 Nov 2026) and the four names
+#: RM-40 did not measure, each tagged "0.8.0", the release it ships in behind the flag, until
+#: measured. A name added after 0.8.0 ships behind the flag in 0.9.0, tagged "0.9.0", and is on
+#: by default from the minor after it.
+NEXT: dict[str, str] = {
+    # Held behind the flag at 0.8.0 (S, 25 Nov 2026): `decide.applicability`, on the internal
+    # re-judging of rebuilt published runs outside the envelope (it accepted runs the default
+    # rejects), and `verdict.coverage`, which states the applicability decision and writes
+    # nothing without it (`pipeline`: coverage is built from the decision). TRD APL-3's
+    # amendment (a steady solve's convergence is a law) is part of the first.
+    # TRD APL-3, APL-4 (T-APPLIES-1; docs/specs/spec-applicability.md D3, D4, D6, D10): every
+    # finding and verification result is asked whether it may decide this run
+    # (`courant.verify.policy.deciding`, the one definition, over `courant.verify.applicability`'s
+    # `applies` for each registry entry of `courant.verify.kinds`): a law where its conditions
+    # hold, a contract where its criterion is written and the solver stops on it, a rule of
+    # practice only on a case whose fingerprint is in the measured envelope
+    # (`courant/data/envelope.json`, the seven certification families). VER-5.3, VER-5.4 and the
+    # Trust Grade count only what decides; the rest is an advisory, kept on the pipeline's
+    # result for T-COVERAGE-SCHEMA. A run with no case directory is not assessed: every check
+    # decides as today. `cfl.steady` and `physics.laminar_unstable.regime` are, under it, the
+    # `applies` of their checks rather than their own suppression of the finding. A behaviour of
+    # the policy, on every verdict path: under the default nothing is read for it.
+    DECIDE_APPLICABILITY: "0.8.0",
+    # TRD APL-5, APL-6 (T-COVERAGE-SCHEMA; docs/specs/spec-applicability.md D5, D7): the verdict
+    # states its coverage. `courant.verdict/2` gains two optional top-level fields, `advisories`
+    # (each rule of practice that found something and did not decide, with its value, threshold
+    # and why) and `coverage` (the fingerprint, the zone, what decided and what abstained with
+    # its reason, the gate's own reading), and a two-bar reason its `bar`, a contract reason the
+    # criterion it cites and the residual line that misses it (`courant.verify.coverage`). Read
+    # from `decide.applicability`'s decision and the reading check's reading: it changes no
+    # verdict, no rule and no other byte, and the renderers say what an accept rests on. A
+    # behaviour of the verdict's document: under the default neither field is written.
+    VERDICT_COVERAGE: "0.8.0",
+    # Held behind the flag at 0.8.0 (S, 25 Nov 2026): each was merged after RRD RM-40's
+    # freeze, so RM-40 did not measure it; promoted once it is measured.
+    # TRD VER-23 (T-FOAMGUARD-2): foamlib reads in linear time and answers as 1.7.10 answers
+    # (`courant.case.foamlinear`): a list cut mid-write, a typo in a list or deep nesting, on
+    # which 1.7.10 hangs, fails with foamlib's own error and is said. A behaviour of every reader
+    # that hands a file to foamlib, switched by `foamguard.guarded(linear=...)`: under the default
+    # foamlib is 1.7.10 as it ships, answers and time, and such a file hangs as in 0.7.0. Behind
+    # the flag for 0.8.0 (GATE-13, the work order's acceptance item 5), on by default at the
+    # minor after.
+    FOAM_LINEAR: "0.8.0",
+    # TRD VER-5.18 (P-BANNER-DEPTH; S's go of 23 Nov 2026): a provisional accept whose OpenFOAM
+    # fork or version could not be read (`courant.forks.SolverVersion.measured` None: no banner
+    # in the log's first `forks.BANNER_SCAN` characters and no file the run wrote naming one, or
+    # a banner naming only one of the two) is `insufficient`, `unread_version`: an unread version
+    # is not the measured set (RRD RM-42: under `next` 6 such accepts of v2412 runs). A behaviour
+    # of the policy (`policy.apply_version`), asked by the pipeline after VER-5.10. A new rule
+    # that turns an accept into insufficient, so behind the flag (GATE-13): under the default an
+    # unread version is judged as in 0.7.0, with its not-checked line.
+    VERSION_UNREAD: "0.8.0",
+    # TRD ADP-1, amended (P-BANNER-DEPTH, RRD RM-42): the banner is looked for wherever it is in
+    # the log's first `forks.BANNER_SCAN` characters, after a cluster's preamble too, not only in
+    # its first `forks.LOG_HEAD`; and the banner's `nProcs` and `Exec :` program are read from
+    # its own lines when the log's first `forks.NPROCS_HEAD` characters hold none (the fork and
+    # version, the compute audit's core-hours, the convergence block's ranks and solver). A
+    # behaviour of the reader (`forks.read`, `forks.nprocs`, `forks.exec_program` with `deep=`).
+    # The same reading gives the fingerprint's fork (P-FINGERPRINT-FORK-DEPTH: `fingerprint`'s
+    # `deep=`, so the fingerprint and the version line read one banner; a fork read there that is
+    # not `esi-v2406` places a case outside the measured envelope, as at the head) and ranks a
+    # case directory's logs (P-TAIL-BANNER-DEPTH: `courant.cli.tail`, a head with no `Exec :`
+    # line ranked from the banner `forks.banner(deep=True)` finds).
+    # Behind the flag (GATE-13): once read, an unmeasured version past 64 KB turns a default
+    # accept into insufficient under VER-5.10, and RM-42 measured no default false accept it
+    # would fix (7 of 8 rejected, 1 insufficient). Under the default the banner is read as in
+    # 0.7.x, byte for byte.
+    BANNER_DEPTH: "0.8.0",
+    # TRD APL-13, design D11 (T-BASELINE-1): `courant spec init` drafts the reference's numerics
+    # as SPEC-12 bounds that say "no looser than the reference" (`courant.spec.baseline`): each
+    # solved field's linear-solver `tolerance` and `relTol`, `residualControl` and relaxation
+    # factors at most the reference's; the PISO/PIMPLE/SIMPLE correctors at least its;
+    # `momentumPredictor`, `adjustTimeStep`, `ddtSchemes` default and each `divSchemes` entry as
+    # written; `maxCo`/`maxAlphaCo` (an adaptive step) or `deltaT` (a fixed one) at most its.
+    # Conformance reads each as the solver resolves it for that field (a pattern-keyed block or
+    # entry, a scheme's `default`): a run looser than its reference is a nonconformance
+    # (VER-5.7) citing the key, the reference's bound and the run's value. So a run outside the
+    # envelope, where the rules of practice abstain (APL-3), still has its numerics judged when
+    # it has a reference. A behaviour of the drafter and of conformance: under the default
+    # nothing is drafted and a baseline item is not checked (VER-5.9), never passed.
+    SPEC_BASELINE: "0.8.0",
 }
 
 if not PROMOTE_MASS_FLUX_PHI:                  # RM-37 refuted: VER-18 stays behind the flag
@@ -352,4 +502,260 @@ def only_enabled(finding_set, mode: str = "default"):
     return FindingSet([f for f in finding_set if enabled(f.id, mode)])
 
 
-__all__ = ["MODES", "NEXT", "PROMOTED", "REGIONS_WHOLE", "enabled", "only_enabled"]
+#: The distribution Courant is released as: the wheel the release workflow builds and signs
+#: (`pyproject.toml`'s `name`), on PyPI as `courant-dev`.
+DISTRIBUTION = "courant-dev"
+
+
+class NotARelease(ValueError):
+    """This build is not a released wheel's code, so it cannot name the check set a SilentBench
+    version 2 round pins (TRD SB-27): a development version, or a `courant` whose files are not
+    the wheel's (an editable install or a source checkout with no release wheel named, a file
+    changed, a file the wheel does not hold)."""
+
+
+#: The environment variable naming a released wheel (`courant_dev-X.Y.Z-py3-none-any.whl`) whose
+#: code a source checkout at that release is: the identity the checkout judges with is then the
+#: wheel's, once every file the wheel holds is shown to be the checkout's (`wheel_sha256`). The
+#: private SilentBench harness runs from the repository, which the public wheel leaves out, so a
+#: round is drawn, judged and scored from a checkout at the release with this set (the review of
+#: 0.8.0, C2).
+RELEASE_WHEEL = "COURANT_RELEASE_WHEEL"
+
+
+def check_set_sha256(mode: str, courant: str, names, wheel: str, harness: str) -> str:
+    """SHA-256 of a check set's identity: the canonical JSON (sorted keys, no spaces) of
+    `{courant, harness, mode, names, wheel}`. The one hash `check_set` gives and a pinned check
+    set is held to."""
+    import hashlib
+    import json
+
+    body = {"courant": courant, "harness": harness, "mode": mode, "names": list(names),
+            "wheel": wheel}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"))
+                          .encode()).hexdigest()
+
+
+def _record_digest(path: Path) -> str:
+    """A file's SHA-256 as a wheel's RECORD writes it: `sha256=` and the urlsafe base64 of the
+    digest, unpadded (PEP 376, PEP 427)."""
+    import base64
+    import hashlib
+
+    digest = hashlib.sha256(path.read_bytes()).digest()
+    return "sha256=" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def _normal(name: str) -> str:
+    import re
+
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _wheel_file(wheel: str | os.PathLike[str]) -> tuple[dict[str, str], str]:
+    """The `courant/` lines of a wheel file's RECORD ({path: `sha256=` digest}, compiled files
+    and `__pycache__` left out) and the version its METADATA names, once it names
+    `courant-dev`. NotARelease when the wheel cannot be read or is not courant-dev's."""
+    import csv
+    import io
+    import zipfile
+    from email.parser import Parser
+
+    name = os.path.basename(os.fspath(wheel))
+    try:
+        with zipfile.ZipFile(wheel) as z:
+            records = [n for n in z.namelist()
+                       if n.count("/") == 1 and n.endswith(".dist-info/RECORD")]
+            if len(records) != 1:
+                raise NotARelease(f"the wheel {name} holds {len(records)} RECORD files, not 1")
+            info = records[0][: -len("RECORD")]
+            record = z.read(records[0]).decode()
+            meta = Parser().parsestr(z.read(info + "METADATA").decode())
+    except (OSError, KeyError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
+        raise NotARelease(f"the wheel {name} cannot be read ({type(exc).__name__})") from None
+    if _normal(str(meta.get("Name", ""))) != DISTRIBUTION:
+        raise NotARelease(f"the wheel {name} is not a {DISTRIBUTION} wheel")
+    entries: dict[str, str] = {}
+    for row in csv.reader(io.StringIO(record)):
+        if not row or not row[0].startswith("courant/"):
+            continue
+        parts = row[0].split("/")
+        if "__pycache__" in parts or row[0].endswith(".pyc"):
+            continue
+        if len(row) < 2 or not row[1].startswith("sha256="):
+            raise NotARelease(f"the wheel {name}'s RECORD gives {row[0]} no SHA-256")
+        entries[row[0]] = row[1]
+    return entries, str(meta.get("Version", ""))
+
+
+def _installed(package: Path) -> tuple[dict[str, str], str, Path, str]:
+    """The installed `courant-dev`'s `courant/` RECORD lines, its version, the directory its
+    paths are relative to, and how to name it; NotARelease when none is installed or the
+    `courant` imported is not the one it installed (a source checkout, an editable install: its
+    RECORD lists a path hook, not the package)."""
+    import importlib.metadata as md
+
+    try:
+        dist = md.distribution(DISTRIBUTION)
+    except md.PackageNotFoundError:
+        raise NotARelease(f"no {DISTRIBUTION} distribution is installed and {RELEASE_WHEEL} "
+                          f"names no wheel: `courant` is imported from {package}, not from a "
+                          "released wheel") from None
+    entries = {}
+    for f in dist.files or ():
+        parts = f.parts
+        if not parts or parts[0] != "courant" or "__pycache__" in parts or f.suffix == ".pyc":
+            continue
+        if f.hash is None or f.hash.mode != "sha256":
+            raise NotARelease(f"{DISTRIBUTION}'s RECORD gives {f.as_posix()} no SHA-256")
+        entries[f.as_posix()] = f"sha256={f.hash.value}"
+    installed = Path(dist.locate_file("courant")).resolve()
+    if not entries or installed != package:
+        raise NotARelease(f"`courant` is imported from {package}, not from the files the "
+                          f"installed {DISTRIBUTION} {dist.version} wheel holds (a source "
+                          f"checkout or an editable install; from a checkout at a release, "
+                          f"{RELEASE_WHEEL} names that release's wheel)")
+    return (entries, str(dist.version), Path(dist.locate_file("")).resolve(),
+            f"the installed {DISTRIBUTION} {dist.version} wheel")
+
+
+def wheel_sha256(wheel: str | os.PathLike[str] | None = None) -> str:
+    """The identity of the released wheel whose code this `courant` package is: SHA-256 of the
+    `courant/` lines of the wheel's RECORD (PEP 376, PEP 427), each as its path, a NUL, its
+    `sha256=` digest and a newline, in sorted path order.
+
+    The wheel is `wheel`, else the one `COURANT_RELEASE_WHEEL` names (`RELEASE_WHEEL`), else
+    the installed `courant-dev` distribution the `courant` imported came from. Those lines are
+    the wheel's own: an installer copies each file and records the digest the wheel's RECORD
+    gives it (pip checks it when installing), so a wheel file and every installation of it give
+    the same identity, and a wheel with any file of the package changed gives another. The
+    RECORD file's own bytes are not used: an installer adds lines of its own to it (the console
+    scripts, whose first line names the installing interpreter's path; compiled `.pyc` files
+    with no digest; `INSTALLER`, `REQUESTED`, `direct_url.json`), so two installations of one
+    wheel differ there. Compiled files are left out for the same reason.
+
+    It is the identity of the code that judges, the `courant` imported, only while its files are
+    the wheel's: each `courant/` file the RECORD lists is read from the imported package and held
+    to its digest, and any other file in a directory the wheel ships is refused, whatever its
+    suffix (a sourceless `.pyc` or an extension module beside a module would be imported in its
+    place; `__pycache__` and dot names aside). A top-level package of `courant/` the wheel does
+    not ship at all (the private SilentBench harness and the other
+    packages `pyproject.toml` leaves out) is not part of the identity and is allowed beside it,
+    unless it has the name of a module the wheel ships. So a source checkout at a release,
+    with that release's wheel named, judges with the wheel's identity, and can import the
+    harness the public wheel leaves out (the review of 0.8.0, C2). NotARelease when no wheel
+    is named or installed, the wheel names another version than this `courant`, the `courant`
+    imported is not the installed one's (a source checkout, an editable install), or a file is
+    not the wheel's."""
+    import hashlib
+
+    import courant
+
+    package, entries, version, root, label = _record_of(wheel)
+    if not entries:
+        raise NotARelease(f"{label} lists no file of the `courant` package")
+    if version != courant.__version__:
+        raise NotARelease(f"{label} is {DISTRIBUTION} {version}, and the `courant` imported "
+                          f"is {courant.__version__}")
+    for rel, digest in entries.items():
+        path = root / rel
+        if not path.is_file() or _record_digest(path) != digest:
+            raise NotARelease(f"{rel} is not the file {label} holds")
+    shipped = _shipped(entries)
+    for path in sorted(package.rglob("*")):
+        parts = path.relative_to(package).parts
+        if "__pycache__" in parts or any(p.startswith(".") for p in parts) or path.is_dir():
+            continue
+        rel = "courant/" + "/".join(parts)
+        if rel in entries or (len(parts) > 1 and parts[0] not in shipped):
+            continue
+        raise NotARelease(f"{rel} is not in {label}'s RECORD")
+    h = hashlib.sha256()
+    for rel in sorted(entries):
+        h.update(rel.encode() + b"\0" + entries[rel].encode() + b"\n")
+    return h.hexdigest()
+
+
+def _record_of(wheel):
+    """(the imported `courant` package's directory, the wheel's `courant/` RECORD lines, its
+    version, the directory its paths are relative to, how to name it): the wheel `wheel`, else
+    the one `COURANT_RELEASE_WHEEL` names, else the installed `courant-dev`."""
+    import courant
+
+    package = Path(courant.__file__).resolve().parent
+    wheel = wheel if wheel is not None else (os.environ.get(RELEASE_WHEEL) or None)
+    if wheel is not None:
+        entries, version = _wheel_file(wheel)
+        return (package, entries, version, package.parent,
+                f"the wheel {os.path.basename(os.fspath(wheel))}")
+    entries, version, root, label = _installed(package)
+    return package, entries, version, root, label
+
+
+def _shipped(entries) -> set[str]:
+    """The top-level names the wheel ships under `courant/`: its subpackages, and its modules by
+    name, so a directory the wheel does not ship cannot stand in for a module it does."""
+    return {rel.split("/")[1] if rel.count("/") > 1 else Path(rel).stem for rel in entries}
+
+
+def harness_sha256(wheel: str | os.PathLike[str] | None = None) -> str:
+    """The identity of the code beside the wheel's: SHA-256 of every file under each top-level
+    package of the imported `courant/` that the wheel does not ship (the private SilentBench
+    harness, the re-solver, the certification harness, an `extensions` package the CLI imports,
+    whichever are present), each as its path, a NUL, the SHA-256 of its bytes and a newline, in
+    sorted path order; `__pycache__` and dot names aside. Of an installed public wheel, which
+    holds none, the hash of nothing. `wheel_sha256` refuses any unlisted file inside what the
+    wheel ships; this pins what lies outside it, so editing the harness that draws, judges and
+    scores a round, or adding a package beside it, changes the check set a round pins (the
+    second review of 0.8.0, C3, C4). The wheel is found as `wheel_sha256` finds it."""
+    import hashlib
+
+    package, entries, _, _, _ = _record_of(wheel)
+    shipped = _shipped(entries)
+    h = hashlib.sha256()
+    for path in sorted(package.rglob("*")):
+        parts = path.relative_to(package).parts
+        if (len(parts) < 2 or parts[0] in shipped or "__pycache__" in parts
+                or any(p.startswith(".") for p in parts) or not path.is_file()):
+            continue
+        rel = "courant/" + "/".join(parts)
+        h.update(rel.encode() + b"\0" + hashlib.sha256(path.read_bytes()).hexdigest().encode()
+                 + b"\n")
+    return h.hexdigest()
+
+
+def check_set(mode: str) -> dict:
+    """The identity of the check set `mode` runs on this build: the mode, the released Courant
+    version, the names in `NEXT` the mode turns on, sorted (none under the default), and the
+    released wheel whose code the `courant` imported is (`wheel_sha256`: the installed wheel, or
+    the wheel `COURANT_RELEASE_WHEEL` names for a checkout at that release), the code beside
+    it that the wheel does not ship (`harness_sha256`: the private harness), with their SHA-256
+    (`check_set_sha256`). A SilentBench version 2 round's commitment pins it, so neither a later
+    release, which may move a name into or out of `NEXT` or change what a check does, nor
+    another build of the same version can judge a committed round again unseen; judging or
+    scoring it later means running that wheel's code (S, 25 Nov 2026; TRD SB-27). An unknown
+    mode is refused (ValueError); a development version, or a `courant` whose files are not a
+    released wheel's, is refused (NotARelease): it names no release a round can be pinned to."""
+    from courant import __version__
+    from courant.release import ReleaseError, is_release
+
+    enabled("", mode)                         # refuse an unknown mode, whatever NEXT holds
+    names = sorted(n for n in NEXT if enabled(n, mode))
+    try:
+        released = is_release(__version__)
+    except ReleaseError:
+        released = False
+    if not released:
+        raise NotARelease(f"Courant {__version__} is a development build, not a release: a "
+                          "SilentBench version 2 round is drawn, judged and scored only by a "
+                          "released wheel, installed")
+    wheel = wheel_sha256()
+    harness = harness_sha256()
+    return {"mode": mode, "courant": __version__, "names": names, "wheel": wheel,
+            "harness": harness,
+            "sha256": check_set_sha256(mode, __version__, names, wheel, harness)}
+
+
+__all__ = ["DISTRIBUTION", "MODES", "NEXT", "PROMOTED", "REGIONS_WHOLE", "RELEASE_WHEEL",
+           "NotARelease", "check_set", "check_set_sha256", "enabled", "harness_sha256",
+           "only_enabled", "wheel_sha256"]

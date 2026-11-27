@@ -101,6 +101,21 @@ class RunInputs(BaseModel):
     checks: Literal["default", "next"] = Field(default="default", exclude=True)
 
 
+class Criterion(BaseModel):
+    """The criterion a contract reason cites in the case's own files (TRD APL-5, under
+    `verdict.coverage`): the file, case-relative; the dictionary path to the entry, joined with
+    `/`; the value written there; and the byte offset, in the solver log, of the start of the
+    residual line that misses it (the reason's own `log_offset` is left as version 1 writes it:
+    the review of T-COVERAGE-SCHEMA, M3)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    file: str
+    key: str
+    value: str
+    log_offset: int
+
+
 class Reason(BaseModel):
     """One cited observation behind a verdict (INV-2)."""
 
@@ -117,6 +132,14 @@ class Reason(BaseModel):
     threshold: str | None = None
     value: str | None = None
     log_offset: int | None = None
+    #: TRD APL-5, version 2's alone and only under `verdict.coverage` (`--checks next`): the bar
+    #: of a two-bar id (`courant.verify.kinds.BARS`), and, on a contract reason, the criterion it
+    #: cites with the residual line that misses it (`Criterion.log_offset`). Absent, never
+    #: null, otherwise: version 1 and the preflight never carry them (`VerdictV2.to_v1`), and
+    #: their published schemas do not allow them (`courant/data/schemas/verdict.1.json`,
+    #: `preflight.1.json`).
+    bar: str | None = None
+    criterion: Criterion | None = None
 
     @field_validator("input", "method", "summary", "code")
     @classmethod
@@ -124,6 +147,14 @@ class Reason(BaseModel):
         if not v or not v.strip():
             raise ValueError("a reason must say what it read, how, and what it found")
         return v
+
+    @model_serializer(mode="wrap")
+    def _drop_absent_coverage(self, handler):
+        data = handler(self)
+        for key in ("bar", "criterion"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
 
 class ProbableCause(BaseModel):
@@ -161,12 +192,17 @@ class ToolInfo(BaseModel):
     #: "next" when the checks behind `--checks next` ran (GATE-13, `courant.verify.checks`).
     #: Absent otherwise, so a verdict on the default checks keeps its bytes.
     checks: Literal["next"] | None = None
+    #: Under `case.foam_linear` (`--checks next`, TRD VER-23) when the linear foamlib reader is
+    #: not installed: why (`foamlinear.WHY_NOT`), so a verdict read with foamlib as it ships says
+    #: so. Absent otherwise, so every other verdict keeps its bytes.
+    foamlib: str | None = None
 
     @model_serializer(mode="wrap")
     def _drop_default_checks(self, handler):
         data = handler(self)
-        if data.get("checks") is None:
-            data.pop("checks", None)
+        for key in ("checks", "foamlib"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 

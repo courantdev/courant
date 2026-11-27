@@ -118,6 +118,7 @@ def test_a_residual_just_above_the_target_raises_the_not_converged_finding_under
     assert "residual.not_converged" in ids("next")
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_a_converged_lts_run_is_accepted_in_both_modes():
     text = _lts_log({"Ux": 1e-5, "p": 2e-5, "e": 1e-5})
     for checks in ("default", "next"):

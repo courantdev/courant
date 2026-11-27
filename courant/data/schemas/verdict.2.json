@@ -1,5 +1,118 @@
 {
  "$defs": {
+  "AbstainedItem": {
+   "additionalProperties": false,
+   "description": "A check that abstained, and why (`applies`' reason).",
+   "properties": {
+    "bar": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bar"
+    },
+    "code": {
+     "title": "Code",
+     "type": "string"
+    },
+    "reason": {
+     "title": "Reason",
+     "type": "string"
+    }
+   },
+   "required": [
+    "code",
+    "bar",
+    "reason"
+   ],
+   "title": "AbstainedItem",
+   "type": "object"
+  },
+  "Advisory": {
+   "additionalProperties": false,
+   "description": "TRD APL-5: a rule of practice that found something and did not decide this run, with what\nit found and why it did not decide (`courant.verify.applicability.Advisory`). `value` and\n`threshold` are numbers written as the reasons write them (`schema.num`).",
+   "properties": {
+    "bar": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bar"
+    },
+    "code": {
+     "title": "Code",
+     "type": "string"
+    },
+    "severity": {
+     "title": "Severity",
+     "type": "string"
+    },
+    "threshold": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Threshold"
+    },
+    "value": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Value"
+    },
+    "why": {
+     "title": "Why",
+     "type": "string"
+    }
+   },
+   "required": [
+    "code",
+    "bar",
+    "severity",
+    "value",
+    "threshold",
+    "why"
+   ],
+   "title": "Advisory",
+   "type": "object"
+  },
+  "ApartField": {
+   "additionalProperties": false,
+   "description": "A residual of a family that is not the flow's, and its family (APL-9).",
+   "properties": {
+    "family": {
+     "title": "Family",
+     "type": "string"
+    },
+    "field": {
+     "title": "Field",
+     "type": "string"
+    }
+   },
+   "required": [
+    "field",
+    "family"
+   ],
+   "title": "ApartField",
+   "type": "object"
+  },
   "ConformanceBlock": {
    "additionalProperties": false,
    "description": "Whether the case is the problem that was asked. Present only when a spec was given.",
@@ -346,6 +459,190 @@
    "title": "ConvergenceBlock",
    "type": "object"
   },
+  "CoverageBlock": {
+   "additionalProperties": false,
+   "description": "TRD APL-5 (docs/specs/spec-applicability.md D5, D7): what the verdict rests on. The case's\nfingerprint (`courant.fingerprint/1`, or `{\"source\": \"view\"}` with no case directory); the\nzone (3: the reading incomplete; else null where applicability was not assessed, which\n`not_assessed` says; else 1, a measured kind, or 2, the reading complete and the kind not\nmeasured); the measured kind, why (`envelope_reason`, the reason every rule of practice the\nenvelope kept from deciding gives), whose membership facts it was asked of\n(`membership_source`: the run's, or a binding specification's pinned ones) and which of the\nkind's facts were not read and matched as wildcards (`membership_unread`); the checks that\ndecided and those that abstained with their reasons; the reading.",
+   "properties": {
+    "abstained": {
+     "items": {
+      "$ref": "#/$defs/AbstainedItem"
+     },
+     "title": "Abstained",
+     "type": "array"
+    },
+    "decided": {
+     "items": {
+      "$ref": "#/$defs/CoverageItem"
+     },
+     "title": "Decided",
+     "type": "array"
+    },
+    "envelope_kind": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Envelope Kind"
+    },
+    "envelope_reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Envelope Reason"
+    },
+    "fingerprint": {
+     "oneOf": [
+      {
+       "$ref": "urn:courant:fingerprint:1"
+      },
+      {
+       "additionalProperties": false,
+       "properties": {
+        "source": {
+         "const": "view"
+        }
+       },
+       "required": [
+        "source"
+       ],
+       "type": "object"
+      }
+     ]
+    },
+    "membership_source": {
+     "anyOf": [
+      {
+       "enum": [
+        "run",
+        "specification"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Membership Source"
+    },
+    "membership_unread": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Membership Unread",
+     "type": "array"
+    },
+    "not_assessed": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Not Assessed"
+    },
+    "reading": {
+     "$ref": "#/$defs/ReadingBlock"
+    },
+    "zone": {
+     "anyOf": [
+      {
+       "enum": [
+        1,
+        2,
+        3
+       ],
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Zone"
+    }
+   },
+   "required": [
+    "fingerprint",
+    "zone",
+    "envelope_kind",
+    "envelope_reason",
+    "membership_source",
+    "membership_unread",
+    "decided",
+    "abstained",
+    "not_assessed",
+    "reading"
+   ],
+   "title": "CoverageBlock",
+   "type": "object"
+  },
+  "CoverageItem": {
+   "additionalProperties": false,
+   "description": "A check that decided: its code and its bar (null for a one-bar id).",
+   "properties": {
+    "bar": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bar"
+    },
+    "code": {
+     "title": "Code",
+     "type": "string"
+    }
+   },
+   "required": [
+    "code",
+    "bar"
+   ],
+   "title": "CoverageItem",
+   "type": "object"
+  },
+  "Criterion": {
+   "additionalProperties": false,
+   "description": "The criterion a contract reason cites in the case's own files (TRD APL-5, under\n`verdict.coverage`): the file, case-relative; the dictionary path to the entry, joined with\n`/`; the value written there; and the byte offset, in the solver log, of the start of the\nresidual line that misses it (the reason's own `log_offset` is left as version 1 writes it:\nthe review of T-COVERAGE-SCHEMA, M3).",
+   "properties": {
+    "file": {
+     "title": "File",
+     "type": "string"
+    },
+    "key": {
+     "title": "Key",
+     "type": "string"
+    },
+    "log_offset": {
+     "title": "Log Offset",
+     "type": "integer"
+    },
+    "value": {
+     "title": "Value",
+     "type": "string"
+    }
+   },
+   "required": [
+    "file",
+    "key",
+    "value",
+    "log_offset"
+   ],
+   "title": "Criterion",
+   "type": "object"
+  },
   "InputFile": {
    "additionalProperties": false,
    "properties": {
@@ -394,13 +691,75 @@
    "title": "ProbableCause",
    "type": "object"
   },
+  "ReadingBlock": {
+   "additionalProperties": false,
+   "description": "The gate's own reading of the run (APL-7, `courant.verify.reading.Reading`): whether it is\ncomplete, what was not read, the residuals the solver tables do not place, and those set\napart.",
+   "properties": {
+    "apart": {
+     "items": {
+      "$ref": "#/$defs/ApartField"
+     },
+     "title": "Apart",
+     "type": "array"
+    },
+    "complete": {
+     "title": "Complete",
+     "type": "boolean"
+    },
+    "missing": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Missing",
+     "type": "array"
+    },
+    "unplaced": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Unplaced",
+     "type": "array"
+    }
+   },
+   "required": [
+    "complete",
+    "missing",
+    "unplaced",
+    "apart"
+   ],
+   "title": "ReadingBlock",
+   "type": "object"
+  },
   "Reason": {
    "additionalProperties": false,
    "description": "One cited observation behind a verdict (INV-2).",
    "properties": {
+    "bar": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Bar"
+    },
     "code": {
      "title": "Code",
      "type": "string"
+    },
+    "criterion": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Criterion"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "input": {
      "title": "Input",
@@ -604,6 +963,18 @@
      "default": null,
      "title": "Checks"
     },
+    "foamlib": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Foamlib"
+    },
     "name": {
      "default": "courant",
      "title": "Name",
@@ -624,8 +995,23 @@
  "$id": "urn:courant:verdict:2",
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
- "description": "The verdict, version 2 (\u00a732). Field for field version 1, plus `basis`, `run.fork` and\n`run.solver_version`, with `verdict` in version 2's words.",
+ "description": "The verdict, version 2 (\u00a732). Field for field version 1, plus `basis`, `run.fork` and\n`run.solver_version`, with `verdict` in version 2's words; under `verdict.coverage`\n(`--checks next`, TRD APL-5) also `advisories` and `coverage`, absent otherwise.",
  "properties": {
+  "advisories": {
+   "anyOf": [
+    {
+     "items": {
+      "$ref": "#/$defs/Advisory"
+     },
+     "type": "array"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Advisories"
+  },
   "basis": {
    "enum": [
     "validity",
@@ -651,6 +1037,17 @@
    "anyOf": [
     {
      "$ref": "#/$defs/ConvergenceBlock"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "coverage": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/CoverageBlock"
     },
     {
      "type": "null"

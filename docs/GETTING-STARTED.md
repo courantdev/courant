@@ -10,7 +10,7 @@ checks never use the network; the few commands whose purpose is a network call (
 update`, `courant doctor --models`, and a language model you name) say what they contact first. [NETWORK.md](NETWORK.md)
 lists them.
 
-Version 0.7.1. Measured on OpenFOAM v2406. Every figure quoted below carries its denominator;
+Version 0.8.0. Measured on OpenFOAM v2406. Every figure quoted below carries its denominator;
 `courant verify --about` prints the error rates measured for this version.
 
 <!-- Every bash block below is run by tests/integration/test_docs_commands.py on the demo data
@@ -35,9 +35,11 @@ curl -fsSL https://github.com/courantdev/courant/releases/latest/download/instal
 ```
 
 It checks the binary's SHA-256 against the release's `SHA256SUMS`, and the Ed25519 signature of
-`SHA256SUMS` against the release key it carries when python3 with the `cryptography` package or
-OpenSSL 3 is available. With neither, it says that only the checksum was checked and how to check
-the signature by hand; set `COURANT_REQUIRE_SIGNATURE=1` to make it refuse instead.
+`SHA256SUMS` against the release key it carries. On macOS it verifies the signature with the
+system's own JavaScript (`osascript`) and refuses if it cannot, unless
+`COURANT_REQUIRE_SIGNATURE=0`; elsewhere it uses python3 with `cryptography` or OpenSSL 3. On
+Linux with neither, it says that only the checksum was checked and how to check the signature by
+hand; set `COURANT_REQUIRE_SIGNATURE=1` to make it refuse instead.
 
 Check the install. This needs no account and no network:
 
@@ -282,6 +284,7 @@ Each total has its denominator, and the cost is shown only at your rate.
 ```bash
 courant precheck ./runs --redact-paths -o precheck.zip
 courant precheck --check precheck.zip      # what the receiver runs
+courant report precheck.zip -o report.html   # the Validation Report, from the archive alone
 ```
 
 `precheck` judges every run under `./runs` and writes one archive on your machine (without

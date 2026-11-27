@@ -363,6 +363,7 @@ def test_what_the_flow_reading_cannot_read_is_said(tmp_path, monkeypatch, what):
 
 
 # --------------------------------------------------------------------------- C4: GATE-13
+@pytest.mark.usefixtures("checks_as_070")
 def test_with_the_flow_name_off_the_open_region_keeps_070s_sentence(tmp_path, monkeypatch):
     """C4. `conservation.energy.flow` is its own name behind the flag: with it off and the wall
     balance on, the `air` region is not judged and says v0.7.0's sentence, byte for byte."""
@@ -382,6 +383,7 @@ def test_with_the_flow_name_off_the_open_region_keeps_070s_sentence(tmp_path, mo
         "the heat through its walls was read)")]
 
 
+@pytest.mark.usefixtures("checks_as_070")
 def test_the_default_verdict_never_reads_the_flow(tmp_path, monkeypatch):
     """C4. Under the default the flow reader is never called: made to fail, the document is the
     same."""
