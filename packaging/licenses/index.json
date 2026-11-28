@@ -4,7 +4,7 @@
     {
       "key": "openssl-3",
       "name": "OpenSSL 3",
-      "match": "lib(ssl|crypto)(\\.so)?\\.3(\\.\\d+)*(\\.dylib)?",
+      "match": "lib(ssl|crypto)(\\.so)?\\.3(\\.\\d+)*(\\.dylib)?|ossl-modules/(legacy|fips)\\.(so|dylib)",
       "license": "Apache-2.0",
       "source": "https://www.openssl.org/source/",
       "text": "openssl-3.txt",

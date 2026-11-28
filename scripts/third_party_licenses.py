@@ -398,6 +398,15 @@ def _refuse_old_openssl(natives: list[tuple[str, str]],
             + "\n  ".join(sorted(set(old))))
 
 
+def _table_name(real: str) -> str:
+    """The name a native library is matched by in the table: its file name, or for an OpenSSL 3
+    provider module (`ossl-modules/legacy.dylib`, which PyInstaller's cryptography hook bundles
+    from a Homebrew OpenSSL on GitHub's macos-15-intel runners) the directory with it, since
+    `legacy.dylib` alone names nothing."""
+    path = Path(real)
+    return f"{path.parent.name}/{path.name}" if path.parent.name == "ossl-modules" else path.name
+
+
 def native_entries(natives: list[tuple[str, str]], root: Path = ROOT,
                    share: Path | None = None, lock: dict[str, str] | None = None) -> list[Native]:
     """One entry per package that provides bundled native libraries outside any wheel."""
@@ -443,7 +452,7 @@ def native_entries(natives: list[tuple[str, str]], root: Path = ROOT,
                     f"{share}/{pkg} on the build host{why}")
             groups[key].libs.append(base)
             continue
-        entry = next((e for e in table if re.fullmatch(e["match"], base)), None)
+        entry = next((e for e in table if re.fullmatch(e["match"], _table_name(real))), None)
         if entry is None:
             missing.append(real)
             continue
