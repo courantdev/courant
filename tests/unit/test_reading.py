@@ -27,6 +27,7 @@ import pytest
 
 from courant.events import Event, EventKind
 from courant.events.core import DivergencePayload, ResidualPayload, StallPayload
+from courant.forks import V2406
 from courant.verify import checks, verify_path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,7 +121,7 @@ def test_the_scope_places_each_name_by_the_solvers_own_tables():
     log = _log("pimpleFoam", {"Ux": 1e-8, "Uy": 1e-8, "p": 1e-8, "cellMotionUy": 0.07,
                               "Uf_film": 0.2, "T": 0.4, "k": 1e-6, "sigmaxx": 1e-6})
     events = list(LogParser(run_id="t").parse_text(log, return_code=0))
-    scope = residual_scope(events, "pimpleFoam")
+    scope = residual_scope(events, "pimpleFoam", pair=V2406)
     assert set(scope.flow) == {"Ux", "Uy", "p", "k", "sigmaxx"}
     assert dict(scope.apart) == {"cellMotionUy": "motion", "Uf_film": "finiteAreaFilm"}
     assert scope.unplaced == ("T",)             # a function object's: not placed, never "apart"
@@ -130,7 +131,7 @@ def test_the_scope_places_each_name_by_the_solvers_own_tables():
     # a solver the tables do not read places nothing, so nothing is set aside: every field is
     # judged as 0.7.0 judged it, and a reject on that evidence stands
     for unread in ("myFoam", "foamRun"):
-        other = residual_scope(events, unread)
+        other = residual_scope(events, unread, pair=V2406)
         assert other.flow == () and other.apart == () and not other.read
         assert set(other.unplaced) == set(scope.flow) | {"cellMotionUy", "Uf_film", "T"}
         assert other.set_aside == frozenset()
@@ -142,7 +143,7 @@ def test_a_multi_region_key_is_placed_by_its_field():
     ev = Event(run_id="t", seq=0, kind=EventKind.RESIDUAL, payload=ResidualPayload(
         iteration=1, initial_residuals={"h@heater": 1e-3, "p_rgh@air": 1e-3,
                                         "cellMotionUx@air": 0.1}))
-    scope = residual_scope([ev], "chtMultiRegionFoam")
+    scope = residual_scope([ev], "chtMultiRegionFoam", pair=V2406)
     assert "p_rgh@air" in scope.flow and dict(scope.apart) == {"cellMotionUx@air": "motion"}
 
 
@@ -340,7 +341,7 @@ def _reading(solver, log, *, config=None, exit_code=0, case_dir=None):
 
     cfg = CaseConfig.model_validate(config) if config is not None else None
     return check_reading(solver=solver, events=_events(log), config=cfg, log_text=log,
-                         exit_code=exit_code, case_dir=case_dir)
+                         exit_code=exit_code, case_dir=case_dir, pair=V2406)
 
 
 def test_a_complete_reading_of_each_certification_solver():
@@ -356,7 +357,7 @@ def test_a_complete_reading_of_each_certification_solver():
 
         r = check_reading(solver=solver_exec(text).program, events=_events(text),
                           config=CaseConfig.model_validate(side["config"]), log_text=text,
-                          exit_code=0)
+                          exit_code=0, pair=V2406)
         assert r.complete and r.missing == (), (log.name, r.missing)
 
 
@@ -450,14 +451,16 @@ def test_each_solver_reads_momentum_predictor_from_its_own_controls_dictionary()
     (`solvers.V2406_MOMENTUM_PREDICTOR`, held to `tests/fixtures/solvers/v2406.json`)."""
     from courant.verify.reading import control_dictionary
 
-    assert control_dictionary("simpleFoam") == "SIMPLE"
-    assert control_dictionary("pimpleFoam") == "PIMPLE"
-    assert control_dictionary("interFoam") == "PIMPLE"
-    assert control_dictionary("icoFoam") == "PISO" and control_dictionary("pisoFoam") == "PISO"
-    assert control_dictionary("chtMultiRegionFoam") is None and control_dictionary("myFoam") is None
+    assert control_dictionary("simpleFoam", pair=V2406) == "SIMPLE"
+    assert control_dictionary("pimpleFoam", pair=V2406) == "PIMPLE"
+    assert control_dictionary("interFoam", pair=V2406) == "PIMPLE"
+    assert control_dictionary("icoFoam", pair=V2406) == "PISO" \
+        and control_dictionary("pisoFoam", pair=V2406) == "PISO"
+    assert control_dictionary("chtMultiRegionFoam", pair=V2406) is None \
+        and control_dictionary("myFoam", pair=V2406) is None
     # solvers that never ask it: no velocity is asked of them
-    assert control_dictionary("rhoCentralFoam") is None
-    assert control_dictionary("multiphaseEulerFoam") is None
+    assert control_dictionary("rhoCentralFoam", pair=V2406) is None
+    assert control_dictionary("multiphaseEulerFoam", pair=V2406) is None
 
 
 def test_the_momentum_predictor_table_is_the_generated_files():
@@ -558,7 +561,7 @@ def test_openfoam_orgs_drivers_are_known_by_the_existing_rules_and_asked_for_a_p
 
     ev = Event(run_id="t", seq=0, kind=EventKind.RESIDUAL, payload=ResidualPayload(
         iteration=1, initial_residuals={"p_rgh@bottomAir": 1e-4}, courant_max=0.2))
-    assert check_reading(solver="foamMultiRun", events=[ev], exit_code=0).complete
+    assert check_reading(solver="foamMultiRun", events=[ev], exit_code=0, pair=V2406).complete
 
 
 def test_reading_incomplete_is_gate_4s_code_for_ver_5_17():

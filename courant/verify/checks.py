@@ -23,6 +23,13 @@ At 0.8.0, 29 of the 31 names RRD RM-40 measured under `--checks next` are promot
 `verdict.coverage`, which states its decision and writes nothing without it, stays with it. The
 four merged after the freeze (`version.unread`, `version.banner_depth`, `case.foam_linear`,
 `spec.baseline`) stay in `NEXT` until they are measured.
+
+At 1.0.0 (GATE-17, S's decisions of 27 Nov and 1 Dec 2026) the default is D5's gate:
+`decide.applicability` and `verdict.coverage` (with APL-4's zone 2 rule), three named GATE-13
+exceptions (`version.unread`, `version.banner_depth`, `case.foam_linear`) and the 1.0.0 switches
+of VER-24 to VER-29, GATE-16, ADP-12, APL-8 and `run.tier` are promoted, 14 names tagged "1.0.0";
+six stay in `NEXT`. A third mode, `0.8.0`, gives 0.8.0's default byte for byte: every name
+promoted after 0.8.0, and every name still in `NEXT`, is off under it.
 """
 
 from __future__ import annotations
@@ -30,7 +37,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-MODES = ("default", "next")
+#: `--checks`: the default (this release's), `next` (every check behind the flag on too) and
+#: `0.8.0` (0.8.0's default, byte for byte: GATE-17).
+MODES = ("default", "next", "0.8.0")
 
 #: NEXT names the code asks by a constant rather than its literal: defined once, here, and NEXT is
 #: keyed by them (T-FOLLOWUP-MINORS: `pipeline.ENERGY_WALLHEATFLUX` repeated the literal).
@@ -60,6 +69,23 @@ VERDICT_COVERAGE = "verdict.coverage"
 VERSION_UNREAD = "version.unread"
 BANNER_DEPTH = "version.banner_depth"
 SPEC_BASELINE = "spec.baseline"
+#: The 1.0.0 switches (docs/specs/release-1.0.0.md §7, T-GATE-SCHEMA): registered in wave 0, so
+#: no wave 1 squad edits this file before T-GATE-DEFAULT's one promotion commit in wave 2.
+VERDICT_TIER = "verdict.tier"
+LOG_BY_CONTENT = "log.by_content"
+INPUT_ARCHIVE = "input.archive"
+CASE_COLLATED = "case.collated"
+CASE_UNREAD_DICT = "case.unread_dict"
+SAY_ACTIONS = "say.actions"
+SAY_LIMITS = "say.limits"
+SOLVERS_BY_PAIR = "solvers.by_pair"
+TEXT_VERSION_READ = "text.version_read"
+READER_RM40_GAPS = "reader.rm40_gaps"
+LOG_CENTRAL_COURANT = "log.central_courant"
+INITIAL_FIELD_BOUND = "initial_field.bound"
+LOG_UNRECOGNISED = "log.unrecognised"
+#: TRD VER-32 (T-CFL-FIRST): registered after wave 0, as its node was added after it (30 Nov 2026).
+CFL_FIRST_OWN = "cfl.first_own"
 
 #: Whether VER-18's flux balance from `phi` (`MASS_FLUX_PHI`) is promoted with 0.6.0's other names
 #: at 0.7.0: on RM-37's result (pre-registered 3 Nov 2026, every hypothesis supported)
@@ -71,9 +97,11 @@ PROMOTE_MASS_FLUX_PHI = True
 #: "0.7.0" shipped behind `--checks next` in 0.6.0 and is on by default from 0.7.0, the minor
 #: after it (S's decision of 15 Oct 2026: the gate changes made after v0.5.0 follow GATE-13);
 #: each tagged "0.8.0" shipped behind it in 0.7.0, or was added behind it after 0.7.0, and is on
-#: by default from 0.8.0 (S's decision of 25 Nov 2026, on RRD RM-40). A
-#: promoted name has left `NEXT`, so `enabled` gives it in both modes; it stays named here, with
-#: its TRD requirement, for the changelog and for `tests/unit/test_checks_next.py`.
+#: by default from 0.8.0 (S's decision of 25 Nov 2026, on RRD RM-40); each tagged "1.0.0" was
+#: behind it in 0.8.0, or was added behind it for 1.0.0, and is on by default from 1.0.0 (TRD
+#: GATE-17). A promoted name has left `NEXT`, so `enabled` gives it by default and under `next`,
+#: and under `0.8.0` when its tag is 0.8.0 or earlier; it stays named here, with its TRD
+#: requirement, for the changelog and for `tests/unit/test_checks_next.py`.
 PROMOTED: dict[str, str] = {
     # TRD VER-7a: checkMesh's cell aspect ratio computed from `constant/polyMesh` when the case
     # has no checkMesh log (`courant verify` and `courant preflight`). A behaviour: its finding,
@@ -394,77 +422,68 @@ PROMOTED: dict[str, str] = {
     # given. A behaviour of the drafter and of conformance: under the default nothing is drafted
     # and a fingerprint item is not checked (VER-5.9), never passed.
     SPEC_FINGERPRINT: "0.8.0",
+    # 1.0.0 (TRD GATE-17; docs/specs/release-1.0.0.md R-GATE-1, S's decisions of 27 Nov 2026,
+    # and of 30 Nov and 1 Dec 2026 on what stays): D5's gate is the default. 14 names leave
+    # `NEXT`; every flip of the default against 0.8.0's is counted on the committed corpora and
+    # named in the 1.0.0 notes (CERT-11 B4). `--checks 0.8.0` gives 0.8.0's default: each name
+    # below is off under it, as it was behind the flag in 0.8.0.
+    # TRD APL-3, APL-4 (T-APPLIES-1; docs/specs/spec-applicability.md D3, D4, D6, D10), with
+    # APL-4's zone 2 rule (D5, VER-5.19, T-APL-ZONE2): every finding and verification result is
+    # asked whether it may decide this run (`courant.verify.policy.deciding`, the one
+    # definition, over `courant.verify.applicability`'s `applies` for each registry entry of
+    # `courant.verify.kinds`): a law where its conditions hold, a contract where its criterion is
+    # written and the solver stops on it, a rule of practice only on a case whose fingerprint is
+    # in the measured envelope (`courant/data/envelope.json`). In zone 2 a rule of practice that
+    # would reject caps a provisional accept at `insufficient` (`practice_unmeasured`) and never
+    # rejects. A run with no case directory is not assessed: every check decides as before.
+    # Held behind the flag at 0.8.0 (S, 25 Nov 2026); promoted at 1.0.0 (D5).
+    DECIDE_APPLICABILITY: "1.0.0",
+    # TRD APL-5, APL-6 (T-COVERAGE-SCHEMA; D5, D7): the verdict states its coverage
+    # (`advisories`, `coverage`, a two-bar reason's `bar`, a contract reason's criterion), read
+    # from `decide.applicability`'s decision; it changes no verdict. Promoted with it.
+    VERDICT_COVERAGE: "1.0.0",
+    # TRD VER-5.18, VER-28 (P-BANNER-DEPTH; T-IN-VERSION): a provisional accept whose OpenFOAM
+    # fork or version could not be read is `insufficient`, `unread_version` (RRD RM-42). A named
+    # GATE-13 exception, promoted on its re-judge record (`scripts/version_rejudge.py`).
+    VERSION_UNREAD: "1.0.0",
+    # TRD ADP-1 as amended, VER-28 (P-BANNER-DEPTH): the banner is looked for in the log's first
+    # `forks.BANNER_SCAN` characters, after a cluster's preamble too. A named GATE-13 exception,
+    # promoted with `version.unread`.
+    BANNER_DEPTH: "1.0.0",
+    # TRD VER-23 as amended (T-FOAMGUARD-2; R-IN-1): foamlib reads in linear time and answers as
+    # 1.7.10 answers (`courant.case.foamlinear`), so a list cut mid-write gives a verdict. A named
+    # GATE-13 exception (a measured hang, the review of 0.7.0's A6-1).
+    FOAM_LINEAR: "1.0.0",
+    # TRD §32, ARC-15 amended (T-GATE-SCHEMA, T-VER-TIER's D3 tiers): the verdict states
+    # `run.tier` and `zone` (`courant.verify.verdict2`).
+    VERDICT_TIER: "1.0.0",
+    # TRD VER-24 (T-IN-LOGFIND): the solver log found by its content, not its name.
+    LOG_BY_CONTENT: "1.0.0",
+    # TRD VER-25 (T-IN-REFUSE): an archive given as a path is refused with one line.
+    INPUT_ARCHIVE: "1.0.0",
+    # TRD VER-26 (T-IN-REFUSE): a collated decomposition is insufficient (VER-5.20).
+    CASE_COLLATED: "1.0.0",
+    # TRD VER-27 (T-IN-REFUSE): a case whose dictionaries could not be parsed is never accepted
+    # (VER-5.21).
+    CASE_UNREAD_DICT: "1.0.0",
+    # TRD GATE-16 (T-IN-SAY): every non-accept says what to change or what is missing.
+    SAY_ACTIONS: "1.0.0",
+    # TRD VER-29 (T-IN-SAY): a limit the gate hits is printed.
+    SAY_LIMITS: "1.0.0",
+    # TRD APL-8, amended (T-VER-TABLES): the solver tables looked up by (fork, version); a pair
+    # with no generated table answers unknown, never v2406's.
+    SOLVERS_BY_PAIR: "1.0.0",
+    # TRD ADP-12 (T-VER-TEXT): user text names the OpenFOAM version read.
+    TEXT_VERSION_READ: "1.0.0",
 }
 
-#: {name: the minor release it ships in behind `--checks next`}. At 0.8.0 it holds
-#: `decide.applicability` with `verdict.coverage` (opt-in, S, 25 Nov 2026) and the four names
-#: RM-40 did not measure, each tagged "0.8.0", the release it ships in behind the flag, until
-#: measured. A name added after 0.8.0 ships behind the flag in 0.9.0, tagged "0.9.0", and is on
-#: by default from the minor after it.
+#: {name: the minor release it ships in behind `--checks next`}. At 1.0.0 it holds the six
+#: names GATE-17 keeps behind the flag until each is measured, each tagged "1.0.0". A name added
+#: after 1.0.0 ships behind the flag in 1.1.0, tagged "1.1.0", and is on by default from the
+#: minor after it.
 NEXT: dict[str, str] = {
-    # Held behind the flag at 0.8.0 (S, 25 Nov 2026): `decide.applicability`, on the internal
-    # re-judging of rebuilt published runs outside the envelope (it accepted runs the default
-    # rejects), and `verdict.coverage`, which states the applicability decision and writes
-    # nothing without it (`pipeline`: coverage is built from the decision). TRD APL-3's
-    # amendment (a steady solve's convergence is a law) is part of the first.
-    # TRD APL-3, APL-4 (T-APPLIES-1; docs/specs/spec-applicability.md D3, D4, D6, D10): every
-    # finding and verification result is asked whether it may decide this run
-    # (`courant.verify.policy.deciding`, the one definition, over `courant.verify.applicability`'s
-    # `applies` for each registry entry of `courant.verify.kinds`): a law where its conditions
-    # hold, a contract where its criterion is written and the solver stops on it, a rule of
-    # practice only on a case whose fingerprint is in the measured envelope
-    # (`courant/data/envelope.json`, the seven certification families). VER-5.3, VER-5.4 and the
-    # Trust Grade count only what decides; the rest is an advisory, kept on the pipeline's
-    # result for T-COVERAGE-SCHEMA. A run with no case directory is not assessed: every check
-    # decides as today. `cfl.steady` and `physics.laminar_unstable.regime` are, under it, the
-    # `applies` of their checks rather than their own suppression of the finding. A behaviour of
-    # the policy, on every verdict path: under the default nothing is read for it.
-    DECIDE_APPLICABILITY: "0.8.0",
-    # TRD APL-5, APL-6 (T-COVERAGE-SCHEMA; docs/specs/spec-applicability.md D5, D7): the verdict
-    # states its coverage. `courant.verdict/2` gains two optional top-level fields, `advisories`
-    # (each rule of practice that found something and did not decide, with its value, threshold
-    # and why) and `coverage` (the fingerprint, the zone, what decided and what abstained with
-    # its reason, the gate's own reading), and a two-bar reason its `bar`, a contract reason the
-    # criterion it cites and the residual line that misses it (`courant.verify.coverage`). Read
-    # from `decide.applicability`'s decision and the reading check's reading: it changes no
-    # verdict, no rule and no other byte, and the renderers say what an accept rests on. A
-    # behaviour of the verdict's document: under the default neither field is written.
-    VERDICT_COVERAGE: "0.8.0",
-    # Held behind the flag at 0.8.0 (S, 25 Nov 2026): each was merged after RRD RM-40's
-    # freeze, so RM-40 did not measure it; promoted once it is measured.
-    # TRD VER-23 (T-FOAMGUARD-2): foamlib reads in linear time and answers as 1.7.10 answers
-    # (`courant.case.foamlinear`): a list cut mid-write, a typo in a list or deep nesting, on
-    # which 1.7.10 hangs, fails with foamlib's own error and is said. A behaviour of every reader
-    # that hands a file to foamlib, switched by `foamguard.guarded(linear=...)`: under the default
-    # foamlib is 1.7.10 as it ships, answers and time, and such a file hangs as in 0.7.0. Behind
-    # the flag for 0.8.0 (GATE-13, the work order's acceptance item 5), on by default at the
-    # minor after.
-    FOAM_LINEAR: "0.8.0",
-    # TRD VER-5.18 (P-BANNER-DEPTH; S's go of 23 Nov 2026): a provisional accept whose OpenFOAM
-    # fork or version could not be read (`courant.forks.SolverVersion.measured` None: no banner
-    # in the log's first `forks.BANNER_SCAN` characters and no file the run wrote naming one, or
-    # a banner naming only one of the two) is `insufficient`, `unread_version`: an unread version
-    # is not the measured set (RRD RM-42: under `next` 6 such accepts of v2412 runs). A behaviour
-    # of the policy (`policy.apply_version`), asked by the pipeline after VER-5.10. A new rule
-    # that turns an accept into insufficient, so behind the flag (GATE-13): under the default an
-    # unread version is judged as in 0.7.0, with its not-checked line.
-    VERSION_UNREAD: "0.8.0",
-    # TRD ADP-1, amended (P-BANNER-DEPTH, RRD RM-42): the banner is looked for wherever it is in
-    # the log's first `forks.BANNER_SCAN` characters, after a cluster's preamble too, not only in
-    # its first `forks.LOG_HEAD`; and the banner's `nProcs` and `Exec :` program are read from
-    # its own lines when the log's first `forks.NPROCS_HEAD` characters hold none (the fork and
-    # version, the compute audit's core-hours, the convergence block's ranks and solver). A
-    # behaviour of the reader (`forks.read`, `forks.nprocs`, `forks.exec_program` with `deep=`).
-    # The same reading gives the fingerprint's fork (P-FINGERPRINT-FORK-DEPTH: `fingerprint`'s
-    # `deep=`, so the fingerprint and the version line read one banner; a fork read there that is
-    # not `esi-v2406` places a case outside the measured envelope, as at the head) and ranks a
-    # case directory's logs (P-TAIL-BANNER-DEPTH: `courant.cli.tail`, a head with no `Exec :`
-    # line ranked from the banner `forks.banner(deep=True)` finds).
-    # Behind the flag (GATE-13): once read, an unmeasured version past 64 KB turns a default
-    # accept into insufficient under VER-5.10, and RM-42 measured no default false accept it
-    # would fix (7 of 8 rejected, 1 insufficient). Under the default the banner is read as in
-    # 0.7.x, byte for byte.
-    BANNER_DEPTH: "0.8.0",
+    # Held behind the flag at 1.0.0 (TRD GATE-17; S, 27 Nov and 1 Dec 2026), each tagged "1.0.0",
+    # the release it ships in behind the flag, and promoted once measured.
     # TRD APL-13, design D11 (T-BASELINE-1): `courant spec init` drafts the reference's numerics
     # as SPEC-12 bounds that say "no looser than the reference" (`courant.spec.baseline`): each
     # solved field's linear-solver `tolerance` and `relTol`, `residualControl` and relaxation
@@ -476,8 +495,31 @@ NEXT: dict[str, str] = {
     # (VER-5.7) citing the key, the reference's bound and the run's value. So a run outside the
     # envelope, where the rules of practice abstain (APL-3), still has its numerics judged when
     # it has a reference. A behaviour of the drafter and of conformance: under the default
-    # nothing is drafted and a baseline item is not checked (VER-5.9), never passed.
-    SPEC_BASELINE: "0.8.0",
+    # nothing is drafted and a baseline item is not checked (VER-5.9), never passed. Behind the
+    # flag in 0.8.0 (merged after RM-40's freeze) and in 1.0.0 until RRD RM-41 measures it;
+    # re-tagged "1.0.0" by the minor-bump rule.
+    SPEC_BASELINE: "1.0.0",
+    # TRD VER-30, part 1 (T-GATE-READERS-1): the reader gaps of RRD RM-40's arm A. A reading fix
+    # can turn `insufficient` into accept, and D5 names no flip to accept, so it is measured
+    # (P-REGION-FIELDS) before it is promoted.
+    READER_RM40_GAPS: "1.0.0",
+    # TRD VER-30, part 2 (T-GATE-READERS-2): rhoCentralFoam's Courant line, a log's sections;
+    # measured (P-LOG-SECTIONS) before it is promoted, as part 1.
+    LOG_CENTRAL_COURANT: "1.0.0",
+    # TRD VER-31 (T-GATE-INITFIELD): the starting field of an adaptive run held to the case's
+    # own inlet and freestream speeds. A new check that can lower a verdict.
+    INITIAL_FIELD_BOUND: "1.0.0",
+    # TRD ADP-3's bar, GATE-4 (T-VER-UNRECOGNISED): the recognised-fraction bar
+    # (`unrecognised_log`). A new check that can lower a verdict.
+    LOG_UNRECOGNISED: "1.0.0",
+    # TRD VER-32 (T-CFL-FIRST): `cfl.absurd_at_start` reads the judged solver's own first Courant
+    # number, the first one of the judged section's series (`courant.cli.tail.solver_section`,
+    # the one rule), whatever another application or a child process printed before it; a log
+    # that does not show the solver's start (a window of a run) is judged by 0.8.0's rule.
+    # A behaviour of the checker (`courant.diagnosis.checkers.CourantChecker`). Held at 1.0.0
+    # (S, 1 Dec 2026): it rejects a healthy startup spike after a Courant-less first step
+    # (T-CFL-FIRST-2 follows).
+    CFL_FIRST_OWN: "1.0.0",
 }
 
 if not PROMOTE_MASS_FLUX_PHI:                  # RM-37 refuted: VER-18 stays behind the flag
@@ -485,18 +527,28 @@ if not PROMOTE_MASS_FLUX_PHI:                  # RM-37 refuted: VER-18 stays beh
     del PROMOTED[MASS_FLUX_PHI]
 
 
+def _release(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in tag.split("."))
+
+
 def enabled(name: str, mode: str = "default") -> bool:
-    """Whether a finding enters the verdict, or a behaviour runs, under this mode."""
+    """Whether a finding enters the verdict, or a behaviour runs, under this mode: under `next`
+    everything; by default what is not in `NEXT`; under `0.8.0` (GATE-17) what 0.8.0's default
+    ran, so neither a name in `NEXT` nor one promoted after 0.8.0 (its `PROMOTED` tag)."""
     if mode not in MODES:
         raise ValueError(f"--checks is one of {', '.join(MODES)}, not {mode!r}")
-    return mode == "next" or name not in NEXT
+    if mode == "next":
+        return True
+    if name in NEXT:
+        return False
+    return mode == "default" or name not in PROMOTED or _release(PROMOTED[name]) <= _release(mode)
 
 
 def only_enabled(finding_set, mode: str = "default"):
     """The findings that enter the verdict under this mode, in their order."""
     from courant.diagnosis.findings import FindingSet
 
-    if mode == "next" or not NEXT:
+    if mode == "next" or (mode == "default" and not NEXT):
         enabled("", mode)                     # still refuse an unknown mode
         return finding_set
     return FindingSet([f for f in finding_set if enabled(f.id, mode)])

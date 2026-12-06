@@ -426,8 +426,9 @@ def regime_of(config, solver: str | None, clock: Clock,
         by_config = "steady" if config.marches_to_steady_state(checks) else "transient"
         lts = by_config == "steady" and not config.is_steady(checks)
     by_solver = None
-    if solver and solvers.is_known(solver, checks):
-        by_solver = "steady" if solvers.is_steady(solver, checks) else "transient"
+    pair = getattr(config, "pair", None)            # the run's (fork, version), APL-8
+    if solver and solvers.is_known(solver, checks, pair=pair):
+        by_solver = "steady" if solvers.is_steady(solver, checks, pair=pair) else "transient"
     conflict = None
     if by_config and by_solver and by_config != by_solver and not lts:
         conflict = {"config": by_config, "solver": by_solver}

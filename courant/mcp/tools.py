@@ -4,31 +4,112 @@ Read-only by construction (MCP-4): no tool writes a file, runs a process or
 opens a socket. Paths are confined to the roots the user allows (MCP-3): the paths a tool is
 given, every file its readers open under them, and every link in the case
 (`courant.case.reads.confined`).
+
+A tool that cannot do its work raises (MCP-8): `Refused` with the sentence the CLI prints for the
+same input, or `OutsideRoot`; the server answers either with an MCP error result (`isError`),
+never with a success holding `{"error": ...}`. Each tool calls the CLI command's own function.
+
+Each tool that reads a case reads it as `courant verify` does, in a child process ended at the
+time limit (`courant.verify.limit.run_limited`, MCP-5 and GATE-10 as amended): `timeout` seconds,
+0 or None for none (read in this process). A reading ended at the limit raises `PastLimit`, whose
+message is the CLI's sentence (`limit.TimedOut.sentence`). The server passes its limit; called
+as plain functions the tools take none unless given one, as `verify_batch` does.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 # `tools.Confinement` and `tools.OutsideRoot` are where the server and its callers find them.
-from courant.case.reads import Confinement, OutsideRoot, confined  # noqa: F401
+from courant.case.reads import Confinement, OutsideRoot, confined
+from courant.verify import limit
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _schema_error(schema: int) -> dict | None:
+class Refused(Exception):
+    """The tool could not do its work: an input it cannot read or judge (MCP-8). The message is
+    the CLI's sentence for the same input, without the command's name."""
+
+
+class PastLimit(Refused):
+    """The reading did not finish within the time limit and was ended (MCP-5): no answer. The
+    message is the sentence `courant verify` prints after its name (`limit.TimedOut.sentence`)."""
+
+
+def _schema_check(schema: int) -> None:
     from courant.verify.verdict2 import SCHEMAS
 
     if schema not in SCHEMAS:
-        return {"error": f"schema must be 1 or 2, not {schema!r}: 2 is courant.verdict/2 (the "
-                         "default), 1 is courant.verdict/1, kept for one minor release"}
-    return None
+        raise Refused(f"schema must be 1 or 2, not {schema!r}: 2 is courant.verdict/2 (the "
+                      "default), 1 is courant.verdict/1, kept through 1.x")
+
+
+def _seconds(timeout: float | None) -> float | None:
+    """`timeout` as the limit of one reading, or `Refused`: a number of seconds, 0 or more (0 or
+    None: no limit), as `--timeout` takes it (`limit.checked`)."""
+    if timeout is None:
+        return None
+    try:
+        return limit.checked(timeout)
+    except ValueError as exc:
+        raise Refused(f"timeout {exc}") from None
+
+
+def _confined_call(confine: Confinement, tree: Path | None, fn: Callable[..., Any],
+                   args: tuple) -> Any:
+    """`fn(*args)` with every case file it reads held to the roots (MCP-3); in the reading child,
+    so the confinement is entered where the reading runs."""
+    if tree is None:
+        return fn(*args)
+    with confined(confine, tree):
+        return fn(*args)
+
+
+def _read_limited(confine: Confinement, tree: Path | None, timeout: float | None,
+                  fn: Callable[..., Any], *args: Any, root: Path) -> Any:
+    """The one route of a case tool into the reading child: `fn(*args)`, confined to `tree`, in
+    `limit.run_limited` ended at `timeout` (0 or None: here, no limit). Its answer, the exception
+    it raised, or `PastLimit` naming the last file read relative to `root` (the run)."""
+    seconds = _seconds(timeout)
+    got = limit.run_limited(_confined_call, (confine, tree, fn, args), seconds, root=root)
+    if isinstance(got, limit.TimedOut):
+        raise PastLimit(got.sentence())
+    return got
+
+
+def _run_root(target: Path) -> Path:
+    """What a timeout names files relative to: the case directory, or a log's directory (as
+    `courant verify` names them)."""
+    from courant.case.reads import is_dir
+
+    return target if is_dir(target) else target.parent
+
+
+def _verdict_of(target: Path, sidecar: Path | None, spec_path: Path | None,
+                spec_sha256: str | None, schema: int, checks: str, log: Path | None) -> dict:
+    """The verdict `courant verify` reads (`from_path` with `--checks` and `--log`, then the
+    specification), as the JSON `--json` prints."""
+    from courant.verify import InputError, verify_path
+    from courant.verify.verdict2 import in_schema
+
+    try:
+        verdict = verify_path(target, sidecar, spec=spec_path, spec_locked_sha256=spec_sha256,
+                              checks=checks, log=log)
+    except InputError as exc:
+        raise Refused(str(exc)) from exc
+    return json.loads(in_schema(verdict, schema).to_json())
 
 
 def verify_run(path: str, case_json: str | None = None, spec: str | None = None,
-               spec_sha256: str | None = None, schema: int = 2, *, confine: Confinement) -> dict:
+               spec_sha256: str | None = None, schema: int = 2, log: str | None = None,
+               checks: str = "default", timeout: float | None = None, *,
+               confine: Confinement) -> dict:
     """Verify a completed simulation (a case directory or a solver log).
 
     Returns the verdict JSON (schema courant.verdict/2 by default, courant.verdict/1 with
@@ -38,21 +119,28 @@ def verify_run(path: str, case_json: str | None = None, spec: str | None = None,
     case, and a case that set up a different problem is rejected however well it ran. A log
     still being written (no `End` yet, no fatal error) is insufficient
     (`insufficient.truncated_log`, VER-5.16), never a crash.
-    """
-    from courant.verify import InputError, verify_path
-    from courant.verify.verdict2 import in_schema
 
-    if (bad := _schema_error(schema)) is not None:
-        return bad
+    `log`, `checks` and `timeout` are `courant verify`'s `--log`, `--checks` and `--timeout`
+    (MCP-7), read by the same code: the solver log of the case directory `path`, wherever it is
+    inside the roots; the checks mode; the limit on the reading (`PastLimit` past it).
+    """
+    from courant.cli.commands.verify import checks_problem
+    from courant.verify import verify_path  # noqa: F401 - imported here, before the child forks
+
+    _schema_check(schema)
+    if (problem := checks_problem(checks)) is not None:
+        raise Refused(problem)
+    if spec_sha256 and not spec:                        # as the CLI refuses it (MCP-8)
+        raise Refused("spec_sha256 needs spec: the hash a specification was locked at checks "
+                      "nothing without the specification (courant verify: --spec-sha256 needs "
+                      "--spec)")
+    _seconds(timeout)
     target = confine.check(path)
     sidecar = confine.check(case_json) if case_json else None
     spec_path = confine.check(spec) if spec else None
-    try:
-        with confined(confine, target):
-            verdict = verify_path(target, sidecar, spec=spec_path, spec_locked_sha256=spec_sha256)
-    except InputError as exc:
-        return {"error": str(exc)}
-    return json.loads(in_schema(verdict, schema).to_json())
+    log_path = confine.check(log) if log else None
+    return _read_limited(confine, target, timeout, _verdict_of, target, sidecar, spec_path,
+                         spec_sha256, schema, checks, log_path, root=_run_root(target))
 
 
 #: GATE-5 / SB-18: said with every score, because the score is advice and not a certification.
@@ -65,9 +153,30 @@ _SCORED = {"outcome", "executed", "executed_source", "reported_success", "silent
            "unverified_success"}
 
 
+def _scored(target: Path, spec_path: Path, spec_sha256: str | None,
+            reported_success: bool | None, schema: int) -> dict:
+    """`score_agent_output`'s reading and score, in the reading child."""
+    from courant.verify import InputError, from_path, verify_inputs, with_spec
+    from courant.verify.schema import executed_in_log, outcome_of
+    from courant.verify.verdict2 import in_schema
+
+    try:
+        inputs = with_spec(from_path(target), spec_path, spec_sha256)
+        verdict = verify_inputs(inputs)
+    except InputError as exc:
+        raise Refused(str(exc)) from exc
+    executed = executed_in_log(inputs.log_text, inputs.checks, given=inputs.exit_code)
+    scored = outcome_of(verdict, executed=executed,
+                        executed_source="agent_log", reported_success=reported_success
+                        ).model_dump(include=_SCORED)
+    return {"advisory": True, "note": ADVISORY,
+            "verdict": json.loads(in_schema(verdict, schema).to_json()),
+            "task_class": scored["outcome"], **scored}
+
+
 def score_agent_output(case: str, spec: str, spec_sha256: str | None = None,
                        reported_success: bool | None = None, schema: int = 2, *,
-                       confine: Confinement) -> dict:
+                       confine: Confinement, timeout: float | None = None) -> dict:
     """Judge an agent's finished case against the task it was given (GATE-5). Advisory.
 
     `case` is the case directory the agent left, its own log included; `spec` is the task
@@ -78,65 +187,162 @@ def score_agent_output(case: str, spec: str, spec_sha256: str | None = None,
     `unverified_success` (it executed, you reported success, and `task_class` is insufficient: an
     insufficient verdict, or an accept on any basis but `validity+conformance`). Read-only.
     """
-    from courant.verify import InputError, from_path, verify_inputs, with_spec
-    from courant.verify.schema import executed_in_log, outcome_of
-    from courant.verify.verdict2 import in_schema
+    import courant.verify.schema  # noqa: F401 - imported here, before the child forks
 
-    if (bad := _schema_error(schema)) is not None:
-        return bad
+    _schema_check(schema)
     target = confine.check(case)
     spec_path = confine.check(spec)
-    try:
-        with confined(confine, target):
-            inputs = with_spec(from_path(target), spec_path, spec_sha256)
-            verdict = verify_inputs(inputs)
-    except InputError as exc:
-        return {"error": str(exc)}
-    executed = executed_in_log(inputs.log_text, inputs.checks, given=inputs.exit_code)
-    scored = outcome_of(verdict, executed=executed,
-                        executed_source="agent_log", reported_success=reported_success
-                        ).model_dump(include=_SCORED)
-    return {"advisory": True, "note": ADVISORY,
-            "verdict": json.loads(in_schema(verdict, schema).to_json()),
-            "task_class": scored["outcome"], **scored}
+    return _read_limited(confine, target, timeout, _scored, target, spec_path, spec_sha256,
+                         reported_success, schema, root=_run_root(target))
 
 
-def check_convergence(path: str, transient_average: bool = False, *, confine: Confinement) -> dict:
-    """Where a run's monitored answer stopped changing, and what the rest of the run cost.
-
-    `path` is a case directory with function-object output under postProcessing/, or a log.
-    Read-only. Returns the status (PASS, WARN, FAIL or NOT_ASSESSABLE), the stopping step,
-    the change after it, and the iterations, wall clock and core-hours spent after it; or
-    `{"error": ...}` when the run at `path` cannot be read (GATE-10: in words, never an internal
-    error).
-    """
+def _converged(target: Path, transient_average: bool) -> dict:
+    """`check_convergence`'s reading, in the reading child."""
     from courant.converge import Options, convergence_path, summary
     from courant.verify import InputError
 
-    target = confine.check(path)
     try:
-        with confined(confine, target):
-            conv = convergence_path(target, None, Options(transient_average=transient_average))
+        conv = convergence_path(target, None, Options(transient_average=transient_average))
     except InputError as exc:                           # an input, as verify_run says it
-        return {"error": str(exc)}
+        raise Refused(str(exc)) from exc
     out = summary(conv)
     out["messages"] = [f.message for f in conv.findings if f.severity in ("WARN", "FAIL") and f.message]
     return out
 
 
-def explain_code(code: str) -> dict:
-    """What a failure-mode code means, and the usual correction (a suggestion only)."""
-    from courant.diagnosis.kb_data import build_default_kb
-    from courant.taxonomy import TAXONOMY
+def check_convergence(path: str, transient_average: bool = False, *, confine: Confinement,
+                      timeout: float | None = None) -> dict:
+    """Where a run's monitored answer stopped changing, and what the rest of the run cost.
 
-    entry = TAXONOMY.get(code)
+    `path` is a case directory with function-object output under postProcessing/, or a log.
+    Read-only. Returns the status (PASS, WARN, FAIL or NOT_ASSESSABLE), the stopping step,
+    the change after it, and the iterations, wall clock and core-hours spent after it. A run at
+    `path` that cannot be read is refused in words (GATE-10: never an internal error; MCP-8).
+    """
+    import courant.converge  # noqa: F401 - imported here, before the child forks
+
+    target = confine.check(path)
+    return _read_limited(confine, target, timeout, _converged, target, transient_average,
+                         root=_run_root(target))
+
+
+def _preflighted(target: Path, sidecar: Path | None) -> dict:
+    """`preflight`'s reading, in the reading child."""
+    from courant.verify.ingest import InputError
+    from courant.verify.preflight import preflight_path
+
+    try:
+        found = preflight_path(target, sidecar)
+    except OutsideRoot:                                 # an OSError, refused as MCP-3 says it
+        raise
+    except (InputError, OSError, ValueError) as exc:    # as `courant preflight` says them
+        raise Refused(str(exc)) from exc
+    return json.loads(found.to_json())
+
+
+def preflight(path: str, case_json: str | None = None, *, confine: Confinement,
+              timeout: float | None = None) -> dict:
+    """The setup check before a solve (`courant preflight --json`'s document, PRE-1): a case
+    directory's tolerances, relaxation, boundaries, units and mesh, judged before the solver
+    spends anything. No log is read. Read-only."""
+    import courant.verify.preflight  # noqa: F401 - imported here, before the child forks
+
+    target = confine.check(path)
+    sidecar = confine.check(case_json) if case_json else None
+    return _read_limited(confine, target, timeout, _preflighted, target, sidecar,
+                         root=_run_root(target))
+
+
+def _spec_checked(spec_path: Path, spec_sha256: str | None, target: Path | None) -> dict:
+    """`spec_check`'s reading, in the reading child."""
+    from courant.spec.command import Refused as SpecRefused
+    from courant.spec.command import checked
+
+    try:
+        found = checked(None if target is None else str(target), str(spec_path), spec_sha256)
+    except SpecRefused as exc:
+        raise Refused(str(exc)) from exc
+    return {"status": found.status, "binding": not found.unconfirmed,
+            "spec_sha256": found.sha, "locked_sha256": found.locked,
+            "items": len(found.spec.items), "invalid": list(found.invalid),
+            "conformance": (None if found.block is None
+                            else found.block.model_dump(mode="json"))}
+
+
+def spec_check(spec: str, spec_sha256: str | None = None, case: str | None = None, *,
+               confine: Confinement, timeout: float | None = None) -> dict:
+    """`courant spec check`: is `case` the problem `spec` (courant.spec/1) asks for, every named
+    value compared to the case as set up, before or after its run? The case's own solver log is
+    read for its OpenFOAM version and fingerprint, never for the run's values. With no
+    `case`, the specification alone: read, hashed, held to `spec_sha256` and to SPEC-9.
+
+    Returns `status` (`conforms`, `does_not_conform`, `not_fully_checked`,
+    `specification_changed`, `specification_impossible`, or `valid` with no case), `binding`
+    (False for an extracted specification nobody confirmed: a mismatch then only makes a verdict
+    insufficient), `spec_sha256`, `locked_sha256`, `items`, `invalid` (SPEC-9's reasons) and
+    `conformance` (`courant spec check --json`'s block; None with no case)."""
+    import courant.spec.command  # noqa: F401 - imported here, before the child forks
+
+    spec_path = confine.check(spec)
+    target = confine.check(case) if case is not None else None
+    return _read_limited(confine, target, timeout, _spec_checked, spec_path, spec_sha256, target,
+                         root=spec_path.parent if target is None else _run_root(target))
+
+
+def _drafted(target: Path) -> dict:
+    """`draft_spec`'s reading, in the reading child."""
+    from courant.spec.command import Refused as SpecRefused
+    from courant.spec.command import drafted
+
+    try:
+        text = drafted(str(target)).to_json()
+    except SpecRefused as exc:
+        raise Refused(str(exc)) from exc
+    return {"spec": json.loads(text), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+def draft_spec(reference_case: str, *, confine: Confinement,
+               timeout: float | None = None) -> dict:
+    """`courant spec init`'s draft of the reference case a task is written against: `spec`, the
+    courant.spec/1 document, and `sha256`, the hash the file `courant spec init -o` writes would
+    have (the lock). Writes nothing: review the draft, save it, and lock it."""
+    import courant.spec.command  # noqa: F401 - imported here, before the child forks
+
+    target = confine.check(reference_case)
+    return _read_limited(confine, target, timeout, _drafted, target, root=_run_root(target))
+
+
+def version() -> dict:
+    """The gate's version and the OpenFOAM versions it supports: each (fork, version) pair its
+    error rates were measured on, with its tier (1: measured)."""
+    from courant import __version__, forks
+
+    seen = [forks.SolverVersion(fork, ver) for fork, ver in sorted(forks.MEASURED)]
+    return {"courant_version": __version__,
+            "supported_versions": [{"fork": s.fork, "version": s.version, "label": s.label,
+                                    "tier": s.tier} for s in seen]}
+
+
+def explain_code(code: str) -> dict:
+    """What an id a verdict cites means, what to change, and what is not checked: a reason code
+    (`cfl.max`, `cfl.max@own`), an `insufficient.*` code, a rule id (`VER-5.10`) or a failure-mode
+    code (`NUM.CFL_VIOLATION`). The registry's entry, as `courant explain CODE --json` prints it,
+    with `what_to_change` (the sentence `courant explain` prints); a failure-mode code also with
+    its `typical_corrections` (suggestions only) and `certified_on_real_output`. An unknown code
+    is refused with the nearest ids."""
+    from courant.verify import codes
+
+    entry = codes.lookup(code)
     if entry is None:
-        return {"error": f"unknown code {code!r}", "known": sorted(TAXONOMY)}
-    kb = build_default_kb().get(code)
-    fixes = [f.description for f in kb.canonical_fixes] if kb else []
-    return {"code": code, "name": entry.title, "description": entry.summary,
-            "typical_corrections": fixes,
-            "certified_on_real_output": code in certified_codes()}
+        raise Refused(f"no code {code!r}; nearest: {', '.join(codes.nearest(code))}")
+    out = {**entry.to_dict(), "what_to_change": entry.action_text}
+    if entry.family == codes.TAXONOMY:
+        from courant.diagnosis.kb_data import build_default_kb
+
+        kb = build_default_kb().get(entry.id)
+        out["typical_corrections"] = [f.description for f in kb.canonical_fixes] if kb else []
+        out["certified_on_real_output"] = entry.id in certified_codes()
+    return out
 
 
 def _parse_certified_codes(text: str) -> set[str]:

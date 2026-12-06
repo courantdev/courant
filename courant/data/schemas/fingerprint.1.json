@@ -1,0 +1,154 @@
+{
+ "$id": "urn:courant:fingerprint:1",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "TRD APL-2. The kind of OpenFOAM case a run is, read as its solver reads it (courant.case.fingerprint). A fact not read is \"unknown\" and is listed under unknown with the file it would have come from.",
+ "properties": {
+  "application": {
+   "type": "string"
+  },
+  "finite_area": {
+   "oneOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "const": "unknown"
+    }
+   ]
+  },
+  "fork": {
+   "type": "string"
+  },
+  "interfaces": {
+   "oneOf": [
+    {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    {
+     "const": "unknown"
+    }
+   ]
+  },
+  "mesh": {
+   "enum": [
+    "static",
+    "moving",
+    "topology_change",
+    "overset",
+    "unknown"
+   ]
+  },
+  "mesh_type": {
+   "type": "string"
+  },
+  "models": {
+   "oneOf": [
+    {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    {
+     "const": "unknown"
+    }
+   ]
+  },
+  "phases": {
+   "oneOf": [
+    {
+     "minimum": 0,
+     "type": "integer"
+    },
+    {
+     "const": "unknown"
+    }
+   ]
+  },
+  "regions": {
+   "oneOf": [
+    {
+     "minimum": 0,
+     "type": "integer"
+    },
+    {
+     "const": "unknown"
+    }
+   ]
+  },
+  "schema": {
+   "const": "courant.fingerprint/1"
+  },
+  "source": {
+   "enum": [
+    "case",
+    "view"
+   ]
+  },
+  "time_marching": {
+   "enum": [
+    "steady",
+    "transient_fixed",
+    "transient_controlled",
+    "lts",
+    "pseudo_steady",
+    "unknown"
+   ]
+  },
+  "turbulence": {
+   "enum": [
+    "laminar",
+    "RAS",
+    "LES",
+    "none",
+    "mixed",
+    "unknown"
+   ]
+  },
+  "turbulence_model": {
+   "type": "string"
+  },
+  "unknown": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "fact": {
+      "type": "string"
+     },
+     "file": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "fact",
+     "file"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  }
+ },
+ "required": [
+  "schema",
+  "source",
+  "application",
+  "fork",
+  "time_marching",
+  "mesh",
+  "mesh_type",
+  "phases",
+  "regions",
+  "finite_area",
+  "models",
+  "interfaces",
+  "turbulence",
+  "turbulence_model",
+  "unknown"
+ ],
+ "title": "courant.fingerprint/1",
+ "type": "object"
+}

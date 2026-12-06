@@ -70,13 +70,17 @@ MODEL_ENDPOINTS = model_endpoints.MODEL_ENDPOINTS
 #: The one place a verdict-path module starts processes: `courant verify --batch --jobs N` runs
 #: this same verifier in a pool of worker processes. It is opt-in (the default is one), and what
 #: the workers run is the verifier, never a solver.
-PROCESS_ALLOWED = {"courant.verify.batch": ("multiprocessing", "concurrent.futures")}
+PROCESS_ALLOWED = {"courant.verify.batch": ("multiprocessing", "concurrent.futures"),
+                   # GATE-10: the reading child the time limit ends, which runs the verifier
+                   "courant.verify.limit": ("multiprocessing",)}
 
 #: Packages whose every module hands a verdict on, or decides one.
 VERDICT_PACKAGES = ("verify", "gate", "mcp", "record", "live")
-#: Commands that read a run and print what they found.
+#: Commands that read a run and print what they found, and `explain`, which prints what a code
+#: in a verdict means: it reads only the package, so it is held to the verdict's path too; and
+#: `history`, which lists the verdicts records hold (REC-3).
 VERDICT_COMMANDS = ("verify", "gate", "tour", "live", "mcp", "preflight", "convergence", "audit",
-                    "precheck", "report")
+                    "precheck", "report", "explain", "history")
 #: Commands whose purpose is to reach a model or the network, and which say so (NETWORK.md).
 MAY_REACH_OUT = ("ctest", "spec", "doctor", "update")
 
@@ -374,7 +378,8 @@ def test_no_module_in_the_verdict_path_imports_a_network_library():
 
 def test_no_module_in_the_verdict_path_starts_a_process():
     """Courant never runs a solver: the verdict's path starts no process, except the pool of
-    workers `--jobs` asks for, which runs the verifier itself."""
+    workers `--jobs` asks for and the reading child the time limit ends (GATE-10), each of which
+    runs the verifier itself."""
     def rule(name, src, pkg):
         allowed = PROCESS_ALLOWED.get(name, ())
         return [r for r in reaches(src, name, PROCESS_LIBRARIES, is_package=pkg)
@@ -386,6 +391,9 @@ def test_no_module_in_the_verdict_path_starts_a_process():
     # the allowance is used: if batch.py stops needing it, it goes
     batch = (PKG / "verify" / "batch.py").read_text()
     assert reaches(batch, "courant.verify.batch", PROCESS_LIBRARIES), \
+        "PROCESS_ALLOWED names a module that no longer starts processes: remove it"
+    limit = (PKG / "verify" / "limit.py").read_text()
+    assert reaches(limit, "courant.verify.limit", PROCESS_LIBRARIES), \
         "PROCESS_ALLOWED names a module that no longer starts processes: remove it"
 
 

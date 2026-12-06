@@ -164,12 +164,9 @@ class PrecheckSummary(BaseModel):
         return canonical_json(self.model_dump(mode="json", by_alias=True))
 
 
-def render_summary_md(doc: dict) -> str:
-    """summary.md, from summary.json's document alone."""
-    from courant.verify import about
-    from courant.verify.render import _md_name
-
-    rows = doc["runs"]
+def counts_line(rows: list[dict]) -> str:
+    """The counts of summary.json's rows, as summary.md and `courant precheck`'s last line give
+    them (VER-10)."""
     n = len(rows)
     count = {w: sum(1 for r in rows if r["verdict"] == w)
              for w in ("accept", "reject", "insufficient")}
@@ -178,6 +175,16 @@ def render_summary_md(doc: dict) -> str:
             f"{count['insufficient']} of {n} insufficient")
     if unreadable:
         line += f" ({unreadable} of {n} could not be read)"
+    return line
+
+
+def render_summary_md(doc: dict) -> str:
+    """summary.md, from summary.json's document alone."""
+    from courant.verify import about
+    from courant.verify.render import _md_name
+
+    rows = doc["runs"]
+    line = counts_line(rows)
     out = ["# Courant pre-check", "",
            f"courant {_md_name(doc['courant_version'])}. {line}.", "",
            (f"Paths redacted: {'yes' if doc['redacted'] else 'no'}. "
@@ -274,10 +281,14 @@ def label_of(i: int, n: int) -> str:
 
 
 def build(dir: str | Path, *, jobs: int = 1, include_logs: bool = False, redact: bool = False,
-          runs: list[tuple[Path, Path | None]] | None = None
+          runs: list[tuple[Path, Path | None]] | None = None, log: str | Path | None = None,
+          checks: str = "default", timeout: float | None = None
           ) -> tuple[dict[str, bytes], dict[str, str], list[PrecheckRow]]:
     """(members, labels, rows) for the runs under `dir`: the archive's members by name, the label
-    map {label: place} (empty unless `redact`), and the summary's rows in discovery order."""
+    map {label: place} (empty unless `redact`), and the summary's rows in discovery order. `log`
+    (`--log`, TRD VER-24) names the solver log of the one case directory given. `checks` is the
+    mode every run is found and judged under, and `timeout` the limit on reading each
+    (`--checks`, `--timeout`, GATE-21; GATE-10: a run stopped at it is a row that says so)."""
     from courant import __version__
     from courant.cli.tail import find_log
     from courant.verify import about
@@ -292,10 +303,11 @@ def build(dir: str | Path, *, jobs: int = 1, include_logs: bool = False, redact:
     # before anything reads them, so `caseA`, `caseA/`, `./caseA`, `/abs/caseA` and `.` from
     # inside it give one archive (a run's id is its directory's name, and `.` has none).
     root = Path(os.path.abspath(dir))
-    runs = runs_under(root) if runs is None else runs
+    runs = runs_under(root, checks) if runs is None else runs
     runs = [(Path(os.path.abspath(t)), None if c is None else Path(os.path.abspath(c)))
             for t, c in runs]
-    done = verify_batch(root, jobs=jobs, cache=None, runs=runs).results
+    done = verify_batch(root, jobs=jobs, cache=None, runs=runs, log=log, checks=checks,
+                        timeout=timeout).results
     n = len(runs)
     root_is_run = len(runs) == 1 and Path(runs[0][0]) == root
     root_name = _own_name(root)
@@ -532,6 +544,9 @@ def _manifest_problem(data: dict[str, bytes], sha: dict[str, str]) -> str | None
 _META_KEYS = {"tool", "version", "schema", "source", "target", "case_json", "error_rates"}
 #: The keys a pack judged against a specification adds (`pack_files`'s `spec_*`).
 _SPEC_META_KEYS = {"spec", "spec_locked_sha256"}
+#: The key a pack of a case judged on a log named with `--log` adds (`pack_files`'s `log`,
+#: GATE-21): a pack outside an archive may carry it; an archive's packs never do.
+_LOG_META_KEY = "log"
 
 
 def _pack_problem(pack: str, verdict, data: dict[str, bytes], rendered: bool, *, rates: dict,
@@ -574,7 +589,9 @@ def _pack_problem(pack: str, verdict, data: dict[str, bytes], rendered: bool, *,
     keys = set(meta)
     if not allow_spec and keys != _META_KEYS:
         return f"{mname}'s meta does not hold the keys a pre-check pack's meta holds"
-    if allow_spec and (not _META_KEYS <= keys <= _META_KEYS | _SPEC_META_KEYS
+    if allow_spec and (not _META_KEYS <= keys <= _META_KEYS | _SPEC_META_KEYS | {_LOG_META_KEY}
+                       or not (meta.get(_LOG_META_KEY) is None
+                               or isinstance(meta[_LOG_META_KEY], str))
                        or ("spec_locked_sha256" in keys and "spec" not in keys)):
         return f"{mname}'s meta does not hold the keys a pack's meta holds"
     if meta["tool"] != ToolInfo.model_fields["name"].default:
@@ -612,7 +629,8 @@ def _pack_problem(pack: str, verdict, data: dict[str, bytes], rendered: bool, *,
             return f"{vname} was judged against a specification the pack does not carry"
     if rendered:
         made = pack_files(verdict, meta["target"], meta["case_json"], spec_bytes=spec,
-                          spec_locked_sha256=meta.get("spec_locked_sha256"))
+                          spec_locked_sha256=meta.get("spec_locked_sha256"),
+                          log=meta.get(_LOG_META_KEY))
         for f in (f for f in (VERDICT, REPORT, MANIFEST_NAME, SPEC) if f in made):
             if made[f] != data[at(f)]:
                 return f"{at(f)} is not what courant {version} writes for {vname}"
@@ -708,7 +726,7 @@ def read_checked(path: str | Path
                  ) -> tuple[bool, str, dict[str, bytes], str, PrecheckSummary | None]:
     """(intact, message, members, archive SHA-256, summary) for a pre-check archive: the one
     check (`check_archive` is its first two values), and the bytes it checked, so a reader of the
-    archive (the Validation Report, GATE-15) renders from those and opens the file once. The
+    archive (the Verification Report, GATE-15) renders from those and opens the file once. The
     members are every member but the solver logs; the summary is None unless intact. Raises
     `ArchiveError` when the file is not a zip archive that can be read."""
     path = Path(path)

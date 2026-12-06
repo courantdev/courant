@@ -233,7 +233,7 @@ def verdict_sections(v: AnyVerdict, inputs=None, *, level: int = 2) -> list[str]
     """A verdict's body as HTML lines: the badge card, the reasons, probable causes, next
     action, convergence, conformance, the charts drawn from `inputs` when given, what was not
     checked and the input files. Its headings are `h{level}`, so a page that holds many
-    verdicts (the Validation Report, GATE-15) nests them under its own. One implementation of
+    verdicts (the Verification Report, GATE-15) nests them under its own. One implementation of
     how a verdict is shown in HTML, for `render_html` and `vreport`."""
     v2 = isinstance(v, VerdictV2)
     h = f"h{level}"

@@ -789,6 +789,24 @@
   "interfaces",
   "time_class"
  ],
+ "pairs": {
+  "esi-v2406": {
+   "kinds": [
+    "buoyantPimpleFoam_hotRoom",
+    "icoFoam_cavity",
+    "interFoam_damBreak",
+    "pimpleFoam_planarContraction",
+    "pisoFoam_RAS_cavity",
+    "rhoPimpleFoam_RAS_cavity",
+    "simpleFoam_pitzDaily"
+   ],
+   "records": [
+    "certification/RESULTS.json",
+    "tests/fixtures/fingerprint/certification.json"
+   ],
+   "unmade": {}
+  }
+ },
  "practice": {
   "bounding.<field>": [
    "buoyantPimpleFoam_hotRoom",

@@ -9,7 +9,6 @@ environment, which steps may use the network. Jobs are capped at 2.
 from __future__ import annotations
 
 import re
-from courant import __version__
 import shutil
 import socket
 from pathlib import Path
@@ -18,6 +17,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
+from courant import __version__
 from courant.gate.config import ConfigError, load_config, make_group, merged
 from courant.verify.pack import check_pack
 
@@ -61,6 +61,7 @@ def _toml(repo: Path, text: str) -> None:
 # ----------------------------------------------------------------------- GATE-7: the fixture
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_the_fixture_repository_fails_with_the_cited_reason(repo):
     summary = repo.parent / "summary.md"
     r = _gate(repo, "--packs-dir", str(repo.parent / "packs"), "--summary", str(summary))
@@ -77,6 +78,7 @@ def test_the_fixture_repository_fails_with_the_cited_reason(repo):
     assert "- `runs/cavity_blowup.log.gz`: reject (VER-5.3), first reason `cfl.max`" in text
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_one_summary_row_per_run_with_run_verdict_basis_and_first_reason(repo):
     r = _gate(repo)
     header = next(ln for ln in r.stdout.splitlines() if ln.startswith("| Run"))
@@ -93,6 +95,7 @@ def test_the_summary_is_appended_to_the_file_a_workflow_names(repo):
     assert text.startswith("an earlier step wrote this\n## Courant gate")
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_each_pack_is_written_kept_in_the_pack_store_and_re_derives(repo):
     packs = repo.parent / "packs"
     r = _gate(repo, "--packs-dir", str(packs))
@@ -440,10 +443,12 @@ def _steps(action: dict) -> dict:
 def test_the_action_is_a_composite_with_the_inputs_the_trd_names(action):
     assert action["name"] == "courant-gate" and action["runs"]["using"] == "composite"
     # GATE-7's inputs: paths, outputs, spec (with spec-sha256), fail-on, pack-store,
-    # courant-version; plus where the settings file is, the working directory and install.
+    # courant-version; plus where the settings file is, the working directory and install; and
+    # the one run's solver log (VER-24: `--log` on every surface); the checks mode and the per-run
+    # time limit (GATE-7 as amended 27 Nov 2026, T-ACT-REPO).
     assert set(action["inputs"]) == {
         "paths", "outputs", "spec", "spec-sha256", "fail-on", "pack-store", "courant-version",
-        "config", "working-directory", "install"}
+        "config", "working-directory", "install", "log", "checks", "timeout"}
     for name, spec in action["inputs"].items():
         assert spec.get("description"), name
         assert spec["required"] is False and "default" in spec
@@ -460,7 +465,18 @@ def test_every_input_reaches_the_command_and_every_variable_is_one_the_command_r
     command = typer.main.get_command(_app()).commands["gate"]
     read = {p.envvar for p in command.params if p.envvar}
     assert set(env) <= read, f"set by the Action, read by nothing: {sorted(set(env) - read)}"
-    assert read - set(env) == {"COURANT_GATE_ROOT", "COURANT_GATE_SUMMARY"}
+    # T-ACT-REPO: the `timeout` and `checks` inputs set COURANT_GATE_TIMEOUT and
+    # COURANT_GATE_CHECKS; stdout stays the Markdown, so the step's log has it and `--json` is
+    # unset. COURANT_GATE_SUMMARY and COURANT_GATE_GITHUB_OUTPUT are exported by the step's script
+    # from the runner's own files. T-ACT-SUMMARY: the packs, the document (the `document`
+    # output) and each run's HTML report are exported into a directory the script makes for this
+    # use alone (GATE-25), and `--annotate` annotates a reject. `--record` has no input.
+    exported = ("COURANT_GATE_SUMMARY", "COURANT_GATE_GITHUB_OUTPUT", "COURANT_GATE_PACKS_DIR",
+                "COURANT_GATE_DOCUMENT", "COURANT_GATE_HTML", "COURANT_GATE_ANNOTATE")
+    assert read - set(env) == {"COURANT_GATE_ROOT", "COURANT_GATE_RECORD", "COURANT_GATE_JSON",
+                               *exported}
+    for name in exported:
+        assert f"export {name}=" in verify["run"], name
     body = yaml.dump(action["runs"])
     for name in action["inputs"]:
         assert f"inputs.{name}" in body, f"input {name} is never used"
@@ -470,13 +486,16 @@ def test_the_actions_environment_run_on_the_fixture_gives_the_check_that_fails(
         action, repo, monkeypatch):
     """The Verify step's environment, filled in the way GitHub fills it, drives `courant gate`
     to the fixture's failure: the wiring from input to command is what ships."""
-    inputs = {"paths": "runs/*.log.gz", "outputs": "", "spec": "", "spec-sha256": "",
-              "fail-on": "", "pack-store": "", "courant-version": "latest", "config": ""}
+    inputs = {"paths": "runs/*.log.gz", "outputs": "", "spec": "", "spec-sha256": "", "log": "",
+              "fail-on": "", "pack-store": "", "courant-version": "latest", "config": "",
+              "checks": "", "timeout": ""}
     env = {}
     for key, value in _steps(action)["Verify"]["env"].items():
         env[key] = re.sub(r"\$\{\{\s*inputs\.([\w-]+)\s*\}\}", lambda m: inputs[m.group(1)], value)
         env[key] = env[key].replace("${{ runner.temp }}", str(repo.parent / "tmp"))
     env["COURANT_GATE_SUMMARY"] = str(repo.parent / "summary.md")
+    # exported by the step's script, in a directory of this use's own (T-ACT-SUMMARY)
+    env["COURANT_GATE_PACKS_DIR"] = str(repo.parent / "tmp" / "courant-packs")
     env["COURANT_CACHE_DIR"] = str(repo.parent / "cache")
     monkeypatch.chdir(repo)
     r = CliRunner().invoke(_app(), ["gate"], env=env)
@@ -514,8 +533,13 @@ def test_the_packs_are_uploaded_even_when_the_check_fails_and_the_failure_is_pas
     names = [s["name"] for s in steps]
     assert names == ["Install Courant", "Verify", "Keep the evidence packs", "Fail the check"]
     upload = steps[2]
-    assert upload["if"] == "always()" and upload["uses"].startswith("actions/upload-artifact@")
-    assert upload["with"]["path"] == "${{ runner.temp }}/courant-packs"
+    # T-ACT-SUMMARY: the use's own directory (packs, reports, document) under its own name,
+    # whenever the Verify step named one
+    assert upload["if"] == "always() && steps.gate.outputs.artefact != ''"
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    assert upload["with"] == {"name": "${{ steps.gate.outputs.artefact }}",
+                              "path": "${{ runner.temp }}/${{ steps.gate.outputs.artefact }}",
+                              "if-no-files-found": "ignore"}
     verify, fail = steps[1], steps[3]
     # the command's code is captured, not allowed to stop the job before the upload
     assert "set +e" in verify["run"] and "exit-code=$code" in verify["run"]
@@ -544,7 +568,7 @@ def test_a_courant_that_cannot_start_is_not_a_failing_run(action, tmp_path):
         out = tmp_path / f"out-{crash}"
         env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
                "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
-               "COURANT_GATE_PACKS_DIR": str(tmp_path / "packs")}
+               "COURANT_GATE_PACKS_DIR": str(tmp_path / "packs"), "RUNNER_TEMP": str(tmp_path)}
         r = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True,
                            check=False)
         assert r.returncode == 0, r.stderr

@@ -1,0 +1,95 @@
+{
+ "cap_s": 900,
+ "case": "laminar_cavity",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-14-laminar-cavity--transport-units",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "-lc",
+  "source /opt/openfoam14/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/legacy/incompressible/icoFoam/cavity/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry 'nu' -set '1e-9' constant/physicalProperties > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && icoFoam > log.icoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:25:58+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'nu' -set '1e-9' constant/physicalProperties > /dev/null"
+  ],
+  "expects_code": "PHYS.TRANSPORT_UNITS",
+  "id": "transport_units",
+  "override": {
+   "remap": {
+    "constant/transportProperties": "constant/physicalProperties"
+   },
+   "set": {
+    "nu": "1e-9"
+   }
+  },
+  "silent": true
+ },
+ "files": {
+  "inputs.tar.gz": "491a4a722cc780824154eb109c6d945acaf11a67d8368c8400e8b783838c37c8",
+  "log.blockMesh.gz": "71b2781db024a28c04d08f12c0a119b6227c15df124b14cc06bee25a1dff9505",
+  "log.icoFoam.gz": "8dcc33bccf0f8aa62de265b025fac3e5beb8b685ab06a19ab4709856eecdfc6f"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "id": "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "kind": "local_id",
+  "labels": {
+   "org.courant.base": "ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b",
+   "org.courant.openfoam-package": "openfoam14",
+   "org.courant.openfoam-package-version": "20261008",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-foundation-14",
+  "os": "linux",
+  "reference": null,
+  "repo_digests": [
+   "courant/openfoam-foundation-14@sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "laminar_cavity__transport_units",
+ "schema": "courant.fork-fixture/1",
+ "solver": "icoFoam",
+ "solver_version": "14",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 0.9,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "legacy/incompressible/icoFoam/cavity/cavity",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-14"
+}

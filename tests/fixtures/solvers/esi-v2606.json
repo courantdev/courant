@@ -1,0 +1,4880 @@
+{
+ "against_v2406": {
+  "open": {
+   "families/finiteAreaFilm": [
+    "T_ (src/regionFaModels/thermalShell/thermalShell.C)",
+    "U (src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C)",
+    "w_ (src/regionFaModels/KirchhoffShell/KirchhoffShell.C)"
+   ]
+  },
+  "sections_changed": {
+   "defaults/citations/relax.final": {
+    "this": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1249",
+    "v2406": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1250"
+   },
+   "defaults/citations/solver.final": {
+    "this": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1533",
+    "v2406": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1540"
+   },
+   "defaults/switch/source": {
+    "this": "src/OpenFOAM/primitives/bools/Switch/Switch.cxx:40",
+    "v2406": "src/OpenFOAM/primitives/bools/Switch/Switch.C:46"
+   },
+   "defaults/values/solver.maxIter/defined_at": {
+    "this": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrix.H:125",
+    "v2406": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrix.H:119"
+   },
+   "families/finiteAreaFilm/fields/Ts_{word}/sources": {
+    "v2406": [
+     "src/regionFaModels/thermalShell/thermalShell.C"
+    ]
+   },
+   "families/finiteAreaFilm/fields/Ts_{word}/type": {
+    "v2406": "scalar"
+   },
+   "families/finiteAreaFilm/fields/Uf_{word}/sources": {
+    "v2406": [
+     "src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C"
+    ]
+   },
+   "families/finiteAreaFilm/fields/Uf_{word}/type": {
+    "v2406": "vector"
+   },
+   "families/finiteAreaFilm/fields/hf_{word}/sources": {
+    "this": [
+     "src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C",
+     "src/regionFaModels/liquidFilm/kinematicThinFilmIBM/kinematicThinFilmIBM.C"
+    ],
+    "v2406": [
+     "src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C"
+    ]
+   },
+   "families/finiteAreaFilm/fields/ws_{word}/sources": {
+    "v2406": [
+     "src/regionFaModels/KirchhoffShell/KirchhoffShell.C"
+    ]
+   },
+   "families/finiteAreaFilm/fields/ws_{word}/type": {
+    "v2406": "scalar"
+   },
+   "families/finiteAreaFilm/not_named": {
+    "this": [
+     "T_ (src/regionFaModels/thermalShell/thermalShell.C)",
+     "w_ (src/regionFaModels/KirchhoffShell/KirchhoffShell.C)"
+    ],
+    "v2406": []
+   },
+   "families/finiteAreaFilm/passed_in": {
+    "this": [
+     "U (src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C)",
+     "U (src/regionFaModels/liquidFilm/subModels/kinematic/filmTurbulenceModel/filmTurbulenceModel/filmTurbulenceModel.C)",
+     "U (src/regionFaModels/liquidFilm/subModels/kinematic/filmTurbulenceModel/laminar/laminar.C)"
+    ],
+    "v2406": [
+     "U (src/regionFaModels/liquidFilm/subModels/kinematic/filmTurbulenceModel/filmTurbulenceModel/filmTurbulenceModel.C)",
+     "U (src/regionFaModels/liquidFilm/subModels/kinematic/filmTurbulenceModel/laminar/laminar.C)"
+    ]
+   },
+   "families/pyrolysis/fields/{energy}[.{phase}]/sources": {
+    "this": [
+     "src/regionModels/pyrolysisModels/reactingOneDim/reactingOneDim.C",
+     "src/regionModels/pyrolysisModels/thermo/thermoPyrolysis.C"
+    ],
+    "v2406": [
+     "src/regionModels/pyrolysisModels/reactingOneDim/reactingOneDim.C",
+     "src/regionModels/pyrolysisModels/thermo/thermo.C"
+    ]
+   },
+   "phase_fraction/clip/source": {
+    "this": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:642",
+    "v2406": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:635"
+   },
+   "phase_fraction/clipped_at": {
+    "this": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:644",
+    "v2406": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:637"
+   },
+   "phase_fraction/solvers/interIsoFoam": {
+    "this": [
+     [
+      "isoAdvection: After conservative bounding",
+      "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvectionTemplates.C:496"
+     ],
+     [
+      "Phase-1 volume fraction",
+      "applications/solvers/multiphase/interIsoFoam/alphaEqn.H:37"
+     ]
+    ],
+    "v2406": [
+     [
+      "isoAdvection: After conservative bounding",
+      "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvectionTemplates.C:457"
+     ],
+     [
+      "Phase-1 volume fraction",
+      "applications/solvers/multiphase/interIsoFoam/alphaEqn.H:37"
+     ]
+    ]
+   },
+   "turbulence_fields/fields/k[.{phase}]/sources": {
+    "this": [
+     "src/TurbulenceModels/compressible/RAS/buoyantKEpsilon/buoyantKEpsilon.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LamBremhorstKE/LamBremhorstKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienCubicKE/LienCubicKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienLeschziner/LienLeschziner.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/ShihQuadraticKE/ShihQuadraticKE.C",
+     "src/TurbulenceModels/phaseCompressible/LES/Niceno/NicenoKEqn.C",
+     "src/TurbulenceModels/phaseCompressible/LES/continuousGasKEqn/continuousGasKEqn.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/LaheyKEpsilon/LaheyKEpsilon.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/continuousGasKEpsilon/continuousGasKEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/Base/kOmegaSST/kOmegaSSTBase.C",
+     "src/TurbulenceModels/turbulenceModels/LES/dynamicKEqn/dynamicKEqn.C",
+     "src/TurbulenceModels/turbulenceModels/LES/kEqn/kEqn.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/GEKO/GEKO.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/RNGkEpsilon/RNGkEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilon/kEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilonPhitF/kEpsilonPhitF.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmega/kOmega.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/realizableKE/realizableKE.C"
+    ],
+    "v2406": [
+     "src/TurbulenceModels/compressible/RAS/buoyantKEpsilon/buoyantKEpsilon.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LamBremhorstKE/LamBremhorstKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienCubicKE/LienCubicKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienLeschziner/LienLeschziner.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/ShihQuadraticKE/ShihQuadraticKE.C",
+     "src/TurbulenceModels/phaseCompressible/LES/Niceno/NicenoKEqn.C",
+     "src/TurbulenceModels/phaseCompressible/LES/continuousGasKEqn/continuousGasKEqn.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/LaheyKEpsilon/LaheyKEpsilon.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/continuousGasKEpsilon/continuousGasKEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/Base/kOmegaSST/kOmegaSSTBase.C",
+     "src/TurbulenceModels/turbulenceModels/LES/dynamicKEqn/dynamicKEqn.C",
+     "src/TurbulenceModels/turbulenceModels/LES/kEqn/kEqn.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/RNGkEpsilon/RNGkEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilon/kEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilonPhitF/kEpsilonPhitF.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmega/kOmega.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/realizableKE/realizableKE.C"
+    ]
+   },
+   "turbulence_fields/fields/omega[.{phase}]/sources": {
+    "this": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/kkLOmega/kkLOmega.C",
+     "src/TurbulenceModels/turbulenceModels/Base/kOmegaSST/kOmegaSSTBase.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/GEKO/GEKO.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmega/kOmega.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmegaSSTSAS/kOmegaSSTSAS.C"
+    ],
+    "v2406": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/kkLOmega/kkLOmega.C",
+     "src/TurbulenceModels/turbulenceModels/Base/kOmegaSST/kOmegaSSTBase.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmega/kOmega.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmegaSSTSAS/kOmegaSSTSAS.C"
+    ]
+   }
+  },
+  "solvers_added": [],
+  "solvers_changed": {},
+  "solvers_removed": [],
+  "unknown": {}
+ },
+ "commit": "481094fdf34f11ed6d0d603ee59a858a0124236d",
+ "controls": {
+  "Time": {
+   "run_ends_at_endTime": true,
+   "source": "src/OpenFOAM/db/Time/Time.C"
+  },
+  "dictionaries": {
+   "pimpleControl": "PIMPLE",
+   "pisoControl": "PISO",
+   "simpleControl": "SIMPLE"
+  },
+  "outerCorrectorResidualControl_read_in": [],
+  "pimpleControl": {
+   "loop_checks_residual_control": true,
+   "loop_ends_outer_correctors": true,
+   "loop_ends_run": false,
+   "source": "src/finiteVolume/cfdTools/general/solutionControl/pimpleControl/pimpleControl.C"
+  },
+  "residualControl_read_in": [
+   "src/finiteVolume/cfdTools/general/solutionControl/pimpleControl/pimpleControl.C",
+   "src/finiteVolume/cfdTools/general/solutionControl/simpleControl/simpleControl.C",
+   "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.C",
+   "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.H"
+  ],
+  "simpleControl": {
+   "loop_checks_residual_control": true,
+   "loop_ends_run": true,
+   "source": "src/finiteVolume/cfdTools/general/solutionControl/simpleControl/simpleControl.C"
+  },
+  "solutionControl": {
+   "momentumPredictor_default": true,
+   "source": "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.C"
+  }
+ },
+ "count": 108,
+ "defaults": {
+  "alpha_controls": {
+   "MPPICInterFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "compressibleInterDyMFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "compressibleInterFilmFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "compressibleInterFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "compressibleInterIsoFoam": "applications/solvers/multiphase/compressibleInterFoam/compressibleInterIsoFoam/alphaControls.H",
+   "driftFluxFoam": "applications/solvers/multiphase/driftFluxFoam/alphaControls.H",
+   "interCondensatingEvaporatingFoam": "applications/solvers/multiphase/interPhaseChangeFoam/alphaControls.H",
+   "interFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "interIsoFoam": "applications/solvers/multiphase/interIsoFoam/alphaControls.H",
+   "interMixingFoam": "applications/solvers/multiphase/interFoam/interMixingFoam/alphaControls.H",
+   "interPhaseChangeDyMFoam": "applications/solvers/multiphase/interPhaseChangeFoam/alphaControls.H",
+   "interPhaseChangeFoam": "applications/solvers/multiphase/interPhaseChangeFoam/alphaControls.H",
+   "overCompressibleInterDyMFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "overInterDyMFoam": "src/finiteVolume/cfdTools/general/include/alphaControls.H",
+   "overInterPhaseChangeDyMFoam": "applications/solvers/multiphase/interPhaseChangeFoam/alphaControls.H",
+   "twoLiquidMixingFoam": "applications/solvers/multiphase/twoLiquidMixingFoam/alphaControls.H"
+  },
+  "citations": {
+   "piso.final": "applications/solvers/incompressible/icoFoam/icoFoam.C:144",
+   "piso.read": "src/finiteVolume/cfdTools/general/solutionControl/pisoControl/pisoControl.C:59",
+   "relax.compat": "src/OpenFOAM/matrices/solution/solution.C:82",
+   "relax.equation": "src/OpenFOAM/matrices/solution/solution.C:333",
+   "relax.field": "src/OpenFOAM/matrices/solution/solution.C:326",
+   "relax.final": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1249",
+   "scheme.default": "src/OpenFOAM/matrices/schemes/schemesLookupDetail.C:81",
+   "scheme.none": "src/OpenFOAM/matrices/schemes/schemesLookupDetail.C:114",
+   "solver.final": "src/finiteVolume/fvMatrices/fvMatrix/fvMatrix.C:1533",
+   "time.setDeltaT": "src/finiteVolume/cfdTools/general/include/setDeltaT.H:38"
+  },
+  "max_alpha_co": [
+   "MPPICInterFoam",
+   "compressibleInterDyMFoam",
+   "compressibleInterFilmFoam",
+   "compressibleInterFoam",
+   "compressibleInterIsoFoam",
+   "compressibleMultiphaseInterFoam",
+   "icoReactingMultiphaseInterFoam",
+   "interCondensatingEvaporatingFoam",
+   "interFoam",
+   "interMixingFoam",
+   "multiphaseInterFoam",
+   "overCompressibleInterDyMFoam",
+   "overInterDyMFoam",
+   "twoLiquidMixingFoam"
+  ],
+  "stream_ignoring_schemes": {
+   "cubic": "src/finiteVolume/interpolation/surfaceInterpolation/schemes/cubic/cubic.H:98",
+   "downwind": "src/finiteVolume/interpolation/surfaceInterpolation/schemes/downwind/downwind.H:114",
+   "linear": "src/finiteVolume/interpolation/surfaceInterpolation/schemes/linear/linear.H:90",
+   "midPoint": "src/finiteVolume/interpolation/surfaceInterpolation/schemes/midPoint/midPoint.H:90",
+   "pointLinear": "src/finiteVolume/interpolation/surfaceInterpolation/schemes/pointLinear/pointLinear.H:101",
+   "reverseLinear": "src/finiteVolume/interpolation/surfaceInterpolation/schemes/reverseLinear/reverseLinear.H:92",
+   "upwind": "src/finiteVolume/interpolation/surfaceInterpolation/limitedSchemes/upwind/upwind.H:101"
+  },
+  "switch": {
+   "source": "src/OpenFOAM/primitives/bools/Switch/Switch.cxx:40",
+   "words": {
+    "0": false,
+    "1": true,
+    "any": true,
+    "f": false,
+    "false": false,
+    "n": false,
+    "no": false,
+    "none": false,
+    "off": false,
+    "on": true,
+    "t": true,
+    "true": true,
+    "y": true,
+    "yes": true
+   }
+  },
+  "trees": [
+   "src/OpenFOAM/matrices/lduMatrix/lduMatrix",
+   "src/OpenFOAM/matrices/schemes",
+   "src/OpenFOAM/matrices/solution",
+   "src/OpenFOAM/primitives/bools/Switch",
+   "src/finiteVolume/cfdTools/general/include",
+   "src/finiteVolume/fvMatrices/fvMatrix",
+   "src/finiteVolume/fvMatrices/solvers/MULES",
+   "src/finiteVolume/interpolation/surfaceInterpolation",
+   "src/transportModels/interfaceProperties"
+  ],
+  "values": {
+   "PIMPLE.nCorrectors": {
+    "default": 1,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/solutionControl/pimpleControl/pimpleControl.C:49"
+   },
+   "PIMPLE.nOuterCorrectors": {
+    "default": 1,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/solutionControl/pimpleControl/pimpleControl.C:48"
+   },
+   "PISO.nCorrectors": {
+    "default": 1,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/solutionControl/pimpleControl/pimpleControl.C:49"
+   },
+   "alpha.MULESCorr": {
+    "default": false,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/include/alphaControls.H:7"
+   },
+   "alpha.cAlpha": {
+    "default": null,
+    "required": true,
+    "source": "src/transportModels/interfaceProperties/interfaceProperties.C:186"
+   },
+   "alpha.nAlphaCorr": {
+    "default": null,
+    "required": true,
+    "source": "src/finiteVolume/cfdTools/general/include/alphaControls.H:3"
+   },
+   "alpha.nAlphaSubCycles": {
+    "default": null,
+    "required": true,
+    "source": "src/finiteVolume/cfdTools/general/include/alphaControls.H:5"
+   },
+   "alpha.nLimiterIter": {
+    "default": 3,
+    "required": false,
+    "source": "src/finiteVolume/fvMatrices/solvers/MULES/MULESTemplates.C:217"
+   },
+   "controlDict.adjustTimeStep": {
+    "default": false,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/include/readTimeControls.H:36"
+   },
+   "controlDict.maxAlphaCo": {
+    "default": null,
+    "required": true,
+    "source": "applications/solvers/multiphase/VoF/alphaCourantNo.H:36"
+   },
+   "controlDict.maxCo": {
+    "default": 1,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/include/readTimeControls.H:39"
+   },
+   "controlDict.maxDeltaT": {
+    "default": null,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/include/readTimeControls.H:42",
+    "symbol": "GREAT"
+   },
+   "loop.momentumPredictor": {
+    "default": true,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.C:49"
+   },
+   "loop.nNonOrthogonalCorrectors": {
+    "default": 0,
+    "required": false,
+    "source": "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.C:47"
+   },
+   "solver.maxIter": {
+    "default": 1000,
+    "defined_at": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrix.H:125",
+    "required": false,
+    "set_at": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:197",
+    "source": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:205",
+    "symbol": "lduMatrix::defaultMaxIter"
+   },
+   "solver.minIter": {
+    "default": 0,
+    "required": false,
+    "set_at": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:196",
+    "source": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:204"
+   },
+   "solver.relTol": {
+    "default": 0,
+    "required": false,
+    "set_at": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:200",
+    "source": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:207"
+   },
+   "solver.tolerance": {
+    "default": 1e-06,
+    "defined_at": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrix.C:45",
+    "required": false,
+    "set_at": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:199",
+    "source": "src/OpenFOAM/matrices/lduMatrix/lduMatrix/lduMatrixSolver.C:206",
+    "symbol": "lduMatrix::defaultTolerance"
+   }
+  }
+ },
+ "families": {
+  "finiteAreaFilm": {
+   "fields": [
+    {
+     "name": "hf_{word}",
+     "sources": [
+      "src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C",
+      "src/regionFaModels/liquidFilm/kinematicThinFilmIBM/kinematicThinFilmIBM.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [
+    "T_ (src/regionFaModels/thermalShell/thermalShell.C)",
+    "w_ (src/regionFaModels/KirchhoffShell/KirchhoffShell.C)"
+   ],
+   "passed_in": [
+    "U (src/regionFaModels/liquidFilm/kinematicThinFilm/kinematicThinFilm.C)",
+    "U (src/regionFaModels/liquidFilm/subModels/kinematic/filmTurbulenceModel/filmTurbulenceModel/filmTurbulenceModel.C)",
+    "U (src/regionFaModels/liquidFilm/subModels/kinematic/filmTurbulenceModel/laminar/laminar.C)"
+   ]
+  },
+  "motion": {
+   "fields": [
+    {
+     "name": "cellDisplacement",
+     "sources": [
+      "src/fvMotionSolver/fvMotionSolvers/displacement/SBRStress/displacementSBRStressFvMotionSolver.C",
+      "src/fvMotionSolver/fvMotionSolvers/displacement/laplacian/displacementLaplacianFvMotionSolver.C",
+      "src/fvMotionSolver/fvMotionSolvers/displacement/solidBodyDisplacementLaplacian/solidBodyDisplacementLaplacianFvMotionSolver.C"
+     ],
+     "type": "vector"
+    },
+    {
+     "name": "cellDisplacement{word}",
+     "sources": [
+      "src/fvMotionSolver/fvMotionSolvers/componentDisplacement/componentLaplacian/displacementComponentLaplacianFvMotionSolver.C"
+     ],
+     "type": "scalar"
+    },
+    {
+     "name": "cellMotionU",
+     "sources": [
+      "src/fvMotionSolver/fvMotionSolvers/velocity/laplacian/velocityLaplacianFvMotionSolver.C"
+     ],
+     "type": "vector"
+    },
+    {
+     "name": "cellMotionU{word}",
+     "sources": [
+      "src/fvMotionSolver/fvMotionSolvers/componentVelocity/componentLaplacian/velocityComponentLaplacianFvMotionSolver.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [
+    "cellDisp (src/fvMotionSolver/fvMotionSolvers/displacement/surfaceAlignedSBRStress/surfaceAlignedSBRStressFvMotionSolver.C)"
+   ],
+   "passed_in": []
+  },
+  "pcorr": {
+   "fields": [
+    {
+     "name": "pcorr",
+     "sources": [
+      "src/finiteVolume/cfdTools/general/CorrectPhi/CorrectPhi.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [],
+   "passed_in": []
+  },
+  "pyrolysis": {
+   "fields": [
+    {
+     "name": "rho",
+     "sources": [
+      "src/regionModels/pyrolysisModels/reactingOneDim/reactingOneDim.C"
+     ],
+     "type": "scalar"
+    },
+    {
+     "name": "{energy}[.{phase}]",
+     "sources": [
+      "src/regionModels/pyrolysisModels/reactingOneDim/reactingOneDim.C",
+      "src/regionModels/pyrolysisModels/thermo/thermoPyrolysis.C"
+     ],
+     "type": "scalar"
+    },
+    {
+     "name": "{specie}",
+     "sources": [
+      "src/regionModels/pyrolysisModels/reactingOneDim/reactingOneDim.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [],
+   "passed_in": []
+  },
+  "radiation": {
+   "fields": [
+    {
+     "name": "G",
+     "sources": [
+      "src/thermophysicalModels/radiation/radiationModels/P1/P1.C"
+     ],
+     "type": "scalar"
+    },
+    {
+     "name": "ILambda_{n}_{n}",
+     "sources": [
+      "src/thermophysicalModels/radiation/radiationModels/fvDOM/radiativeIntensityRay/radiativeIntensityRay.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [],
+   "passed_in": [
+    "T (src/thermophysicalModels/radiation/radiationModels/radiationModel/radiationModel.C)",
+    "he (src/thermophysicalModels/radiation/radiationModels/radiationModel/radiationModel.C)"
+   ]
+  },
+  "surfaceFilm": {
+   "fields": [
+    {
+     "name": "Uf",
+     "sources": [
+      "src/regionModels/surfaceFilmModels/kinematicSingleLayer/kinematicSingleLayer.C"
+     ],
+     "type": "vector"
+    },
+    {
+     "name": "deltaf",
+     "sources": [
+      "src/regionModels/surfaceFilmModels/kinematicSingleLayer/kinematicSingleLayer.C"
+     ],
+     "type": "scalar"
+    },
+    {
+     "name": "hf",
+     "sources": [
+      "src/regionModels/surfaceFilmModels/thermoSingleLayer/thermoSingleLayer.C"
+     ],
+     "type": "scalar"
+    },
+    {
+     "name": "{word}*{word}",
+     "sources": [
+      "src/regionModels/surfaceFilmModels/kinematicSingleLayer/kinematicSingleLayer.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [
+    "Ysolvent_ (src/regionModels/surfaceFilmModels/submodels/thermo/phaseChangeModel/waxSolventEvaporation/waxSolventEvaporation.C)",
+    "lambda_ (src/regionModels/surfaceFilmModels/submodels/thermo/filmViscosityModel/thixotropicViscosity/thixotropicViscosity.C)"
+   ],
+   "passed_in": [
+    "U (src/regionModels/surfaceFilmModels/submodels/kinematic/filmTurbulenceModel/laminar/laminar.C)",
+    "hs (src/regionModels/surfaceFilmModels/thermoSingleLayer/thermoSingleLayer.C)"
+   ]
+  },
+  "wallDistance": {
+   "fields": [
+    {
+     "name": "yPsi",
+     "sources": [
+      "src/finiteVolume/fvMesh/wallDist/patchDistMethods/Poisson/PoissonPatchDistMethod.C"
+     ],
+     "type": "scalar"
+    }
+   ],
+   "not_named": [],
+   "passed_in": [
+    "y (src/finiteVolume/fvMesh/wallDist/patchDistMethods/advectionDiffusion/advectionDiffusionPatchDistMethod.C)"
+   ]
+  }
+ },
+ "frozen_flow": {
+  "read": {
+   "default": false,
+   "required": false,
+   "source": "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.C:52"
+  },
+  "solvers": {
+   "icoReactingMultiphaseInterFoam": {
+    "at": "applications/solvers/multiphase/icoReactingMultiphaseInterFoam/icoReactingMultiphaseInterFoam.C:137",
+    "dictionary": "PIMPLE",
+    "skips": [
+     "UEqn.H",
+     "pEqn.H"
+    ]
+   },
+   "interFoam": {
+    "at": "applications/solvers/multiphase/interFoam/interFoam.C:156",
+    "dictionary": "PIMPLE",
+    "skips": [
+     "UEqn.H",
+     "pEqn.H"
+    ]
+   },
+   "interIsoFoam": {
+    "at": "applications/solvers/multiphase/interIsoFoam/interIsoFoam.C:168",
+    "dictionary": "PIMPLE",
+    "skips": [
+     "UEqn.H",
+     "pEqn.H"
+    ]
+   }
+  }
+ },
+ "generated_by": "scripts/esi_solvers.py",
+ "image": "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+ "phase_fraction": {
+  "clip": {
+   "default": true,
+   "required": false,
+   "source": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:642"
+  },
+  "clipped_at": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:644",
+  "solvers": {
+   "interFoam": [
+    [
+     "Phase-1 volume fraction",
+     "applications/solvers/multiphase/VoF/alphaEqn.H:263"
+    ]
+   ],
+   "interIsoFoam": [
+    [
+     "isoAdvection: After conservative bounding",
+     "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvectionTemplates.C:496"
+    ],
+    [
+     "Phase-1 volume fraction",
+     "applications/solvers/multiphase/interIsoFoam/alphaEqn.H:37"
+    ]
+   ]
+  },
+  "trees": [
+   "src/transportModels/geometricVoF/advectionSchemes/isoAdvection"
+  ]
+ },
+ "schema": "esi-solvers/1",
+ "solvers": {
+  "DPMDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "lagrangian/DPMFoam/DPMDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/DPMFoam/DPMDyMFoam/DPMDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U[.{phase}]",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "DPMFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "lagrangian/DPMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/DPMFoam/DPMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U[.{phase}]",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "MPPICDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "lagrangian/DPMFoam/DPMDyMFoam/MPPICDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/DPMFoam/DPMDyMFoam/DPMDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U[.{phase}]",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "MPPICFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "lagrangian/DPMFoam/MPPICFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/DPMFoam/DPMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U[.{phase}]",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "MPPICInterFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/MPPICInterFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/MPPICInterFoam/MPPICInterFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "PDRFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "combustion/PDRFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/PDRFoam/PDRFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "b",
+      "type": "scalar"
+     },
+     {
+      "name": "ft",
+      "type": "scalar"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}u",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "SRFPimpleFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "incompressible/pimpleFoam/SRFPimpleFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/pimpleFoam/SRFPimpleFoam/SRFPimpleFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Urel",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "SRFSimpleFoam": {
+   "delta_t": [],
+   "dir": "incompressible/simpleFoam/SRFSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "incompressible/simpleFoam/SRFSimpleFoam/SRFSimpleFoam.C",
+   "momentum_predictor": "SIMPLE",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Urel",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "XiDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "combustion/XiFoam/XiDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/XiFoam/XiDyMFoam/XiDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Su",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "Xi",
+      "type": "scalar"
+     },
+     {
+      "name": "b",
+      "type": "scalar"
+     },
+     {
+      "name": "ft",
+      "type": "scalar"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}u",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "XiEngineFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "combustion/XiFoam/XiEngineFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/XiFoam/XiEngineFoam/XiEngineFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Su",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "Xi",
+      "type": "scalar"
+     },
+     {
+      "name": "b",
+      "type": "scalar"
+     },
+     {
+      "name": "ft",
+      "type": "scalar"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}u",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "XiFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "combustion/XiFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/XiFoam/XiFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Su",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "Xi",
+      "type": "scalar"
+     },
+     {
+      "name": "b",
+      "type": "scalar"
+     },
+     {
+      "name": "ft",
+      "type": "scalar"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}u",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "acousticFoam": {
+   "delta_t": [],
+   "dir": "acoustic/acousticFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "acoustic/acousticFoam/acousticFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "pa",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "adjointOptimisationFoam": {
+   "delta_t": [],
+   "dir": "incompressible/adjointOptimisationFoam",
+   "fvm_ddt": false,
+   "loop_unread": "om.end()",
+   "main": "incompressible/adjointOptimisationFoam/adjointOptimisationFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "om.solveAdjointEquations",
+     "om.solvePrimalEquations"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": null,
+   "time_loop": null
+  },
+  "adjointShapeOptimizationFoam": {
+   "delta_t": [],
+   "dir": "incompressible/adjointShapeOptimizationFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "incompressible/adjointShapeOptimizationFoam/adjointShapeOptimizationFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "Ua",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "pa",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "boundaryFoam": {
+   "delta_t": [],
+   "dir": "incompressible/boundaryFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "incompressible/boundaryFoam/boundaryFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "buoyantBoussinesqPimpleFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "heatTransfer/buoyantBoussinesqPimpleFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/buoyantBoussinesqPimpleFoam/buoyantBoussinesqPimpleFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "buoyantBoussinesqSimpleFoam": {
+   "delta_t": [],
+   "dir": "heatTransfer/buoyantBoussinesqSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "heatTransfer/buoyantBoussinesqSimpleFoam/buoyantBoussinesqSimpleFoam.C",
+   "momentum_predictor": "SIMPLE",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "buoyantPimpleFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "heatTransfer/buoyantPimpleFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/buoyantPimpleFoam/buoyantPimpleFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "buoyantSimpleFoam": {
+   "delta_t": [],
+   "dir": "heatTransfer/buoyantSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "heatTransfer/buoyantSimpleFoam/buoyantSimpleFoam.C",
+   "momentum_predictor": "SIMPLE",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "cavitatingDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/cavitatingFoam/cavitatingDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/cavitatingFoam/cavitatingDyMFoam/cavitatingDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {
+     "pcorr": [
+      "pcorr"
+     ]
+    },
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "cavitatingFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/cavitatingFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/cavitatingFoam/cavitatingFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "chemFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "combustion/chemFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/chemFoam/chemFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "chtMultiRegionFoam": {
+   "delta_t": [
+    "setMultiRegionDeltaT.H"
+   ],
+   "dir": "heatTransfer/chtMultiRegionFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/chtMultiRegionFoam/chtMultiRegionFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "chtMultiRegionSimpleFoam": {
+   "delta_t": [],
+   "dir": "heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/chtMultiRegionSimpleFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "chtMultiRegionTwoPhaseEulerFoam": {
+   "delta_t": [
+    "setMultiRegionDeltaT.H"
+   ],
+   "dir": "heatTransfer/chtMultiRegionFoam/chtMultiRegionTwoPhaseEulerFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/chtMultiRegionFoam/chtMultiRegionTwoPhaseEulerFoam/chtMultiRegionTwoPhaseEulerFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "fluid.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "coalChemistryFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "lagrangian/coalChemistryFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/coalChemistryFoam/coalChemistryFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "coldEngineFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "combustion/coldEngineFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/coldEngineFoam/coldEngineFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "compressibleInterDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/compressibleInterFoam/compressibleInterDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/compressibleInterFoam/compressibleInterDyMFoam/compressibleInterDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "compressibleInterFilmFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/compressibleInterFoam/compressibleInterFilmFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/compressibleInterFoam/compressibleInterFilmFoam/compressibleInterFilmFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "compressibleInterFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/compressibleInterFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/compressibleInterFoam/compressibleInterFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "compressibleInterIsoFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/compressibleInterFoam/compressibleInterIsoFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/compressibleInterFoam/compressibleInterIsoFoam/compressibleInterIsoFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "compressibleMultiphaseInterFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/compressibleMultiphaseInterFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/compressibleMultiphaseInterFoam/compressibleMultiphaseInterFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "mixture.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "dnsFoam": {
+   "delta_t": [],
+   "dir": "DNS/dnsFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "DNS/dnsFoam/dnsFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "driftFluxFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "multiphase/driftFluxFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/driftFluxFoam/driftFluxFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "dsmcFoam": {
+   "delta_t": [],
+   "dir": "discreteMethods/dsmc/dsmcFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "discreteMethods/dsmc/dsmcFoam/dsmcFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "dsmc.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "electrostaticFoam": {
+   "delta_t": [],
+   "dir": "electromagnetics/electrostaticFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "electromagnetics/electrostaticFoam/electrostaticFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "phi",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "engineFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "lagrangian/sprayFoam/engineFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/sprayFoam/engineFoam/engineFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "financialFoam": {
+   "delta_t": [],
+   "dir": "financial/financialFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "financial/financialFoam/financialFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "V",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "fireFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setMultiRegionDeltaT.H"
+   ],
+   "dir": "combustion/fireFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/fireFoam/fireFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "ph_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "icoFoam": {
+   "delta_t": [],
+   "dir": "incompressible/icoFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/icoFoam/icoFoam.C",
+   "momentum_predictor": "PISO",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "icoReactingMultiphaseInterFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/icoReactingMultiphaseInterFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/icoReactingMultiphaseInterFoam/icoReactingMultiphaseInterFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "fluid.solve",
+     "phase.solveYi"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "icoUncoupledKinematicParcelDyMFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/icoUncoupledKinematicParcelFoam/icoUncoupledKinematicParcelDyMFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/icoUncoupledKinematicParcelFoam/icoUncoupledKinematicParcelDyMFoam/icoUncoupledKinematicParcelDyMFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "kinematicCloud.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "icoUncoupledKinematicParcelFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/icoUncoupledKinematicParcelFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/icoUncoupledKinematicParcelFoam/icoUncoupledKinematicParcelFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "kinematicCloud.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "interCondensatingEvaporatingFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/interCondensatingEvaporatingFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interCondensatingEvaporatingFoam/interCondensatingEvaporatingFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "interFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/interFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interFoam/interFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "interIsoFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/interIsoFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interIsoFoam/interIsoFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "interMixingFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/interFoam/interMixingFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interFoam/interMixingFoam/interMixingFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "interPhaseChangeDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/interPhaseChangeFoam/interPhaseChangeDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interPhaseChangeFoam/interPhaseChangeDyMFoam/interPhaseChangeDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "interPhaseChangeFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/interPhaseChangeFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interPhaseChangeFoam/interPhaseChangeFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "kinematicParcelFoam": {
+   "delta_t": [
+    "setInitialDeltaT.H",
+    "setMultiRegionDeltaT.H"
+   ],
+   "dir": "lagrangian/kinematicParcelFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/kinematicParcelFoam/kinematicParcelFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "laplacianFoam": {
+   "delta_t": [],
+   "dir": "basic/laplacianFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "basic/laplacianFoam/laplacianFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "liquidFilmFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "finiteArea/liquidFilmFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "finiteArea/liquidFilmFoam/liquidFilmFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Us",
+      "type": "vector"
+     },
+     {
+      "name": "h",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "magneticFoam": {
+   "delta_t": [],
+   "dir": "electromagnetics/magneticFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "electromagnetics/magneticFoam/magneticFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "psi",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [],
+   "time_loop": null
+  },
+  "mdEquilibrationFoam": {
+   "delta_t": [],
+   "dir": "discreteMethods/molecularDynamics/mdEquilibrationFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "discreteMethods/molecularDynamics/mdEquilibrationFoam/mdEquilibrationFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "molecules.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "mdFoam": {
+   "delta_t": [],
+   "dir": "discreteMethods/molecularDynamics/mdFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "discreteMethods/molecularDynamics/mdFoam/mdFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "molecules.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "mhdFoam": {
+   "delta_t": [],
+   "dir": "electromagnetics/mhdFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "electromagnetics/mhdFoam/mhdFoam.C",
+   "momentum_predictor": "PISO",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "B",
+      "type": "vector"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "pB",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "multiphaseEulerFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/multiphaseEulerFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/multiphaseEulerFoam/multiphaseEulerFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "U.{phase}",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "fluid.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "multiphaseInterFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/multiphaseInterFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/multiphaseInterFoam/multiphaseInterFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "mixture.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "nonNewtonianIcoFoam": {
+   "delta_t": [],
+   "dir": "incompressible/nonNewtonianIcoFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/nonNewtonianIcoFoam/nonNewtonianIcoFoam.C",
+   "momentum_predictor": "PISO",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "overBuoyantPimpleDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "heatTransfer/buoyantPimpleFoam/overBuoyantPimpleDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/buoyantPimpleFoam/overBuoyantPimpleDyMFoam/overBuoyantPimpleDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {
+     "pcorr": [
+      "pcorr"
+     ]
+    },
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "overCompressibleInterDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/compressibleInterFoam/overCompressibleInterDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/compressibleInterFoam/overCompressibleInterDyMFoam/overCompressibleInterDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {
+     "pcorr": [
+      "pcorr"
+     ]
+    },
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     },
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "overInterDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/interFoam/overInterDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interFoam/overInterDyMFoam/overInterDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "overInterPhaseChangeDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/interPhaseChangeFoam/overInterPhaseChangeDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/interPhaseChangeFoam/overInterPhaseChangeDyMFoam/overInterPhaseChangeDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "overLaplacianDyMFoam": {
+   "delta_t": [],
+   "dir": "basic/laplacianFoam/overLaplacianDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "basic/laplacianFoam/overLaplacianDyMFoam/overLaplacianDyMFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "overPimpleDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "incompressible/pimpleFoam/overPimpleDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/pimpleFoam/overPimpleDyMFoam/overPimpleDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "overPotentialFoam": {
+   "delta_t": [],
+   "dir": "basic/potentialFoam/overPotentialFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "basic/potentialFoam/overPotentialFoam/overPotentialFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Phi",
+      "type": "scalar"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [],
+   "time_loop": null
+  },
+  "overRhoPimpleDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "compressible/rhoPimpleFoam/overRhoPimpleDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/rhoPimpleFoam/overRhoPimpleDyMFoam/overRhoPimpleDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {
+     "pcorr": [
+      "pcorr"
+     ]
+    },
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "overRhoSimpleFoam": {
+   "delta_t": [],
+   "dir": "compressible/rhoSimpleFoam/overRhoSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "compressible/rhoSimpleFoam/overRhoSimpleFoam/overRhoSimpleFoam.C",
+   "momentum_predictor": "SIMPLE",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "overSimpleFoam": {
+   "delta_t": [],
+   "dir": "incompressible/simpleFoam/overSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "incompressible/simpleFoam/overSimpleFoam/overSimpleFoam.C",
+   "momentum_predictor": "SIMPLE",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "pimpleFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "incompressible/pimpleFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/pimpleFoam/pimpleFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "pisoFoam": {
+   "delta_t": [],
+   "dir": "incompressible/pisoFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/pisoFoam/pisoFoam.C",
+   "momentum_predictor": "PISO",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "porousSimpleFoam": {
+   "delta_t": [],
+   "dir": "incompressible/simpleFoam/porousSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "incompressible/simpleFoam/porousSimpleFoam/porousSimpleFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "potentialFoam": {
+   "delta_t": [],
+   "dir": "basic/potentialFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "basic/potentialFoam/potentialFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Phi",
+      "type": "scalar"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [],
+   "time_loop": null
+  },
+  "potentialFreeSurfaceDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "multiphase/potentialFreeSurfaceFoam/potentialFreeSurfaceDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/potentialFreeSurfaceFoam/potentialFreeSurfaceDyMFoam/potentialFreeSurfaceDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_gh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "potentialFreeSurfaceFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "multiphase/potentialFreeSurfaceFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/potentialFreeSurfaceFoam/potentialFreeSurfaceFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_gh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "reactingFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "combustion/reactingFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/reactingFoam/reactingFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "reactingHeterogenousParcelFoam": {
+   "delta_t": [
+    "setInitialDeltaT.H",
+    "setMultiRegionDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "lagrangian/reactingParcelFoam/reactingHeterogenousParcelFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/reactingParcelFoam/reactingParcelFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "reactingMultiphaseEulerFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/reactingMultiphaseEulerFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/reactingMultiphaseEulerFoam/reactingMultiphaseEulerFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "fluid.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "reactingParcelFoam": {
+   "delta_t": [
+    "setInitialDeltaT.H",
+    "setMultiRegionDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "lagrangian/reactingParcelFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/reactingParcelFoam/reactingParcelFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "reactingTwoPhaseEulerFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "multiphase/reactingTwoPhaseEulerFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/reactingTwoPhaseEulerFoam/reactingTwoPhaseEulerFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "fluid.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "rhoCentralFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "compressible/rhoCentralFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/rhoCentralFoam/rhoCentralFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "rhoE",
+      "type": "scalar"
+     },
+     {
+      "name": "rhoU",
+      "type": "vector"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "rhoPimpleAdiabaticFoam": {
+   "delta_t": [
+    "setDeltaT.H"
+   ],
+   "dir": "compressible/rhoPimpleAdiabaticFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/rhoPimpleAdiabaticFoam/rhoPimpleAdiabaticFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "rhoPimpleFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "compressible/rhoPimpleFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/rhoPimpleFoam/rhoPimpleFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "rhoPorousSimpleFoam": {
+   "delta_t": [],
+   "dir": "compressible/rhoSimpleFoam/rhoPorousSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "compressible/rhoSimpleFoam/rhoPorousSimpleFoam/rhoPorousSimpleFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "rhoReactingBuoyantFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "combustion/reactingFoam/rhoReactingBuoyantFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/reactingFoam/rhoReactingBuoyantFoam/rhoReactingBuoyantFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "rhoReactingFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H",
+    "setRDeltaT.H"
+   ],
+   "dir": "combustion/reactingFoam/rhoReactingFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "combustion/reactingFoam/rhoReactingFoam/rhoReactingFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "rhoSimpleFoam": {
+   "delta_t": [],
+   "dir": "compressible/rhoSimpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "compressible/rhoSimpleFoam/rhoSimpleFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "scalarTransportFoam": {
+   "delta_t": [],
+   "dir": "basic/scalarTransportFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "basic/scalarTransportFoam/scalarTransportFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "T",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "shallowWaterFoam": {
+   "delta_t": [],
+   "dir": "incompressible/shallowWaterFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "incompressible/shallowWaterFoam/shallowWaterFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "h",
+      "type": "scalar"
+     },
+     {
+      "name": "hU",
+      "type": "vector"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "simpleCoalParcelFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/simpleCoalParcelFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/simpleCoalParcelFoam/simpleCoalParcelFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "simpleFoam": {
+   "delta_t": [],
+   "dir": "incompressible/simpleFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "incompressible/simpleFoam/simpleFoam.C",
+   "momentum_predictor": "SIMPLE",
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "simpleReactingParcelFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/reactingParcelFoam/simpleReactingParcelFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/reactingParcelFoam/simpleReactingParcelFoam/simpleReactingParcelFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "simpleSprayFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/sprayFoam/simpleSprayFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/reactingParcelFoam/simpleReactingParcelFoam/simpleReactingParcelFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "solidDisplacementFoam": {
+   "delta_t": [],
+   "dir": "stressAnalysis/solidDisplacementFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "stressAnalysis/solidDisplacementFoam/solidDisplacementFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "D",
+      "type": "vector"
+     },
+     {
+      "name": "T",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "solidEquilibriumDisplacementFoam": {
+   "delta_t": [],
+   "dir": "stressAnalysis/solidEquilibriumDisplacementFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "stressAnalysis/solidEquilibriumDisplacementFoam/solidEquilibriumDisplacementFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Dcorr",
+      "type": "vector"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "solidFoam": {
+   "delta_t": [
+    "setMultiRegionDeltaT.H"
+   ],
+   "dir": "heatTransfer/solidFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/solidFoam/solidFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "sonicDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "compressible/sonicFoam/sonicDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/sonicFoam/sonicDyMFoam/sonicDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "sonicFoam": {
+   "delta_t": [],
+   "dir": "compressible/sonicFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/sonicFoam/sonicFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "sonicLiquidFoam": {
+   "delta_t": [],
+   "dir": "compressible/sonicFoam/sonicLiquidFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "compressible/sonicFoam/sonicLiquidFoam/sonicLiquidFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "sphereSurfactantFoam": {
+   "delta_t": [],
+   "dir": "finiteArea/sphereSurfactantFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "finiteArea/sphereSurfactantFoam/sphereSurfactantFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Cs",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "sprayDyMFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "lagrangian/sprayFoam/sprayDyMFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/sprayFoam/sprayDyMFoam/sprayDyMFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "sprayFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "lagrangian/sprayFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "lagrangian/sprayFoam/sprayFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "p",
+      "type": "scalar"
+     },
+     {
+      "name": "rho",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     },
+     {
+      "name": "{specie}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "surfactantFoam": {
+   "delta_t": [],
+   "dir": "finiteArea/surfactantFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "finiteArea/surfactantFoam/surfactantFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "Cs",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "thermoFoam": {
+   "delta_t": [],
+   "dir": "heatTransfer/thermoFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "heatTransfer/thermoFoam/thermoFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "{energy}",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime",
+    "SIMPLE/residualControl"
+   ],
+   "time_loop": "simple.loop"
+  },
+  "twoLiquidMixingFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/twoLiquidMixingFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/twoLiquidMixingFoam/twoLiquidMixingFoam.C",
+   "momentum_predictor": "PIMPLE",
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": true,
+    "families": {},
+    "fields": [
+     {
+      "name": "U",
+      "type": "vector"
+     },
+     {
+      "name": "alpha.{phase}",
+      "type": "scalar"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     }
+    ],
+    "library": [],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "twoPhaseEulerFoam": {
+   "delta_t": [
+    "setDeltaT.H",
+    "setInitialDeltaT.H"
+   ],
+   "dir": "multiphase/twoPhaseEulerFoam",
+   "fvm_ddt": true,
+   "loop_unread": null,
+   "main": "multiphase/twoPhaseEulerFoam/twoPhaseEulerFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": "pimple.loop",
+   "outer_stops_on": [
+    "PIMPLE/residualControl"
+   ],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [
+     {
+      "name": "U.{phase}",
+      "type": "vector"
+     },
+     {
+      "name": "p_rgh",
+      "type": "scalar"
+     },
+     {
+      "name": "{energy}[.{phase}]",
+      "type": "scalar"
+     }
+    ],
+    "library": [
+     "fluid.solve"
+    ],
+    "turbulence": true,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.run"
+  },
+  "uncoupledKinematicParcelDyMFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/uncoupledKinematicParcelFoam/uncoupledKinematicParcelDyMFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/uncoupledKinematicParcelFoam/uncoupledKinematicParcelDyMFoam/uncoupledKinematicParcelDyMFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "kinematicCloud.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  },
+  "uncoupledKinematicParcelFoam": {
+   "delta_t": [],
+   "dir": "lagrangian/uncoupledKinematicParcelFoam",
+   "fvm_ddt": false,
+   "loop_unread": null,
+   "main": "lagrangian/uncoupledKinematicParcelFoam/uncoupledKinematicParcelFoam.C",
+   "momentum_predictor": null,
+   "outer_loop": null,
+   "outer_stops_on": [],
+   "solves": {
+    "complete": false,
+    "families": {},
+    "fields": [],
+    "library": [
+     "kinematicCloud.evolve"
+    ],
+    "turbulence": false,
+    "unresolved": []
+   },
+   "stops_on": [
+    "endTime"
+   ],
+   "time_loop": "runTime.loop"
+  }
+ },
+ "source": "tag OpenFOAM-v2606 of gitlab.com/openfoam/core/openfoam, commit 481094fdf34f11ed6d0d603ee59a858a0124236d; the pinned image opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb ships no sources",
+ "source_sha256": "785929b2f2587a00527c791d2cfe51f66e88eb3ee38722fbc5a81d98080c618c",
+ "src_trees": [
+  "src/OpenFOAM/db/Time",
+  "src/TurbulenceModels",
+  "src/finiteVolume/cfdTools/general/CorrectPhi",
+  "src/finiteVolume/cfdTools/general/solutionControl",
+  "src/finiteVolume/fvMesh/wallDist",
+  "src/fvMotionSolver",
+  "src/regionFaModels",
+  "src/regionModels/pyrolysisModels",
+  "src/regionModels/surfaceFilmModels",
+  "src/thermophysicalModels/radiation"
+ ],
+ "tag": "OpenFOAM-v2606",
+ "tree": "applications/solvers",
+ "turbulence_fields": {
+  "fields": [
+   {
+    "name": "R[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/LES/DeardorffDiffStress/DeardorffDiffStress.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/EBRSM/EBRSM.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/LRR/LRR.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/SSG/SSG.C"
+    ],
+    "type": "symmTensor"
+   },
+   {
+    "name": "ReThetat[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmegaSSTLM/kOmegaSSTLM.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "epsilon",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/RAS/LRR/LRR.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/LaunderSharmaKE/LaunderSharmaKE.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/SSG/SSG.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "epsilon[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/compressible/RAS/buoyantKEpsilon/buoyantKEpsilon.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LamBremhorstKE/LamBremhorstKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienCubicKE/LienCubicKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienLeschziner/LienLeschziner.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/ShihQuadraticKE/ShihQuadraticKE.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/LaheyKEpsilon/LaheyKEpsilon.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/continuousGasKEpsilon/continuousGasKEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/EBRSM/EBRSM.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/RNGkEpsilon/RNGkEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilon/kEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilonPhitF/kEpsilonPhitF.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/realizableKE/realizableKE.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "epsilonm",
+    "sources": [
+     "src/TurbulenceModels/phaseCompressible/RAS/mixtureKEpsilon/mixtureKEpsilon.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "f[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/RAS/EBRSM/EBRSM.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilonPhitF/kEpsilonPhitF.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "flm[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/LES/dynamicLagrangian/dynamicLagrangian.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "fmm[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/LES/dynamicLagrangian/dynamicLagrangian.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "gammaInt[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmegaSSTLM/kOmegaSSTLM.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "k",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/RAS/LaunderSharmaKE/LaunderSharmaKE.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "k[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/compressible/RAS/buoyantKEpsilon/buoyantKEpsilon.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LamBremhorstKE/LamBremhorstKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienCubicKE/LienCubicKE.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/LienLeschziner/LienLeschziner.C",
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/ShihQuadraticKE/ShihQuadraticKE.C",
+     "src/TurbulenceModels/phaseCompressible/LES/Niceno/NicenoKEqn.C",
+     "src/TurbulenceModels/phaseCompressible/LES/continuousGasKEqn/continuousGasKEqn.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/LaheyKEpsilon/LaheyKEpsilon.C",
+     "src/TurbulenceModels/phaseCompressible/RAS/continuousGasKEpsilon/continuousGasKEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/Base/kOmegaSST/kOmegaSSTBase.C",
+     "src/TurbulenceModels/turbulenceModels/LES/dynamicKEqn/dynamicKEqn.C",
+     "src/TurbulenceModels/turbulenceModels/LES/kEqn/kEqn.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/GEKO/GEKO.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/RNGkEpsilon/RNGkEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilon/kEpsilon.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilonPhitF/kEpsilonPhitF.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmega/kOmega.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/realizableKE/realizableKE.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "kl[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/kkLOmega/kkLOmega.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "km",
+    "sources": [
+     "src/TurbulenceModels/phaseCompressible/RAS/mixtureKEpsilon/mixtureKEpsilon.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "kt[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/kkLOmega/kkLOmega.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "nuTilda",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/Base/SpalartAllmaras/SpalartAllmarasBase.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "omega[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/kkLOmega/kkLOmega.C",
+     "src/TurbulenceModels/turbulenceModels/Base/kOmegaSST/kOmegaSSTBase.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/GEKO/GEKO.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmega/kOmega.C",
+     "src/TurbulenceModels/turbulenceModels/RAS/kOmegaSSTSAS/kOmegaSSTSAS.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "phit[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/RAS/kEpsilonPhitF/kEpsilonPhitF.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "q[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/qZeta/qZeta.C"
+    ],
+    "type": "scalar"
+   },
+   {
+    "name": "sigma[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/turbulenceModels/laminar/Maxwell/Maxwell.C"
+    ],
+    "type": "symmTensor"
+   },
+   {
+    "name": "zeta[.{phase}]",
+    "sources": [
+     "src/TurbulenceModels/incompressible/turbulentTransportModels/RAS/qZeta/qZeta.C"
+    ],
+    "type": "scalar"
+   }
+  ],
+  "not_named": [],
+  "passed_in": [
+   "U (src/TurbulenceModels/incompressible/IncompressibleTurbulenceModel/IncompressibleTurbulenceModel.C)",
+   "U (src/TurbulenceModels/phaseIncompressible/PhaseIncompressibleTurbulenceModel/PhaseIncompressibleTurbulenceModel.C)",
+   "U (src/TurbulenceModels/turbulenceModels/ReynoldsStress/ReynoldsStress.C)",
+   "U (src/TurbulenceModels/turbulenceModels/laminar/Maxwell/Maxwell.C)",
+   "U (src/TurbulenceModels/turbulenceModels/linearViscousStress/linearViscousStress.C)",
+   "U (src/TurbulenceModels/turbulenceModels/nonlinearEddyViscosity/nonlinearEddyViscosity.C)"
+  ]
+ },
+ "version": "v2606"
+}

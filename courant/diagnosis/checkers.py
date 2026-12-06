@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from courant.case.config import PRESSURE_FIXING, CaseConfig
 from courant.case.schemes import unbounded_convection_schemes
@@ -47,6 +47,10 @@ from courant.verification.convergence import (
     judged_on_the_bar,
     stall_sentence,
 )
+
+if TYPE_CHECKING:
+    from courant.forks import Pair
+    from courant.watcher.parser import LogParser
 
 CRIT = FindingSeverity.CRITICAL
 WARN = FindingSeverity.WARN
@@ -84,6 +88,31 @@ class CheckContext:
     #: needs before it may set a run aside. Called at most once (`still`), only for a case with
     #: that number. None without a case directory: then it never may.
     read_still: Callable[[tuple[float, float]], bool] | None = None
+    #: TRD APL-8 (amended): the (fork, version) pair the run was read as (`courant.forks.pair_of`
+    #: of the verdict's `forks.read`), which the solver lookups here take; None when unread. One
+    #: value with the configuration's (`CaseConfig.pair`, which its own lookups take,
+    #: `marches_to_steady_state`, `_adaptive_is_off`): given none, the context takes the
+    #: configuration's; a configuration that carries none takes the context's (a stored view
+    #: never carries one); two that differ are refused (`__post_init__`).
+    pair: Pair | None = None
+    #: TRD VER-32, under `--checks next` (`cfl.first_own`): a new log parser with the verdict's
+    #: settings (`courant.verify.pipeline.parser_for`, the one place they are set), with which
+    #: `CourantChecker` reads the judged solver's section of a log written by several
+    #: applications from its first line (`_own_first_courant`). None outside the verdict: such a
+    #: section's first value is then read by 0.8.0's rule.
+    new_parser: Callable[[], LogParser] | None = None
+
+    def __post_init__(self) -> None:
+        if self.config is None:
+            return
+        carried = getattr(self.config, "pair", None)
+        if self.pair is None:
+            self.pair = carried
+        elif carried is None:
+            self.config = self.config.model_copy(update={"pair": self.pair})
+        elif self.pair != carried:
+            raise ValueError(f"two (fork, version) pairs for one run: the context's {self.pair} "
+                             f"and its configuration's {carried}")
 
     def events_of(self, kind: EventKind) -> list[Event]:
         return [e for e in self.events if e.kind == kind]
@@ -147,7 +176,7 @@ class CheckContext:
 #: time-marching run, behind `--checks next` (`courant.verify.checks.NEXT`). A behaviour of the
 #: finding: under the default it is v0.6.0's on every run.
 # Its NEXT name, defined once in checks; and APL-3's (T-APPLIES-1).
-from courant.verify.checks import DECIDE_APPLICABILITY, LAMINAR_REGIME
+from courant.verify.checks import CFL_FIRST_OWN, DECIDE_APPLICABILITY, LAMINAR_REGIME
 
 
 @dataclass(frozen=True)
@@ -239,8 +268,7 @@ class CourantChecker:
         # begins reporting it late, and reading the two as equivalent made
         # `cfl.absurd_at_start` fire on a run whose Courant number climbed
         # normally from a section of log that simply had no Courant lines in it.
-        starts_at_run_start = bool(residuals) and (
-            cast(ResidualPayload, residuals[0].payload).courant_max is not None)
+        starts_at_run_start = first_step_holds_courant(residuals)
         if not cos:
             return []
         # **Not on a declared steady solve, under `--checks next`** (TRD VER-13a, `cfl.steady`):
@@ -328,13 +356,25 @@ class CourantChecker:
         # as a 600 K patch relaxes into the room, and that tutorial is correct.
         # Reading "was it wrong before we started" is the only formulation that
         # separates the two.
+        #
+        # **Whose first number** (TRD VER-32, `cfl.first_own`, behind `--checks next`): the
+        # judged solver's own, the first of its section's series (`_own_first_courant`), whatever
+        # another application (potentialFoam's `Phi` solves, decomposePar over several times) or
+        # a child process (postProcess's `Time =` lines and solves) left before it in the
+        # series. A log that does not show the solver's start (a window of a run) and the
+        # default keep 0.8.0's rule: the series' first residual step holds the number read.
         first_co = cos[0][0]
-        if starts_at_run_start and first_co > self.ABSURD_AT_START:
+        judged_first, absurd_co = starts_at_run_start, first_co
+        own = _own_first_courant(ctx) if enabled(CFL_FIRST_OWN, ctx.checks) else None
+        if own is not None:
+            judged_first = own is not _NOT_JUDGED
+            absurd_co = own if judged_first else first_co
+        if judged_first and absurd_co > self.ABSURD_AT_START:
             out.append(Finding(
                 id="cfl.absurd_at_start", checker=self.name,
                 title="Courant number already absurd on the first step",
-                severity=CRIT, value=first_co, threshold=self.ABSURD_AT_START,
-                detail=(f"the first reported Courant number is {first_co:.3g}, "
+                severity=CRIT, value=absurd_co, threshold=self.ABSURD_AT_START,
+                detail=(f"the first reported Courant number is {absurd_co:.3g}, "
                         "before the timestep has advanced the solution at all — "
                         "the initial field is already unphysical"),
                 suggests=["NUM.BAD_INITIAL_FIELD"],
@@ -368,7 +408,7 @@ class CourantChecker:
             # `Exec` line names, the reading `run.solver` already uses (TRD VER-13b).
             solver = (ctx.config.solver if ctx.config is not None
                       else _log_solver(ctx.log_text))
-            adaptive_possible = _honours_adaptive_dt(solver, ctx.checks)
+            adaptive_possible = _honours_adaptive_dt(solver, ctx.checks, pair=ctx.pair)
             # With no case configuration, the log itself can show the step adapted: v2406's
             # setDeltaT.H prints `deltaT = <value>` only inside `if (adjustTimeStep)`, and the
             # parser already reads it into each step's `delta_t` (one reading, not a second
@@ -384,7 +424,14 @@ class CourantChecker:
                                  else ["NUM.CFL_VIOLATION"])
             if ctx.config is None:
                 title, why = _unconfigured_climbing_words(solver, adaptive_possible, ctx.checks,
-                                                          adapted=adapted)
+                                                          adapted=adapted, pair=ctx.pair)
+            elif adaptive_possible is None:
+                # A pair with no table (APL-8): whether the solver reads adjustTimeStep is not
+                # known for this version, never "it has none" (the review of T-VER-TABLES,
+                # finding 3); the cause suggested is the one that holds either way.
+                title = "Courant number climbing, whether its timestep adapts not known"
+                why = (f"whether {solver or 'this solver'} reads adjustTimeStep is not known "
+                       "for this version")
             else:
                 title = ("Courant number climbing without adaptive timestep"
                          if adaptive_possible
@@ -416,6 +463,86 @@ class CourantChecker:
 
 #: The one `ddtSchemes` entry VER-13a takes as no time derivative, as v2406 writes it.
 STEADY_DDT = "steadyState"
+
+#: `_own_first_courant`'s answer for a section whose series holds no Courant number.
+_NOT_JUDGED = object()
+#: How much of a cut section the parser is fed at a time while looking for its first value.
+_SECTION_CHUNK = 1 << 16
+
+
+def first_step_holds_courant(residuals) -> bool:
+    """0.8.0's reading for `cfl.absurd_at_start`, the default's: whether the series' first
+    residual step holds a Courant number, the one value that rule judges. T-CFL-FIRST's re-judge
+    record writes it for each verdict, so a flip is traced to a first value 0.8.0 missed."""
+    return bool(residuals) and residuals[0].payload.courant_max is not None
+
+
+def _solver_start_read(section: str) -> bool:
+    """TRD VER-32: whether `section` (the judged solver's section of a log) shows the solver's
+    start before its first `Time =` line: the judged solver's `Exec :` line (`solvers.judged_exec`,
+    the one rule); a `Starting time loop`, which only a solver prints (no utility, no child; the
+    parser's section rule reads it as an application's start, `parser.starts_section`), so a
+    `-noBanner` solver after a bannered utility (`blockMesh`, then `icoFoam -noBanner`) shows its
+    start; or, before any `Exec :` line there, a `Create time` (a `-noBanner` log). A window of a
+    run, its head cut away, holds none of them; a child's banner (`postProcess`, `foamListTimes`)
+    names no solver, and its `Create time` comes after its own `Exec :` line."""
+    from courant.case.solvers import exec_lines, judged_exec
+    from courant.watcher import parser as p
+
+    first_time = re.compile(p._RE_TIME.pattern, re.MULTILINE).search(section)
+    head = section[:first_time.start()] if first_time else section
+    if judged_exec(exec_lines(head)) is not None or p._RE_LOOP_START_IN_TEXT.search(head):
+        return True
+    first_exec = p._RE_EXEC.search(head)
+    before = head[:first_exec.start()] if first_exec else head
+    return bool(p._RE_CREATE_TIME.search(before))
+
+
+def _first_courant(events) -> float | None:
+    """The Courant number of the first residual step in `events` that holds one."""
+    return next((e.payload.courant_max for e in events
+                 if e.kind == EventKind.RESIDUAL and e.payload.courant_max is not None), None)
+
+
+def _own_first_courant(ctx: CheckContext):
+    """TRD VER-32 (`cfl.first_own`): the judged solver's own first Courant number, the first of
+    its section's series, as a float; `_NOT_JUDGED` when its series holds none; None where
+    0.8.0's rule reads it: no log text, a cut section and no parser to read it with, or a
+    section that does not show the solver's start (`_solver_start_read`: a window of a run, whose
+    first value is judged as 0.8.0 judges it, so no window's verdict moves).
+
+    The section is the one rule's (`courant.cli.tail.solver_section`: from the banner of the last
+    `Exec :` line naming a solver run without `-postProcess` to the next banner that starts an
+    application, so a child's banner mid-run ends nothing); the whole log when that rule cuts
+    nothing (a log of one application, a `-noBanner` log, a log `log.by_content` already cut).
+    A whole log's series is the verdict's own (`ctx.events`); a cut section's is read by a parser
+    with the verdict's settings (`ctx.new_parser`) from the section's first line, and only up to
+    its first step holding a Courant number. No step another application or a child leaves in
+    the series (potentialFoam's `Phi` step, a postProcess `Time =` step with its solves) holds a
+    Courant number, so none stands in the solver's place."""
+    from courant.cli.tail import solver_section
+
+    text = ctx.log_text
+    if text is None:
+        return None
+    cut = solver_section(text)
+    section = text if cut is None else text[cut[0]:cut[1]]
+    if not _solver_start_read(section):
+        return None
+    if cut is None:
+        first = _first_courant(ctx.events)
+    elif ctx.new_parser is None:
+        return None
+    else:
+        parser = ctx.new_parser()
+        first = None
+        for at in range(0, len(section), _SECTION_CHUNK):
+            first = _first_courant(parser.feed(section[at:at + _SECTION_CHUNK]))
+            if first is not None:
+                break
+        else:
+            first = _first_courant(parser.close())
+    return _NOT_JUDGED if first is None else first
 
 
 def steady_courant(config, log_text: str | None = None, checks: str = "default") -> str | None:
@@ -926,17 +1053,19 @@ def _adaptive_is_off(config, checks: str = "default") -> bool:
     if config.adjust_timestep is None and enabled("solvers.v2406", checks):
         return True
     return (config.adjust_timestep is None
-            and not _honours_adaptive_dt(config.solver, checks))
+            and not _honours_adaptive_dt(config.solver, checks,
+                                         pair=getattr(config, "pair", None)))
 
 
-def _honours_adaptive_dt(solver: str | None, checks: str = "default") -> bool:
+def _honours_adaptive_dt(solver: str | None, checks: str = "default", *,
+                         pair: Pair | None) -> bool:
     """Whether this solver reads `adjustTimeStep` at all (v2406's own table under `next`).
 
     Imported lazily to keep `courant.case` out of this module's import graph.
     """
     from courant.case.solvers import honours_adjust_time_step
 
-    return honours_adjust_time_step(solver, checks)
+    return honours_adjust_time_step(solver, checks, pair=pair)
 
 
 def _log_solver(log_text: str | None) -> str | None:
@@ -954,7 +1083,7 @@ _CONTROL_NOT_READ = "Courant number climbing, its timestep control not read"
 
 def _unconfigured_climbing_words(solver: str | None, adaptive_possible: bool,
                                  checks: str = "default", *,
-                                 adapted: bool = False) -> tuple[str, str]:
+                                 adapted: bool = False, pair: Pair | None) -> tuple[str, str]:
     """`cfl.climbing`'s title and the clause after "Co rose a -> b; " for a run judged with no
     case configuration (TRD VER-13b). It says a solver has no adaptive timestep only when the
     capability table says the solver does not read `adjustTimeStep`; that the step adapted when
@@ -970,7 +1099,7 @@ def _unconfigured_climbing_words(solver: str | None, adaptive_possible: bool,
         return (_CONTROL_NOT_READ,
                 (f"{solver} reads adjustTimeStep, and with no case configuration given and no "
                  "adapted deltaT in the log, whether it was on is not known"))
-    if is_known(solver, checks):
+    if is_known(solver, checks, pair=pair):
         return ("Courant number climbing on a fixed timestep",
                 f"{solver} has no adaptive timestep")
     if solver:
@@ -1293,7 +1422,8 @@ class SchemeToleranceChecker:
         # saying "without adjustTimeStep" there cites NUM.MISSING_ADJUSTABLE_DT on a run whose
         # step was simply too large (0.7.0's release preparation: the catalogue's `cfl_blowup`).
         if (c.adjust_timestep is False and not c.marches_to_steady_state(ctx.checks)
-                and c.delta_t is not None and _honours_adaptive_dt(c.solver, ctx.checks)):
+                and c.delta_t is not None
+                and _honours_adaptive_dt(c.solver, ctx.checks, pair=ctx.pair)):
             out.append(Finding(
                 id="scheme.fixed_dt", checker=self.name,
                 title="Fixed timestep without adjustTimeStep", severity=INFO,

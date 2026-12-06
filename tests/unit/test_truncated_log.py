@@ -145,6 +145,7 @@ def test_a_run_that_has_only_printed_its_banner_has_no_output_not_a_crash(tmp_pa
     assert v.stats.crashes == 0
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_the_next_action_says_to_verify_the_finished_run(tmp_path):
     log, sidecar = _write(tmp_path, HEALTHY[0], _cut(_text(HEALTHY[0]), 0.5))
     v = verify_path(log, sidecar)

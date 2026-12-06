@@ -1,5 +1,5 @@
-"""foamlib's parser in time linear in what it reads, reading every file as foamlib reads it
-(TRD VER-23, T-FOAMGUARD-2).
+"""foamlib's parser in time linear in what it reads, reading every file as foamlib reads it but
+a word, which it reads as OpenFOAM reads one (TRD VER-23, T-FOAMGUARD-2, T-GATE-DEFAULT).
 
 foamlib 1.7.10 (`foamlib/_files/_parsing/_parser.py`) hangs on a list cut mid-write, a typo in a
 list, or a list nested a few dozen deep: its numeric-list patterns backtrack exponentially when a
@@ -12,6 +12,17 @@ and text), with two exceptions under `linear`, both outside every verdict: how m
 foamlib gives on a repeated key (`_entry_parser`), and the `__context__` chain of a failure
 re-raised from memory (`_entry_parser`, at the re-raise). Off, these too are 1.7.10's
 (`tests/unit/test_foamlinear_differential.py`).
+
+**One answer is changed: a word** (T-GATE-DEFAULT round 2, 1 Dec 2026: read what the solver
+read). Under `linear` a word is read as OpenFOAM v2406 reads one (`openfoam_words`, from
+`word::valid`, src/OpenFOAM/primitives/strings/word/wordI.H:59-71, and `ISstream::read`,
+src/OpenFOAM/db/IOstreams/Sstreams/ISstream.C:542-870): it may begin with any of
+`! % & < > ? @ \\ ^ | ~` and the backquote, and hold any of `, ? @ \\ ~` and the backquote,
+which foamlib 1.7.10 refuses (`result @@zeroGrad;` and `result d@@dt2;` in v2406's pisoFoam RAS
+cavity's `system/controlDict`). Nothing else changes, so the contract above holds against
+foamlib 1.7.10 with OpenFOAM's words (`openfoam_words` on foamlib as it ships: the differential
+test's `words` mode), and against foamlib 1.7.10 itself on every input that holds none of those
+bytes; a file foamlib 1.7.10 reads whole is read the same.
 
 - **The number patterns** (the five `_ASCIINumericListParser`s and the two faces patterns) are
   each replaced by `_Exact`, whose `match` is the pattern's own `match`. It first tries the same
@@ -31,18 +42,27 @@ re-raised from memory (`_entry_parser`, at the re-raise). Off, these too are 1.7
   `_parse_keyword_entry` is foamlib's own, asking where `_parse_data` would stop before it builds
   a value only to fail on the `;`. Nesting is then linear too (the guard's M3). Both keep
   foamlib's frames, one per call; `_Exact.match` adds one frame at a leaf, where the pattern runs.
+- **A word** (`openfoam_words`): foamlib's own `_parse_token`, its code object unchanged, run
+  over word tables that also hold OpenFOAM's added word bytes; no foamlib code is restated
+  (research/notes/foamlinear-cleanroom/). Inside `linear(on)` the mode's own function is put in
+  `fp._parse_token` (`_set_token`), so neither mode adds a frame at that leaf.
 
 **Behind `--checks next` (`case.foam_linear`, 0.8.0, GATE-13).** The replacements are in foamlib
 for the whole process once installed, but each asks `linear` first: outside it (the default, and
 every other user of foamlib in the process) each hands the question to foamlib's own pattern, or
 does what foamlib's own function does, so foamlib answers as 1.7.10 and takes the time it took,
 a list cut mid-write still hanging (review of 0.7.0, A6-1). The ingest, the pipeline and
-preflight enter it where the mode is known (`foamguard.guarded`). Promoted to the default at the
-minor after 0.8.0, by GATE-13.
+preflight enter it where the mode is known (`foamguard.guarded`); outside every `linear` (a
+reader no verdict path wraps, a fresh thread) a read is what the default mode gives,
+`checks.enabled(FOAM_LINEAR)`. Promoted to the default in 1.0.0, a named GATE-13 exception in
+GATE-17's one commit (T-GATE-DEFAULT; docs/specs/release-1.0.0.md R-IN-1): from then every read
+of foamlib in the process is linear.
 
 On any other foamlib nothing is installed (`INSTALLED` is False and `WHY_NOT` says why): the
-proofs are of 1.7.10's patterns and functions, which `tests/unit/test_foam_backtracking.py` pins by
-hash, and `pyproject.toml` allows no other.
+proofs are of 1.7.10's patterns, word tables (`TOKEN_DIGEST`) and functions, which
+`tests/unit/test_foam_backtracking.py` pins by hash, and `pyproject.toml` allows no other. foamlib
+then reads as it ships: a word OpenFOAM reads and foamlib refuses leaves its dictionary unread
+(`case.unreadable_dict`), never read otherwise.
 """
 
 from __future__ import annotations
@@ -295,23 +315,62 @@ def first_match(prog: tuple[list, list, list], data, pos: int) -> int | None:
 #: Whether foamlib's reads in this context are the linear ones: `case.foam_linear` (`--checks
 #: next`, 0.8.0, GATE-13), set by `linear` where the mode is known (`foamguard.guarded`). Off,
 #: every replacement hands its question to foamlib's own pattern or does what foamlib's own
-#: function does, frame for frame: foamlib answers and takes the time it took in 0.7.0.
-_ON: ContextVar[bool] = ContextVar("courant_foam_linear", default=False)
+#: function does, frame for frame: foamlib answers and takes the time it took in 0.7.0. None,
+#: outside every `linear` (a reader no verdict path wraps, a fresh thread): what the default
+#: mode gives, `_checks.FOAM_LINEAR not in _checks.NEXT`, which is `checks.enabled(FOAM_LINEAR)`
+#: written out where it is asked so that it adds no frame at a leaf. So the promotion (T-GATE-
+#: DEFAULT, GATE-17) turns the linear reader on for every read in the process.
+_ON: ContextVar[bool | None] = ContextVar("courant_foam_linear", default=None)
+#: `courant.verify.checks`, bound at `install`: `NEXT` read where it is asked, as `enabled` reads
+#: it (a test may replace the dictionary).
+_checks = None
+
+
+#: (foamlib's module, its own `_parse_token`, `openfoam_words` on it, the function that asks the
+#: switch), bound at `install`, or None before it; and how many `linear(False)` and
+#: `linear(True)` are open, in every thread.
+_TOKENS: tuple | None = None
+_open = {False: 0, True: 0}
+_SWAP = threading.Lock()
+
+
+def _set_token(on: bool, delta: int) -> None:
+    """Open (+1) or close (-1) a `linear(on)`, and put in `fp._parse_token` the one function its
+    mode reads a word with: foamlib's own while a `linear(False)` is open anywhere in the
+    process, else `openfoam_words` while a `linear(True)` is, else the function that asks the
+    switch (`_token_parser`). Each of the first two is one frame, as foamlib's is: a function
+    that asks the switch at that leaf adds a frame, so a read under `linear` would meet Python's
+    recursion limit a frame before foamlib does
+    (`test_nesting_meets_the_recursion_limit_where_1_7_10_meets_it`). The cost: a read under
+    `linear(True)` while a `linear(False)` is open, in another thread or nested in it, reads a
+    word as foamlib 1.7.10 does (a dictionary with such a word left unread,
+    `case.unreadable_dict`), never otherwise."""
+    with _SWAP:
+        _open[on] += delta
+        if _TOKENS is not None:
+            fp, original, words, asks = _TOKENS
+            fp._parse_token = original if _open[False] else words if _open[True] else asks
 
 
 @contextmanager
 def linear(on: bool) -> Iterator[None]:
     """foamlib's reads within are the linear ones when `on` (`case.foam_linear`)."""
+    on = bool(on)
     token = _ON.set(on)
+    _set_token(on, +1)
     try:
         yield
     finally:
+        _set_token(on, -1)
         _ON.reset(token)
 
 
 def active() -> bool:
     """Whether foamlib's reads here are the linear ones."""
-    return _ON.get()
+    on = _ON.get()
+    if on is None:
+        return _checks is not None and _checks.FOAM_LINEAR not in _checks.NEXT
+    return on
 
 
 # ------------------------------------------------------------- what the scans have learned
@@ -385,6 +444,40 @@ def no_line_comment_stop(data, pos: int) -> int:
     return stop
 
 
+#: What a `//` comment's line must not hold for a commented pattern's possessive match to be
+#: `re`'s (`_plain_comments`).
+_NOT_PLAIN = (b"(", b")", b"/*", b"\\")
+
+
+def _plain_comments(data, start: int, end: int) -> bool:
+    """Whether no `//` in `data[start:end]` begins a line holding a `(`, a `)`, a `/*` or a
+    backslash before its newline (or `end`). Then a commented pattern's possessive match, ending
+    at `end`, is `re`'s, so the machine is not needed (the review of the default switch, 28 Nov
+    2026: a valid field with one comment in its list ran it over the whole list, 2.2 GB for a
+    million numbers).
+
+    Why. Every way the original reads the span ends at a `)` consumed by its last `\\)`, and only
+    where it ends matters: foamlib reads the span's bytes, not the groups. Outside the lines that
+    `//` begins, every way reads alike: a `/` begins a comment and nothing else, a block comment
+    ends at its first `*/`, a `(` or a `)` is a row's, a face's or the list's, each where the
+    possessive match put it. Inside such a line a way may end the comment early and read its
+    bytes as numbers, spaces or another `//`, but with no `(`, `)`, `/*` or line continuation
+    there it can open nothing, close nothing and leave the line only at its newline, so it ends
+    at the same `)` or not at all. The possessive match is one of these ways, so `re`'s first
+    match ends where it ends. Where a line holds one of the four, `first_match` answers (B1: a
+    `)` in a comment, `// last cell (outlet)`)."""
+    i = data.find(b"//", start, end)
+    while i != -1:
+        stop = data.find(b"\n", i, end)
+        if stop == -1:
+            stop = end
+        for b in _NOT_PLAIN:
+            if data.find(b, i + 2, stop) != -1:
+                return False
+        i = data.find(b"//", stop, end)
+    return True
+
+
 class _Exact:
     """A foamlib pattern's `match`. Off (`linear`), foamlib's own pattern answers. On, the answer
     is `re`'s, found in linear time:
@@ -400,7 +493,8 @@ class _Exact:
       where the possessive pattern does not, or match elsewhere where it does (`re` takes a
       number inside the comment for one more item and ends the comment at a `)` in it: the
       review of 235dc2d4, B1). Then `first_match` answers: when the possessive match holds a
-      `//`, or when it failed and a `//` is reachable (`no_line_comment_stop`)."""
+      `//` whose line is not plain (`_plain_comments`), or when it failed and a `//` is
+      reachable (`no_line_comment_stop`)."""
 
     def __init__(self, original: re.Pattern, family: str) -> None:
         self.original = original
@@ -426,16 +520,114 @@ class _Exact:
         return found
 
     def match(self, data, pos: int = 0):
-        if not _ON.get():
+        on = _ON.get()
+        if on is None:                                  # `active()`, without its frame
+            on = _checks.FOAM_LINEAR not in _checks.NEXT
+        if not on:
             return self.original.match(data, pos)
         m = self._fast.match(data, pos)
         if m is not None:
-            if self.family != "comments" or data.find(b"//", pos, m.end()) == -1:
+            if self.family != "comments" or _plain_comments(data, pos, m.end()):
                 return m
         elif not self.ambiguous(data, pos):
             return None
         end = first_match(self._program, data, pos)
         return None if end is None else _SPAN.match(data, pos, end)
+
+
+# ------------------------------------------------------------------------- OpenFOAM's words
+#: The printable ASCII bytes OpenFOAM v2406 keeps in a word: `Foam::word::valid`
+#: (src/OpenFOAM/primitives/strings/word/wordI.H:59-71) refuses white space, `"`, `'`, `/`,
+#: `;`, `{` and `}`, and admits every other byte. `ISstream::read(word&)`
+#: (src/OpenFOAM/db/IOstreams/Sstreams/ISstream.C:829-870) reads a word byte by byte while
+#: `word::valid` holds, counting `(` and `)`: a `)` with none open ends it.
+_OPENFOAM_WORD = frozenset(c for c in range(0x21, 0x7F) if c not in b"\"'/;{}")
+#: The bytes a word may begin with: those `ISstream::read(token&)`
+#: (ISstream.C:542-827) hands to its `default:` case (ISstream.C:798-822, a word), that is every
+#: byte of `_OPENFOAM_WORD` but punctuation (ISstream.C:577-594: `; ( ) [ ] { } : , = + * /`),
+#: the start of a number (ISstream.C:712-715: `-`, `.`, a digit), a string (`"`, ISstream.C:597),
+#: a directive (`#`, ISstream.C:615) and a variable (`$`, ISstream.C:676).
+_OPENFOAM_WORD_START = _OPENFOAM_WORD - frozenset(b";()[]{}:,=+*/-.0123456789\"#$")
+#: The bytes OpenFOAM keeps inside a word that Courant does not add to foamlib's: `(` and `)`,
+#: whose nesting foamlib counts as OpenFOAM does, and `[` and `]`, which foamlib reads as a
+#: dimension set's brackets (OpenFOAM reads a dimension set with its own tokeniser,
+#: `dimensionSet::tokeniser`). A word holding a `[` or `]` outside parentheses stays unread
+#: (`case.unreadable_dict`), never read otherwise than the solver read it.
+_NOT_ADDED = frozenset(b"()[]")
+#: sha256 of foamlib 1.7.10's word tables (`_IS_TOKEN_START`, then `_IS_TOKEN_CONTINUATION`, one
+#: byte per entry), checked at `install`: the bytes added below are found from these tables at
+#: run time, so another table is refused, not guessed at.
+TOKEN_DIGEST = "ae5b379c0c6b08e70a8320288ab3e5a252318271960229fcbe20a8a12a5488d4"
+
+
+def token_digest(fp) -> str:
+    """sha256 of foamlib's word tables, as `TOKEN_DIGEST` is."""
+    import hashlib
+
+    return hashlib.sha256(bytes(fp._IS_TOKEN_START) + bytes(fp._IS_TOKEN_CONTINUATION)).hexdigest()
+
+
+def added_bytes(fp) -> tuple[frozenset[int], frozenset[int]]:
+    """The bytes OpenFOAM reads in a word and foamlib does not, from foamlib's own tables: (may
+    begin a word, may continue one). On 1.7.10, `! % & < > ? @ \\ ^ | ~` and the backquote, and
+    `, ? @ \\ ~` and the backquote. The bytes foamlib reads in a word and OpenFOAM does not (`/`,
+    and `#`, `$`, `.` and `/` first) stay foamlib's."""
+    start = frozenset(c for c in _OPENFOAM_WORD_START if not fp._IS_TOKEN_START[c])
+    more = frozenset(c for c in _OPENFOAM_WORD - _NOT_ADDED if not fp._IS_TOKEN_CONTINUATION[c])
+    return start, more
+
+
+#: The global names foamlib 1.7.10's `_parse_token` reads (its code's `co_names`), checked at
+#: `install`: `openfoam_words` changes two of them, the word tables, and nothing else.
+TOKEN_NAMES = ("IndexError", "ParseError", "_IS_TOKEN_START", "decode", "ord", "contextlib",
+               "suppress", "_IS_TOKEN_CONTINUATION", "UnicodeDecodeError", "find", "len")
+
+
+def openfoam_words(fp, original):
+    """`original` (foamlib's `_parse_token`) reading a word as OpenFOAM v2406 reads one
+    (`_OPENFOAM_WORD`, `_OPENFOAM_WORD_START`), unconditionally: foamlib's own function, its
+    code object unchanged, run over word tables that also hold the bytes `added_bytes` finds
+    (may begin a word: foamlib's and OpenFOAM's added starts; may continue one: foamlib's and
+    OpenFOAM's added continuations). No foamlib code is restated, and the function is one frame,
+    as foamlib's is, so it meets Python's recursion limit where foamlib's does.
+
+    So nothing foamlib reads is read differently but a word, and only where OpenFOAM's is
+    longer: a word that begins with an added byte (`@@zeroGrad`) or meets one (`d@@dt2`). A
+    string, a `#{...#}` block and an error are foamlib's (an error at its position, with its
+    expectation, on the file's own bytes), and an input that holds no added byte outside a
+    string, a comment, a `#{...#}` block or parentheses is read exactly as foamlib 1.7.10 reads
+    it (`tests/unit/test_foamlinear_differential.py`)."""
+    import types
+
+    start, more = added_bytes(fp)
+    starts = [bool(v) or c in start for c, v in enumerate(fp._IS_TOKEN_START)]
+    continues = [bool(v) or c in more for c, v in enumerate(fp._IS_TOKEN_CONTINUATION)]
+    space = dict(original.__globals__)
+    space["_IS_TOKEN_START"], space["_IS_TOKEN_CONTINUATION"] = starts, continues
+    words = types.FunctionType(original.__code__, space, original.__name__,
+                               original.__defaults__, original.__closure__)
+    words.__qualname__ = original.__qualname__
+    words.__kwdefaults__ = original.__kwdefaults__
+    return words
+
+
+def _token_parser(fp):
+    """(foamlib's `_parse_token`, `openfoam_words` on it, the function that asks the switch). The
+    last stands for `fp._parse_token` outside every `linear` (`_set_token`): off, foamlib's own;
+    on, a word is read as OpenFOAM v2406 reads one (T-GATE-DEFAULT, round 2: the v2406 pisoFoam
+    RAS cavity's `system/controlDict` sets `result d@@dt2;` and `result @@zeroGrad;`, which the
+    solver reads and foamlib 1.7.10 refuses). Inside a `linear`, the mode's own function stands
+    there, with no frame of Courant's at that leaf."""
+    original = fp._parse_token
+    words = openfoam_words(fp, original)
+
+    def _parse_token(contents, pos):
+        on = _ON.get()
+        if on is None:                                  # `active()`, without its frame
+            on = _checks.FOAM_LINEAR not in _checks.NEXT
+        return (words if on else original)(contents, pos)
+
+    return original, words, _parse_token
 
 
 # ------------------------------------------------------------------------ the general parser
@@ -496,7 +688,10 @@ def _entry_parser(fp):
     error = fp.ParseError
 
     def _parse_data_entry(contents, pos):
-        if not _ON.get():
+        on = _ON.get()
+        if on is None:                                  # `active()`, without its frame
+            on = _checks.FOAM_LINEAR not in _checks.NEXT
+        if not on:
             for name in _ENTRY_PARSERS:
                 try:
                     return getattr(fp, name)(contents, pos)
@@ -586,7 +781,10 @@ def _keyword_entry_parser(fp):
         try:
             value, pos = fp._parse_dictionary(contents, pos)
         except error:
-            if _ON.get():
+            on = _ON.get()
+            if on is None:                              # `active()`, without its frame
+                on = _checks.FOAM_LINEAR not in _checks.NEXT
+            if on:
                 fp._expect(contents, fp._skip(contents, _run_end_of_data(fp, contents, pos)),
                            b";")
             value, pos = fp._parse_data(contents, pos)
@@ -623,7 +821,7 @@ _GAVE_UP = False
 def install() -> bool:
     """Put the replacements in foamlib, once; True when installed. Never raises: on a foamlib
     or a `re` these proofs are not of, nothing is replaced and `WHY_NOT` says why."""
-    global INSTALLED, WHY_NOT, _GAVE_UP
+    global INSTALLED, WHY_NOT, _GAVE_UP, _TOKENS, _checks
     with _LOCK:
         if INSTALLED:
             return True
@@ -640,20 +838,34 @@ def install() -> bool:
             if digest != PATTERN_DIGEST:
                 WHY_NOT = f"foamlib's patterns are not 1.7.10's (sha256 {digest})"
                 return False
+            digest = token_digest(fp)
+            if digest != TOKEN_DIGEST:
+                WHY_NOT = f"foamlib's word tables are not 1.7.10's (sha256 {digest})"
+                return False
+            if fp._parse_token.__code__.co_names != TOKEN_NAMES:
+                WHY_NOT = "foamlib's _parse_token reads other names than 1.7.10's"
+                return False
             exact = [(owner, attr, _Exact(_pattern(fp, owner, attr), family))
                      for owner, attr, family in _PATTERNS]
-            entry, keyword = _entry_parser(fp), _keyword_entry_parser(fp)
+            entry, keyword, token = _entry_parser(fp), _keyword_entry_parser(fp), _token_parser(fp)
+            from courant.verify import checks
         except Exception as e:                      # noqa: BLE001 - not installed, said why
             WHY_NOT = f"not installed: {type(e).__name__}: {e}"
             _GAVE_UP = True
             return False
+        _checks = checks                            # before any replacement can ask it
         for owner, attr, replacement in exact:
             setattr(getattr(fp, owner) if owner else fp, attr, replacement)
         fp._parse_data_entry = entry
         fp._parse_keyword_entry = keyword
+        with _SWAP:
+            _TOKENS = (fp, *token)
+            original, words, asks = token
+            fp._parse_token = original if _open[False] else words if _open[True] else asks
         INSTALLED, WHY_NOT = True, None
         return True
 
 
-__all__ = ["FOAMLIB", "INSTALLED", "PATTERN_DIGEST", "WHY_NOT", "active", "first_match",
-           "install", "linear", "no_line_comment_stop", "pattern_digest", "possessive", "program"]
+__all__ = ["FOAMLIB", "INSTALLED", "PATTERN_DIGEST", "TOKEN_DIGEST", "TOKEN_NAMES", "WHY_NOT",
+           "active", "added_bytes", "first_match", "install", "linear", "no_line_comment_stop",
+           "openfoam_words", "pattern_digest", "possessive", "program", "token_digest"]

@@ -1,0 +1,157 @@
+{
+ "$id": "urn:courant:gate:1",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "TRD GATE-22 and section 32 (ARC-15 as amended 27 Nov 2026). What `courant gate` judged: the counts (tier 2 insufficients withheld because the pair is not measured counted apart, D3) and each run's verdict, tier and zone, built from the gate's rows by courant.gate.run.document. Closed at the top level, in the counts and inside each run (T-REL-REVIEW, 3 Dec 2026).",
+ "properties": {
+  "counts": {
+   "additionalProperties": false,
+   "description": "Each run in exactly one count; total is the number of runs.",
+   "properties": {
+    "accept": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "insufficient": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "insufficient_tier2": {
+     "description": "D3, GATE-22 as amended 3 Dec 2026: the insufficient runs on a tier 2 pair whose reasons hold insufficient.unsupported_version, withheld only because the pair is not measured. A tier 2 run insufficient for another reason (a log cut short, no residuals, a void specification) is counted in insufficient.",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "reject": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "total": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "unjudged": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "accept",
+    "insufficient",
+    "insufficient_tier2",
+    "reject",
+    "total",
+    "unjudged"
+   ],
+   "type": "object"
+  },
+  "courant_version": {
+   "type": "string"
+  },
+  "exit_code": {
+   "description": "The gate's exit code (GATE-7, GATE-10): 0 passes, 1 fails, 4 something could not be judged.",
+   "enum": [
+    0,
+    1,
+    4
+   ]
+  },
+  "fail_on": {
+   "enum": [
+    "not-accept",
+    "reject"
+   ]
+  },
+  "runs": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "basis": {
+      "enum": [
+       "validity",
+       "validity+conformance",
+       "validity+unlocked-spec",
+       "validity+extracted-spec",
+       null
+      ]
+     },
+     "pack": {
+      "description": "The evidence pack's directory name under the packs directory.",
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "reasons": {
+      "description": "The verdict's reason codes, in its order.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rule": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "run": {
+      "description": "The run as the configuration named it, relative to the repository root (or the pattern that matched nothing).",
+      "type": "string"
+     },
+     "tier": {
+      "description": "D3: the verdict's run.tier, 1 a measured pair, 2 read and not measured, 3 not supported; null where the verdict states none (under --checks 0.8.0, which states no tier), the fork or version was not read, or the run was not judged.",
+      "enum": [
+       1,
+       2,
+       3,
+       null
+      ]
+     },
+     "verdict": {
+      "description": "null for a run that was not judged.",
+      "enum": [
+       "accept",
+       "reject",
+       "insufficient",
+       null
+      ]
+     },
+     "zone": {
+      "description": "APL-7: the verdict's zone, null where applicability was not assessed.",
+      "enum": [
+       1,
+       2,
+       3,
+       null
+      ]
+     }
+    },
+    "required": [
+     "basis",
+     "pack",
+     "reasons",
+     "rule",
+     "run",
+     "tier",
+     "verdict",
+     "zone"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "schema": {
+   "const": "courant.gate/1"
+  }
+ },
+ "required": [
+  "counts",
+  "courant_version",
+  "exit_code",
+  "fail_on",
+  "runs",
+  "schema"
+ ],
+ "title": "courant.gate/1",
+ "type": "object"
+}

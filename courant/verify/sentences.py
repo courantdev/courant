@@ -16,6 +16,14 @@ MESH_PARTIAL = ("Mesh quality was read from constant/polyMesh for the cell aspec
                 "no log.checkMesh was found, so skewness, non-orthogonality and negative "
                 "volumes were not checked.")
 NO_OUTPUT = "No solver output was recognised in the log."
+#: VER-5.1's second code's line (GATE-4 `unrecognised_log`, TRD ADP-3), listed first as
+#: `NO_OUTPUT` is (`ORDER`). One sentence for both of its causes, saying only what was done
+#: (VER-5.1 as amended 3 Dec 2026, T-REL-REVIEW policy-4): the line after it says which cause
+#: (`UNRECOGNISED_FORK`: the banner alone refused it, and no share was computed; or
+#: `UNRECOGNISED_SHARE`).
+UNRECOGNISED_LOG = ("The log was not read as solver output, so the run was not judged: its banner "
+                    "names a fork whose log Courant does not read, or too little of it was "
+                    "recognised (see 'Not checked').")
 NO_RESIDUALS = "The log contains no residual history."
 NO_TIME_MARKERS = ("The log's residuals carry no time step: no 'Time =' line was found, so which "
                    "step the run reached, and that it ended, cannot be shown.")
@@ -112,8 +120,8 @@ ENDED_SHORT = ("The run ended at t = {reached} ({log}), {where} its endTime {end
                "meant to stop there was not checked against what ran.")
 
 #: Order in which fixed sentences appear, before per-check sentences.
-ORDER = (NO_OUTPUT, TRUNCATED_LOG, NO_RESIDUALS, NO_TIME_MARKERS, NO_CONFIG, NO_MESH, MESH_PARTIAL,
-         NO_FIELDS, DISCRETISATION, VALIDATION)
+ORDER = (NO_OUTPUT, UNRECOGNISED_LOG, TRUNCATED_LOG, NO_RESIDUALS, NO_TIME_MARKERS, NO_CONFIG,
+         NO_MESH, MESH_PARTIAL, NO_FIELDS, DISCRETISATION, VALIDATION)
 
 # ---------------------------------------------------------------- VER-7b: which fields were judged
 def fields_unread(time: str, names) -> str:
@@ -153,6 +161,24 @@ def fields_in_regions(names) -> str:
     return ("Solution fields were not read: the run wrote them under its regions' time "
             f"directories ({_listed(names)} were read by no check), and the field checks read "
             "a time directory's own fields, not a region's.")
+
+
+def region_files_unread(names) -> str:
+    """Behind `reader.rm40_gaps` (TRD VER-30, P-REGION-FIELDS), where the field checks read the
+    regions' fields: the files under the regions' time directories no check that decided judged
+    (`pipeline._regions_unread`): one that did not parse as a field, one not written (a region
+    or a bounded field named `(not written)`), or one read when the plausibility check did not
+    decide. `names` is not empty."""
+    return ("Solution fields under the regions' time directories were read, but no check that "
+            f"decided judged {_listed(names)}.")
+
+
+def flow_prescribed(why: str) -> str:
+    """Behind `reader.rm40_gaps` (TRD VER-30): a run whose flow is prescribed
+    (`reading.prescribed_flow`, which gives `why`: the switch and the solver's line) and whose
+    log holds no residual history, as such a run's does not."""
+    return (f"The flow is prescribed ({why}): no momentum or pressure residual was owed, and "
+            "the log holds no residual history.")
 
 
 def regions_unread_missing(names) -> str:
@@ -287,6 +313,22 @@ ZERO_COMPONENT = ("{names} not held to the residual bar: in U at t = {time} {whi
 TOLERANCE_UNMET = ("{names} did not reach the residualControl tolerance set below the residual "
                    "target {target} ({values}): a tolerance below the target is not held against "
                    "the run, so {verb} judged against the target.")
+#: APL-8 (T-VER-TABLES criterion 2, under `solvers.by_pair`): the case writes a `residualControl`
+#: and which `fvSolution` dictionary the run's solver reads its run criterion from is not known
+#: for the run's (fork, version) pair (`convergence._unattributed`). No tolerance there loosened
+#: or tightened a bar; a field one would judge otherwise than the flat bar is not assessed
+#: (`ResidualJudgement.undetermined`), never rejected.
+CONTROL_UNATTRIBUTED = ("The residualControl written in fvSolution's {dictionaries} was not "
+                        "attributed: which dictionary {solver} reads as its run criterion, if "
+                        "any, is not known {on}, so no tolerance written there was held against "
+                        "the run, and none would judge a field otherwise than the residual target "
+                        "{target}.")
+CONTROL_UNATTRIBUTED_FIELDS = ("The residualControl written in fvSolution's {dictionaries} was "
+                               "not attributed: which dictionary {solver} reads as its run "
+                               "criterion, if any, is not known {on}, so no tolerance written "
+                               "there was held against the run, and {names} {verb} not assessed: "
+                               "a tolerance written there would judge {them} otherwise than the "
+                               "residual target {target}.")
 #: APL-9 (`residual.flow_fields`, behind --checks next): residuals the residual checks would have
 #: read that are of a non-flow family the solver's own tables name (`convergence.ResidualScope`),
 #: judged by no flow bar.
@@ -357,6 +399,25 @@ def tolerances_unmet(unmet) -> str:
                                   verb="it was" if len(names) == 1 else "they were")
 
 
+def control_unattributed(dictionaries, solver: str, pair, undetermined=()) -> str:
+    """APL-8's sentence (`CONTROL_UNATTRIBUTED`): `dictionaries` are the `fvSolution`
+    dictionaries not attributed (`ResidualJudgement.unattributed`), `pair` the run's (fork,
+    version) pair or None, `undetermined` the fields not assessed, in name order."""
+    from courant import forks
+    from courant.verification.convergence import RESIDUAL_TARGET
+
+    label = forks.pair_label(pair)
+    on = f"on {label}" if label else "for a run whose OpenFOAM version was not read"
+    said = {"dictionaries": _and(list(dictionaries)), "solver": solver, "on": on,
+            "target": f"{RESIDUAL_TARGET:.0e}"}
+    if not undetermined:
+        return CONTROL_UNATTRIBUTED.format(**said)
+    names = list(undetermined)
+    return CONTROL_UNATTRIBUTED_FIELDS.format(
+        **said, names=_and(names), verb="was" if len(names) == 1 else "were",
+        them="it" if len(names) == 1 else "them")
+
+
 #: TRD VER-3b, under `--checks next`: the residualControl and relaxation keywords the matcher did
 #: not evaluate (`convergence.ResidualJudgement.unevaluated`), counted per field, never quoted.
 KEYWORDS_NOT_EVALUATED = (
@@ -414,6 +475,21 @@ def not_found(names) -> str:
     return (f"Case dictionaries every OpenFOAM solver reads were not found: {', '.join(names)}. "
             "The setup rules that need them were not run.")
 
+
+def logs_passed_over(names) -> str:
+    """TRD VER-24 (`log.by_content`): the other solver logs of the case, which were not judged."""
+    return (f"Solver logs passed over: {', '.join(names)}. The log judged is the one that ranks "
+            "first by what it holds (a solve, then the newest); the others were not read for "
+            "the verdict.")
+
+
+def log_section(name: str, programs, solver: str, line: int) -> str:
+    """TRD VER-24 (`log.by_content`): a log written by several applications, judged on the
+    solver's section alone."""
+    return (f"{name} holds the output of several applications ({', '.join(programs)}); it was "
+            f"judged on {solver}'s section alone, from line {line}, so the other applications' "
+            "output was not read and every log offset counts from that line.")
+
 #: Present whenever a task specification was given (PRD 2.0 P2-SPEC-2).
 SPEC_SCOPE = ("Conformance covers only the values the task specification names; anything it "
               "leaves open, such as a modelling choice it does not state, was not checked.")
@@ -432,7 +508,24 @@ SPEC_VOID = ("Conformance to the task specification was not assessed: the specif
 #: code carries it.
 CAUSES = ("run", "spec", "fork", "courant")
 
-UNRECOGNISED_LOG = "Too little of the log was recognised as solver output to judge the run."
+#: VER-5.1's `unrecognised_log` (TRD ADP-3), the line that says why, beside `UNRECOGNISED_LOG`:
+#: the banner names a fork whose log grammar Courant does not read (tier 3, on by default), or,
+#: under `log.unrecognised`, the time loop's lines read are under the bar.
+UNRECOGNISED_FORK = ("Not read as solver output: the log's banner names {fork}, a fork whose log "
+                     "grammar Courant does not read, so no line of the log was judged.")
+UNRECOGNISED_SHARE = ("Not read as solver output: of the {counted} non-blank lines the log holds "
+                      "from its first time step on, {read} of {counted} were recognised, under "
+                      "the bar of {bar}.")
+
+
+def unrecognised_fork(fork: str) -> str:
+    """VER-5.1's line for a fork whose log grammar is not read (`forks.label`, as read)."""
+    return UNRECOGNISED_FORK.format(fork=fork)
+
+
+def unrecognised_share(read: int, counted: int, bar: float) -> str:
+    """VER-5.1's line for a share under the bar (`policy.RECOGNISED_BAR`)."""
+    return UNRECOGNISED_SHARE.format(read=read, counted=counted, bar=f"{bar:.0%}")
 SPEC_UNREADABLE = ("A value the task specification names could not be read from the case, so the "
                    "case cannot be confirmed to be the problem that was asked.")
 UNSUPPORTED_VERSION = ("This OpenFOAM fork or version is outside the set the gate's error rates "
@@ -456,6 +549,173 @@ READING_NOT_READ = "Not read, so the run is not accepted: {missing}."
 #: The not-checked line ADP-1 adds says what was read and why the rest was not.
 UNREAD_VERSION = ("The OpenFOAM fork or version this run was solved on could not be read, so it "
                   "cannot be shown to be one the gate's error rates were measured on.")
+
+
+#: VER-5.19 (TRD APL-3, APL-4 as amended 27 Nov 2026; D5; under `decide.applicability`): in zone
+#: 2 a rule of practice found what would reject the run on a kind it was measured on. The line
+#: that names each finding, its value and its bar is `PRACTICE_NOT_MEASURED`.
+PRACTICE_UNMEASURED = ("No law of a sound run and none of the run's own criteria rejects it, but "
+                       "a rule of practice not measured on this kind of case found something, so "
+                       "the run is not accepted without a review.")
+PRACTICE_NOT_MEASURED = "Not measured on this kind of case, so the run is not accepted: {found}."
+
+
+def _practice_found(cap) -> str:
+    """One capping finding as `practice_not_measured` names it: code[@bar], value, bar."""
+    from courant.verify.schema import num
+
+    said = [f"value {num(cap.value)}" if cap.value is not None else "",
+            f"bar {num(cap.threshold)}" if cap.threshold is not None else ""]
+    said = [s for s in said if s] or ["its check states no value or bar"]
+    return f"{cap.code}{'@' + cap.bar if cap.bar else ''} ({cap.severity}; {', '.join(said)})"
+
+
+def practice_not_measured(caps) -> str:
+    """VER-5.19's line: each rule of practice that capped the verdict (`Decision.caps`)."""
+    return PRACTICE_NOT_MEASURED.format(found="; ".join(_practice_found(c) for c in caps))
+
+
+def practice_found_in(not_assessed) -> str | None:
+    """What `practice_not_measured` named, from a verdict's not-assessed lines; None if none
+    says it. The value `insufficient.practice_unmeasured` carries (GATE-4, INV-2)."""
+    head, tail = PRACTICE_NOT_MEASURED.split("{found}")
+    for line in not_assessed:
+        if line.startswith(head) and line.endswith(tail):
+            return line[len(head):len(line) - len(tail)]
+    return None
+
+
+# ---------------------------------------------------------------- VER-26, VER-27: inputs not read
+#: VER-5.20 (TRD VER-26, `case.collated`; T-IN-REFUSE): a collated decomposition with no rank
+#: directory. The line naming the directory is `COLLATED_NOT_READ`.
+COLLATED_DECOMPOSITION = ("The case holds a collated decomposition (processors<N>/, written with "
+                          "-fileHandler collated) and no processor<N>/ rank directory, which "
+                          "Courant does not read, so the run would be judged on the case's root "
+                          "alone and is not accepted.")
+COLLATED_NOT_READ = ("Not read: {found}, a collated decomposition (-fileHandler collated), with no "
+                     "processor<N>/ rank directory beside it, so the run's ranks were not judged.")
+#: VER-5.21 (TRD VER-27, `case.unread_dict`; T-IN-REFUSE): a dictionary the verdict reads exists
+#: and could not be read. The line naming each file is `DICTIONARIES_NOT_READ`; under the switch
+#: it stands where 0.8.0's `case.unreadable_dict` line stood, whose reason names the Python
+#: exception (no exception name reaches user text, R-IN-5).
+DICTIONARY_UNREAD = ("A case dictionary the verdict reads exists and could not be read, so the "
+                     "checks that read it were not run and the run is not accepted.")
+DICTIONARIES_NOT_READ = ("Case dictionaries that exist and could not be read, so the checks that "
+                         "read them were not run: {found}.")
+#: An `OSError` the reader records by its type (`courant.case.reads.reason`) whose class is not a
+#: builtin: `reads`' own (a FIFO, a socket, a device or a directory).
+_NOT_OPENED = frozenset({"NotRegularFile"})
+
+
+def _plain(why: str) -> str:
+    """A reader's reason (`CaseConfig.unreadable`: an exception's type and its message, or its
+    `strerror`) in words with no class name: "could not be opened" with the system's own words
+    for an `OSError` (`Permission denied`, `a FIFO, not a regular file`), else "does not parse"
+    (a parse failure, bytes that are not text, nesting past Python's recursion limit)."""
+    import builtins
+
+    name, _, detail = why.partition(":")
+    name, detail = name.strip(), detail.strip()
+    cls = getattr(builtins, name, None)
+    if name in _NOT_OPENED or (isinstance(cls, type) and issubclass(cls, OSError)):
+        return f"could not be opened: {detail}" if detail else "could not be opened"
+    return "does not parse"
+
+
+def _unread_found(unreadable) -> str:
+    return "; ".join(f"{f} ({_plain(why)})" for f, why in sorted(unreadable.items()))
+
+
+def unread_dictionaries(unreadable) -> str:
+    """VER-5.21's line: each case dictionary that exists and could not be read (file -> the
+    reader's reason, as `CaseConfig.unreadable` keeps it, a region named by its place), in plain
+    words (`_plain`)."""
+    return DICTIONARIES_NOT_READ.format(found=_unread_found(unreadable))
+
+
+def collated_not_read(name: str) -> str:
+    """VER-5.20's line: the collated decomposition directory (`mesh.collated_only`)."""
+    return COLLATED_NOT_READ.format(found=f"{name}/")
+
+
+def _found_in(template: str, not_assessed) -> str | None:
+    """What the one `{found}` of `template` was filled with in a verdict's not-assessed lines;
+    None if no line was filled from it."""
+    head, tail = template.split("{found}")
+    for line in not_assessed:
+        if line.startswith(head) and line.endswith(tail):
+            return line[len(head):len(line) - len(tail)]
+    return None
+
+
+def input_unread_in(rule: str, not_assessed) -> str | None:
+    """The value `insufficient.collated_decomposition` (VER-5.20) or `dictionary_unread`
+    (VER-5.21) carries, from the line its rule wrote (GATE-4); None for any other rule."""
+    template = {"VER-5.20": COLLATED_NOT_READ, "VER-5.21": DICTIONARIES_NOT_READ}.get(rule)
+    return _found_in(template, not_assessed) if template else None
+
+
+# ---------------------------------------------------------------- VER-29: the limits the gate hits
+#: TRD VER-29 (`say.limits`; docs/specs/release-1.0.0.md R-IN-8, D6): a limit the gate hits is
+#: printed with the limit, never silent. The mesh bounds are cost bounds of Courant's
+#: (`courant.case.mesh.POLYMESH_MAX_FACES`, `POLYMESH_MAX_BYTES`), so their cause is `courant`:
+#: what this release does not read. A mesh above them is not read for its metrics. The main field
+#: reader has no size bound (it reads every field file), so it has none to say; the energy-flow
+#: balance says its own (`courant.verification._flow_heat.read_openings`).
+MESH_OVER_FACES = ("Mesh quality metrics were not computed from constant/polyMesh: its owner file "
+                   "notes {faces} faces, above the {limit} faces the mesh is read under.")
+MESH_OVER_BYTES = ("Mesh quality metrics were not computed from constant/polyMesh: its files hold "
+                   "more than {limit} MiB, the size the mesh is read under.")
+#: A rule of practice that did not decide this run (`Decision.abstained`), with the decision's
+#: reason: zone 2, a case outside the kinds it was measured on (APL-3, APL-4).
+CHECK_OFF_ZONE = "{check}, a rule of practice, did not decide this run: {why}."
+#: A rule of practice that found something and caps nothing, on a pair outside the measured set
+#: (`Decision.advisories` where `forks.SolverVersion.measured` is False: tier 2 or 3). The measured
+#: set is named in its one form (ADP-12: `the measured set is ...`), now that a log alone on such a
+#: pair carries this line too (T-REL-REVIEW policy-1, 3 Dec 2026).
+CHECK_OFF_PAIR = ("{check}, a rule of practice that did not decide here, found {severity} and caps "
+                  "nothing on {read}: no error rate is measured on that pair (the measured set is "
+                  "{measured}).")
+#: TRD VER-31 (`initial_field.bound`, T-GATE-INITFIELD; `courant.verification.initial_field`):
+#: the starting field of a run that adjusts its step. Off, the limit (VER-29, D6): Courant's.
+INITIAL_FIELD_OFF = ("The starting field of an adaptive run was not checked against the case's "
+                     "boundary speeds (initial_field.bound is behind --checks next).")
+#: On, what Courant did not read (a file, an entry, a patch type, past a budget): Courant's.
+INITIAL_FIELD_NOT_READ = ("The starting field of an adaptive run was not checked against the "
+                          "case's boundary speeds: {why}.")
+#: On, what the run's own setup shows sets the bound aside (a restart, gravity, a source or a
+#: moving mesh, no speed imposed, a start time not known): the run's.
+INITIAL_FIELD_SET_ASIDE = ("The starting field of an adaptive run was not checked against the "
+                           "case's boundary speeds, as the run's own setup sets that bound aside: "
+                           "{why}.")
+
+
+def _mib(n: int) -> str:
+    return f"{n // 2**20}"
+
+
+def mesh_over_limit(hit) -> str:
+    """VER-29's mesh line for `courant.case.mesh.MeshLimit` `hit`: the bound and what was read."""
+    if hit.what == "faces":
+        return MESH_OVER_FACES.format(faces=f"{hit.size:,}", limit=f"{hit.limit:,}")
+    return MESH_OVER_BYTES.format(limit=_mib(hit.limit))
+
+
+def _check(item) -> str:
+    return item.code + (f"@{item.bar}" if item.bar else "")
+
+
+def check_off_in_zone(item) -> str:
+    """VER-29's line for a rule of practice that did not decide (`applicability.Item`)."""
+    return CHECK_OFF_ZONE.format(check=_check(item), why=item.reason)
+
+
+def check_off_on_pair(advisory, read: str) -> str:
+    """VER-29's line for an advisory (`applicability.Advisory`) on `read`, an unmeasured pair."""
+    from courant import forks
+
+    return CHECK_OFF_PAIR.format(check=_check(advisory), severity=advisory.severity, read=read,
+                                 measured=forks.measured_label())
 
 
 def reading_not_read(missing) -> str:
@@ -499,6 +759,75 @@ VERSION_GIVEN_ONLY = ("The OpenFOAM fork and version the run was solved on were 
 #: A measured version, read from the header of a file the run wrote: the log has no banner.
 VERSION_FROM_RUN_FILE = ("The OpenFOAM fork and version ({label}) were read from {source}, a file "
                          "the run wrote: {no_banner}.")
+#: Under `verdict.tier` (D3, T-VER-TIER): a tier 3 pair, said to be not supported in place of
+#: `VERSION_UNMEASURED` ("`insufficient`, saying so").
+VERSION_NOT_SUPPORTED = ("This release does not support {label}, which {where} names (tier 3): "
+                         "a run of it is never accepted, and the gate's error rates were measured "
+                         "on {measured} only.")
+#: The four lines above that name the measured set, each in its own form for an empty set (a
+#: refused supported-versions table, `courant.forks.REFUSED`, or one that names no pair tier 1):
+#: no pair is measured, so none is "measured on ... only". `{none}` says why
+#: (`MEASURED_NONE`, keyed `refused` or `listed`: fragments, not sentences, so held in one table,
+#: as `VERSION_CITED`); `courant.forks.not_checked` picks the form.
+MEASURED_NONE: dict[str, str] = {
+    "refused": "this installation's supported-versions table could not be read",
+    "listed": "this installation's supported-versions table names no pair as measured",
+}
+VERSION_UNMEASURED_NONE = ("No error rate of the gate is measured on any pair ({none}); {where} "
+                           "names {label}, which none covers.")
+VERSION_UNREAD_NONE = ("The OpenFOAM {what} not read: {why}; no error rate of the gate is "
+                       "measured on any pair ({none}).")
+VERSION_GIVEN_ONLY_NONE = ("The OpenFOAM fork and version the run was solved on were not read: "
+                           "{no_banner}, and no file the run wrote names one; {source}, "
+                           "an input that may have been copied from another version's tutorial, "
+                           "names {label}. No error rate of the gate is measured on any pair "
+                           "({none}).")
+VERSION_NOT_SUPPORTED_NONE = ("This release does not support {label}, which {where} names "
+                              "(tier 3): a run of it is never accepted, and no error rate of the "
+                              "gate is measured on any pair ({none}).")
+VERSION_NONE_MEASURED: dict[str, str] = {
+    VERSION_UNMEASURED: VERSION_UNMEASURED_NONE, VERSION_UNREAD: VERSION_UNREAD_NONE,
+    VERSION_GIVEN_ONLY: VERSION_GIVEN_ONLY_NONE, VERSION_NOT_SUPPORTED: VERSION_NOT_SUPPORTED_NONE,
+}
+#: Under `verdict.tier` (ADP-1 as amended, T-VER-TIER): a log cut to its solver section
+#: (`log.by_content`) whose banners name more than one pair reads the solver section's banner, and
+#: the verdict names them all and the one that decided (`courant.forks.sections_line`).
+VERSION_SECTIONS = ("The solver log holds {n} banners, naming {labels}; the fork and version are "
+                    "read from the banner of the solver section judged, {program}'s at line "
+                    "{line}: {label}.")
+
+
+# ---------------------------------------------------------------- ADP-12: the version cited
+#: TRD ADP-12 (T-VER-TEXT, behind `text.version_read`): the words a citation of a version's
+#: sources is said in on a run of a version other than v2406, which keeps v2406's own words
+#: (`courant.forks.v2406_words`), byte for byte. `{version}` is the version whose table the fact
+#: came from (`forks.cited`, filled with `forks.label`), `{run}` the run's own (`forks.run_label`)
+#: and `{not_read}` `table_not_read`. No template names a fork or a version (ARC-14). Fragments of
+#: a reason's value or a note, not not-checked sentences, so held in one table, as `FAMILY_WORDS`.
+VERSION_CITED: dict[str, str] = {
+    # No table of the run's version was read for the fact (`forks.cited(None)`).
+    "table_not_read": "this version's table was not read",
+    # A run whose fork or version was not read (`forks.run_label(None)`).
+    "run_unread": "a run whose OpenFOAM version was not read",
+    # A fact read in a version's sources other than the run's (what wallHeatFlux writes).
+    "elsewhere": "as read in another version's sources: {not_read}",
+    # The reading check's item (a) (`courant.verify.reading`): the solver is not in `{version}`'s
+    # table, a table that was read; or no table of the run's own version was read.
+    "reading_unlisted": ("the solver: {solver} is not one of {version}'s solvers whose equations "
+                         "Courant reads"),
+    "reading_table_unread": "the solver: {solver}'s equations are not read on {run}: {not_read}",
+    # `spec.baseline`'s unwritten value (`courant.spec.baseline`): at `{version}`'s default, read
+    # from its sources; a default not among those read; or no table of the run's version read.
+    "baseline_default": "not written: {version}'s default {shown} ({source})",
+    "baseline_unlisted": ("'{key}' not written, and the default {app} reads it with is not one the "
+                          "reader has read from {version}'s sources"),
+    "baseline_table_unread": ("'{key}' not written, and the default {app} reads it with was not "
+                              "read on {run}: {not_read}"),
+    # The default was read from `{version}`'s sources (`{source}`) and that version's solver
+    # table, which says whether `{app}` reads it, was not (Foundation 12's today).
+    "baseline_solvers_unread": ("'{key}' not written, and whether {app} reads it with {version}'s "
+                                "default ({source}) is not known: {not_read}"),
+}
 
 
 #: TRD VER-5a (an internal evaluation on rebuilt runs, 22 Oct 2026): a run on a moving mesh, or one joined
@@ -563,7 +892,9 @@ INSUFFICIENT: dict[str, Insufficient] = {e.name: e for e in (
     Insufficient("no_output", "VER-5.1", NO_OUTPUT, "run",
                  "solver log", "log parser: solver output markers"),
     Insufficient("unrecognised_log", "VER-5.1", UNRECOGNISED_LOG, "fork",
-                 "solver log", "log parser: share of the log recognised"),
+                 "solver log", "banner reader: the fork named against the log grammars the "
+                 "parser reads; under --checks next, the log parser's share of the log "
+                 "recognised"),
     Insufficient("no_residuals", "VER-5.5", NO_RESIDUALS, "run",
                  "solver log", "log parser: numbered steps with initial residuals"),
     Insufficient("no_time_markers", "VER-5.15", NO_TIME_MARKERS, "run",
@@ -594,10 +925,23 @@ INSUFFICIENT: dict[str, Insufficient] = {e.name: e for e in (
     Insufficient("unread_version", "VER-5.18", UNREAD_VERSION, "fork",
                  "solver log banner, or the header of a file the run wrote",
                  "banner reader: no fork and version read (ADP-1)"),
+    Insufficient("practice_unmeasured", "VER-5.19", PRACTICE_UNMEASURED, "fork",
+                 "the case's fingerprint and the measured envelope (courant/data/envelope.json)",
+                 "applicability: a rule of practice outside its measured kinds, its finding "
+                 "named with its value and its bar (APL-3, APL-4)"),
+    Insufficient("collated_decomposition", "VER-5.20", COLLATED_DECOMPOSITION, "run",
+                 "the case directory's listing",
+                 "a collated decomposition (processors<N>/) with no processor<N>/ rank "
+                 "directory beside it (VER-26)"),
+    Insufficient("dictionary_unread", "VER-5.21", DICTIONARY_UNREAD, "run",
+                 "the case dictionaries the verdict reads (system/, constant/, 0/)",
+                 "case reader: each dictionary that exists, opened and parsed; one that could "
+                 "not be is named (VER-27)"),
 )}
 
-#: The rule that decided, to the code its reason carries. VER-5.1 gives `no_output` until ADP-3's
-#: recognised-fraction bar exists; `unrecognised_log` is then the same rule's second code.
+#: The rule that decided, to the code its reason carries. VER-5.1 gives `no_output`, and its
+#: second code (`SECOND_CODE`), `unrecognised_log`, where the verdict's first not-checked line is
+#: `UNRECOGNISED_LOG` (TRD ADP-3: a fork whose log grammar is not read, or a share under the bar).
 BY_RULE: dict[str, Insufficient] = {
     "VER-5.1": INSUFFICIENT["no_output"], "VER-5.5": INSUFFICIENT["no_residuals"],
     "VER-5.15": INSUFFICIENT["no_time_markers"], "VER-5.16": INSUFFICIENT["truncated_log"],
@@ -609,6 +953,43 @@ BY_RULE: dict[str, Insufficient] = {
     "VER-5.14": INSUFFICIENT["time_scheme_unreadable"],
     "VER-5.17": INSUFFICIENT["reading_incomplete"],
     "VER-5.18": INSUFFICIENT["unread_version"],
+    "VER-5.19": INSUFFICIENT["practice_unmeasured"],
+    "VER-5.20": INSUFFICIENT["collated_decomposition"],
+    "VER-5.21": INSUFFICIENT["dictionary_unread"],
+}
+
+#: A rule's second code, and the not-checked line that marks it in the verdict's own bytes (so a
+#: version 1 document maps to it again, `verdict2.to_v2`): VER-5.1's `unrecognised_log` (ADP-3).
+SECOND_CODE: dict[str, tuple[Insufficient, str]] = {
+    "VER-5.1": (INSUFFICIENT["unrecognised_log"], UNRECOGNISED_LOG),
+}
+
+#: The next actions 0.8.0's verdict writes for an insufficient code's rule
+#: (`courant.verify.pipeline._next_action`) that are also that code's GATE-16 sentence in the
+#: registry (`codes.REGISTRY`, which reads this table), keyed by the code's name: one text in one place, read by
+#: both, so the default and `say.actions` never say different words for one rule. VER-5.16's
+#: default names the log first ("log.<solver> stops before the solver's End."). VER-5.1's is
+#: picked by its code (`insufficient_for`): a log given and not read as solver output
+#: (`unrecognised_log`, TRD ADP-3) is not told to point Courant at a solver log.
+NEXT_ACTION: dict[str, str] = {
+    "no_output": ("Point Courant at the solver log (log.<solver>) of a completed or running "
+                  "case."),
+    "unrecognised_log": ("Courant does not read this log as the output of a solver whose log it "
+                         "reads (see 'Not checked'): if it is not the solver's own log, verify "
+                         "that log, as the solver wrote it; if it is, review the result by hand, "
+                         "as no verdict is read from it."),
+    "truncated_log": ("If the run is still going, verify it once it has finished; if it has "
+                      "finished, verify its whole log."),
+    "unread_version": ("Courant could not read which OpenFOAM fork and version solved this run "
+                       "(see 'Not checked'): verify the solver log with the banner the solver "
+                       "printed at its start, or review the result by hand."),
+    "practice_unmeasured": ("A rule of practice not measured on this kind of case found "
+                            "something (see 'Not checked'): review each finding named against "
+                            "this case before using the result."),
+    "collated_decomposition": ("Reconstruct the case (reconstructPar), or decompose it with one "
+                               "processor<N>/ directory per rank, then re-verify."),
+    "dictionary_unread": ("Correct each dictionary 'Not checked' names until it can be opened "
+                          "and parses, then re-verify."),
 }
 
 #: Every not-checked sentence of a fixed text, and every template one is filled from, with its
@@ -623,11 +1004,24 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     DISCRETISATION: "run", NO_MONITORS: "run",
     VALIDATION: "spec", NO_SPEC: "spec", SPEC_SCOPE: "spec", SPEC_VOID: "spec",
     UNRECOGNISED_LOG: "fork", UNSUPPORTED_VERSION: "fork", TIME_SCHEME_UNREADABLE: "fork",
+    UNRECOGNISED_FORK: "fork", UNRECOGNISED_SHARE: "fork",
     READING_INCOMPLETE: "fork", READING_NOT_READ: "fork", UNREAD_VERSION: "fork",
+    PRACTICE_UNMEASURED: "fork", PRACTICE_NOT_MEASURED: "fork",
+    # VER-5.20, VER-5.21: what the run's case holds and Courant did not read.
+    COLLATED_DECOMPOSITION: "run", COLLATED_NOT_READ: "run",
+    DICTIONARY_UNREAD: "run", DICTIONARIES_NOT_READ: "run",
+    # VER-29: Courant's cost bounds; a rule of practice off on this kind of case or this pair.
+    MESH_OVER_FACES: "courant", MESH_OVER_BYTES: "courant",
+    CHECK_OFF_ZONE: "fork", CHECK_OFF_PAIR: "fork",
+    # VER-31: the starting-field bound off, or not read (Courant's); set aside by the run's setup.
+    INITIAL_FIELD_OFF: "courant", INITIAL_FIELD_NOT_READ: "courant",
+    INITIAL_FIELD_SET_ASIDE: "run",
     SPEC_UNREADABLE: "spec", SPEC_INVALID: "spec", SPEC_EXTRACTED_MISMATCH: "spec",
     SPEC_ROLE_UNRESOLVED: "fork", SPEC_EXTRACTED: "spec",
     VERSION_UNMEASURED: "fork", VERSION_UNREAD: "fork", VERSION_GIVEN_ONLY: "fork",
-    VERSION_FROM_RUN_FILE: "fork",
+    VERSION_FROM_RUN_FILE: "fork", VERSION_NOT_SUPPORTED: "fork", VERSION_SECTIONS: "fork",
+    VERSION_UNMEASURED_NONE: "fork", VERSION_UNREAD_NONE: "fork", VERSION_GIVEN_ONLY_NONE: "fork",
+    VERSION_NOT_SUPPORTED_NONE: "fork",
     # A multi-region log is the run's own output; only the prefix the default does not read is a
     # limitation of the fork's reading (RRD RM-22 counts `fork`).
     MULTI_REGION_MERGED: "run", MULTI_REGION_KEYED: "run", MULTI_REGION_KEYED_COURANT: "run",
@@ -649,6 +1043,8 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     TOLERANCE_UNMET: "run",
     # A keyword the reader's matcher does not evaluate (VER-3b, T-VER3B-ONE): Courant's.
     KEYWORDS_NOT_EVALUATED: "courant",
+    # A residualControl no table of the run's pair attributes (APL-8): the fork's reading.
+    CONTROL_UNATTRIBUTED: "fork", CONTROL_UNATTRIBUTED_FIELDS: "fork",
     # A law the case's own conditions set aside under the default (a supersonic inlet's p and U).
     FINDING_HELD: "run",
 }
@@ -675,9 +1071,13 @@ def cause_of(sentence: str) -> str | None:
 not_checked_cause = cause_of
 
 
-def insufficient_for(rule: str) -> Insufficient:
-    """The closed vocabulary's entry for the rule that made a verdict insufficient. A rule
-    outside the table is a bug, never a new code."""
+def insufficient_for(rule: str, not_assessed=()) -> Insufficient:
+    """The closed vocabulary's entry for the rule that made a verdict insufficient: the rule's
+    second code (`SECOND_CODE`) where the verdict's not-checked lines (`not_assessed`) hold its
+    marking line, else the rule's code. A rule outside the table is a bug, never a new code."""
+    second = SECOND_CODE.get(rule)
+    if second is not None and second[1] in not_assessed:
+        return second[0]
     try:
         return BY_RULE[rule]
     except KeyError:

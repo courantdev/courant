@@ -1,0 +1,80 @@
+{
+ "cap_s": 900,
+ "case": "vof_dambreak",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-14-vof-dambreak--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "-lc",
+  "source /opt/openfoam14/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressibleVoF/damBreakLaminar\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.3 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && foamRun > log.foamRun 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:26:13+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "d857263092658fbf86ce219ac3575e3e15acd68a0afbe1a5565437b6d06f6ca3",
+  "log.blockMesh.gz": "68e56707330dc7825be9c912688171cba3b443e734c1309fb98449c299e286b0",
+  "log.foamRun.gz": "7ca7aee6669a71d0440395202c405ffb07dc2dc95df28eeca1f82a6a032d46da"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "id": "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "kind": "local_id",
+  "labels": {
+   "org.courant.base": "ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b",
+   "org.courant.openfoam-package": "openfoam14",
+   "org.courant.openfoam-package-version": "20261008",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-foundation-14",
+  "os": "linux",
+  "reference": null,
+  "repo_digests": [
+   "courant/openfoam-foundation-14@sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "vof_dambreak__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "foamRun",
+ "solver_version": "14",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 1.7,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressibleVoF/damBreakLaminar",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-14"
+}

@@ -48,19 +48,62 @@ VERDICT, REPORT, MANIFEST = "verdict.json", "report.md", "inputs.manifest"
 SPEC = "spec.json"
 
 
+def checks_of(verdict_doc: object) -> str:
+    """The checks mode a verdict document says it was judged under (`tool.checks`, GATE-13):
+    "next" when it says so, else "default". The one reading, for a pack's re-check and a
+    record's (GATE-21: a pack and a record re-derive in their mode). The mark is in the bytes
+    compared, so a claim that is not true of the run still fails the comparison."""
+    tool = verdict_doc.get("tool") if isinstance(verdict_doc, dict) else None
+    return "next" if isinstance(tool, dict) and tool.get("checks") == "next" else "default"
+
+
+#: The modes `checks_of` can read back from a verdict: a pack or a record is written only in one.
+REDERIVED = ("default", "next")
+
+
+def rederives(checks: str) -> bool:
+    """Whether a pack or a record judged under `checks` re-derives in it (GATE-21): its verdict
+    names the mode (`checks_of`). A `--checks 0.8.0` verdict carries no mark, as 0.8.0's default
+    had none, so it would re-derive under the default and not match: `verify` and `gate` refuse
+    to write either under it (review of GATE-17's promotion, finding 3)."""
+    return checks in REDERIVED
+
+
+def log_in_case(case: str | Path, log: str | Path) -> str:
+    """The solver log named with `--log` (TRD VER-24) as a pack or a record carries it: its path
+    relative to the case directory, so it re-derives under the case alone (GATE-21). A log
+    outside the case cannot travel with them, and is refused (ValueError) before anything is
+    read, by this one sentence on every surface. Outside is `carried_log`'s rule, the one a pack's
+    and a record's re-check apply: a log in the case that is a link out of it is outside."""
+    import os
+
+    case_abs, log_abs = Path(os.path.abspath(case)), Path(os.path.abspath(log))
+    if (not log_abs.is_relative_to(case_abs) or log_abs == case_abs
+            or not carried_log(case_abs, log_abs.relative_to(case_abs).as_posix())):
+        raise ValueError(f"the log {Path(log).name} lies outside the case directory "
+                         f"{Path(case).name}, and a pack or a record is re-checked under the case "
+                         "alone: put the log in the case, or give --log without --pack and "
+                         "--record")
+    return log_abs.relative_to(case_abs).as_posix()
+
+
 def pack_files(verdict: AnyVerdict, target_name: str, case_json_name: str | None = None, *,
                spec_path: str | Path | None = None,
                spec_locked_sha256: str | None = None,
-               spec_bytes: bytes | None = None) -> dict[str, bytes]:
+               spec_bytes: bytes | None = None, log: str | None = None) -> dict[str, bytes]:
     """The pack's files and their bytes, by name: the one implementation of what a pack holds,
-    for `write_pack`, for `courant precheck` (GATE-14) and for the Validation Report's check of a
+    for `write_pack`, for `courant precheck` (GATE-14) and for the Verification Report's check of a
     pack (GATE-15). A specification is given by its path, or by its bytes (`spec_bytes`, the
-    bytes already read and checked, so they are the bytes compared)."""
+    bytes already read and checked, so they are the bytes compared). `log` is the case's solver
+    log named with `--log`, relative to the case (`log_in_case`): the meta then names it, and
+    only then, so a pack without one keeps its bytes."""
     files = {VERDICT: verdict.to_json().encode(), REPORT: render_markdown(verdict).encode()}
     lines = [f"{sha}  {size}  {path}" for sha, size, path in _entries(verdict)]
     meta = {"tool": verdict.tool.name, "version": verdict.tool.version, "schema": verdict.schema_,
             "source": verdict.run.source, "target": target_name, "case_json": case_json_name,
             "error_rates": about.error_rates()}                 # GATE-12
+    if log is not None:
+        meta["log"] = log
     if spec_bytes is None and spec_path is not None:
         spec_bytes = Path(spec_path).read_bytes()
     if spec_bytes is not None:
@@ -74,11 +117,12 @@ def pack_files(verdict: AnyVerdict, target_name: str, case_json_name: str | None
 
 def write_pack(verdict: AnyVerdict, out_dir: str | Path, target_name: str,
                case_json_name: str | None = None, *, spec_path: str | Path | None = None,
-               spec_locked_sha256: str | None = None) -> Path:
+               spec_locked_sha256: str | None = None, log: str | None = None) -> Path:
     """Write the pack. A task specification travels inside it, so the pack re-derives on its
-    own; its hash is already bound into the verdict's conformance block."""
+    own; its hash is already bound into the verdict's conformance block. So does a named log's
+    place in the case (`log`, `log_in_case`)."""
     files = pack_files(verdict, target_name, case_json_name, spec_path=spec_path,
-                       spec_locked_sha256=spec_locked_sha256)
+                       spec_locked_sha256=spec_locked_sha256, log=log)
     out = Path(out_dir)
     if out.is_symlink():                                 # SEC070-5: the pack stays where named
         raise OSError(f"the pack directory {out} is a symbolic link; name the directory itself")
@@ -194,16 +238,29 @@ def _case_reads(root: Path) -> list[str] | None:
     """The files `courant verify` reads when it judges `root` as a case directory, or None when
     it cannot judge it as one (no solver log in it: a directory of runs, like the corpus). A
     case directory whose solver log cannot be read is a case directory all the same: its
-    `InputError` propagates (T-MANIFEST-3), never None."""
+    `InputError` propagates (T-MANIFEST-3), never None. A directory that is not a run by the one
+    rule (`batch.run_at`) is a directory of runs, never a case: under `log.by_content` (on by
+    default from 1.0.0, GATE-17) `from_case_dir` would pick one of the corpus's loose logs by
+    its banner and judge the directory as that case."""
     from courant.cli.tail import find_log
+    from courant.verify.batch import run_at
     from courant.verify.ingest import InputError, from_case_dir
 
+    if run_at(root) is None:
+        return None
     try:
         return [f.path for f in from_case_dir(root).inputs]
     except InputError:
         if find_log(root, finished=True) is None:
             return None
         raise
+
+
+def carried_log(root: Path, log: object) -> bool:
+    """Whether `log`, as a pack or a record carries it (`log_in_case`), names a file in the case
+    `root` with every link followed (`_under`). The one rule for writing a named log into a pack
+    or a record and for re-checking either (GATE-21)."""
+    return isinstance(log, str) and _under(root, log) and (root / log).is_file()
 
 
 def _under(root: Path, rel: str) -> bool:
@@ -234,16 +291,14 @@ def _difference(listed: list[tuple[str, int, str]], read: list[tuple[str, int, s
 
 
 def _mode_of(pack: Path) -> str:
-    """The checks a pack's verdict says it ran (`tool.checks`, GATE-13): "next" when it says
-    so, else "default". A `--checks next` verdict states its coverage (TRD APL-5), so it is
-    re-derived in its own mode; a claim that is not true of the run still fails the byte
-    comparison, since the mark is in the bytes compared. An unreadable verdict is "default"."""
+    """The checks a pack's verdict says it ran (`checks_of`). A `--checks next` verdict states
+    its coverage (TRD APL-5), so it is re-derived in its own mode. An unreadable verdict is
+    "default"."""
     try:
         doc = json.loads((pack / VERDICT).read_text())
     except (OSError, ValueError):
         return "default"
-    tool = doc.get("tool") if isinstance(doc, dict) else None
-    return "next" if isinstance(tool, dict) and tool.get("checks") == "next" else "default"
+    return checks_of(doc)
 
 
 def check_pack(pack_dir: str | Path, root: str | Path, *,
@@ -289,6 +344,10 @@ def check_pack(pack_dir: str | Path, root: str | Path, *,
         problem = _sidecar_problem(root, cast(str, target), sidecar)   # _file_name passed: a str
         if problem:
             return False, problem
+    log = meta.get("log")
+    if log is not None and (not case_dir or not carried_log(root, log)):
+        return False, (f"the pack names its log as {log!r}: a pack names a case's log by its path "
+                       "in the case, a file under the root")
     if meta.get("spec") and not _file_name(meta["spec"]):
         return False, (f"the pack names its specification as {meta['spec']!r}: a pack names it "
                        "by a file name in printable ASCII, inside the pack")
@@ -346,8 +405,9 @@ def check_pack(pack_dir: str | Path, root: str | Path, *,
                            "(courant verify CASE --pack DIR)")
     mode = _mode_of(pack)
     if case_dir:
-        verdict = verify_path(root, spec=spec, spec_locked_sha256=locked, checks=mode)
-        what, scope = f"the case directory {root}", []
+        verdict = verify_path(root, spec=spec, spec_locked_sha256=locked, checks=mode,
+                              log=None if log is None else root / log)
+        what, scope = f"the case directory {root}", [] if log is None else [f"its log {log}"]
     else:
         cj = root / sidecar if sidecar else None
         verdict = verify_path(root / cast(str, target), cj, spec=spec, spec_locked_sha256=locked,

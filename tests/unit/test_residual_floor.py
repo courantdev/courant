@@ -36,6 +36,7 @@ from pathlib import Path
 
 import pytest
 
+from courant import forks
 from courant.case.config import CaseConfig
 from courant.verification.convergence import (
     RESIDUAL_LOOSE,
@@ -291,6 +292,7 @@ def test_on_lts_a_tolerance_below_the_target_is_never_more_lenient_than_none(
         ("accept", "VER-5.6") if reached else ("reject", "VER-5.4"))
 
 
+@pytest.mark.usefixtures("without_version_unread")
 @pytest.mark.parametrize("tolerance", [1e-3, 9.9e-4, 1e-8, 0.0])
 def test_on_lts_a_stricter_tolerance_never_accepts_what_1e_3_rejects(tolerance, monkeypatch):
     """The review of T-VER16C: p's first solve at the last step is 2e-2 (the pseudo-time step
@@ -396,15 +398,15 @@ _MAY = ", which a residualControl keyword the reader does not evaluate may set"
      "(Ux 5e-07 against 1e-09; Uy 1e-07 against 1e-09)"),
     # the tightest is the keyword's, which may also name p
     ({'"(?=U)U"': 1e-9, "U": 1e-2}, False,
-     f"(p 0.0002 against 1e-09{_MAY}; Ux 5e-07 against 1e-09{_MAY}; "
-     f"Uy 1e-07 against 1e-09{_MAY})"),
+     (f"(p 0.0002 against 1e-09{_MAY}; Ux 5e-07 against 1e-09{_MAY}; "
+      f"Uy 1e-07 against 1e-09{_MAY})")),
     # the same value: the matching entry's as well
     ({'"(?=U)U"': 1e-9, "U": 1e-9}, True,
      f"(p 0.0002 against 1e-09{_MAY}; Ux 5e-07 against 1e-09; Uy 1e-07 against 1e-09)"),
     # no entry certainly matches
     ({'"(?=U)U"': 1e-9}, False,
-     f"(p 0.0002 against 1e-09{_MAY}; Ux 5e-07 against 1e-09{_MAY}; "
-     f"Uy 1e-07 against 1e-09{_MAY})"),
+     (f"(p 0.0002 against 1e-09{_MAY}; Ux 5e-07 against 1e-09{_MAY}; "
+      f"Uy 1e-07 against 1e-09{_MAY})")),
 ])
 def test_the_note_says_a_keyword_may_set_the_tolerance_only_when_one_may(control, certain,
                                                                          values):
@@ -573,11 +575,11 @@ def test_a_run_to_endtime_tolerance_is_accepted_with_a_note(tmp_path):
     v = _verify_sidecar(text, control, tmp_path, "next")
     assert (v.verdict, v.rule) == ("accept", "VER-5.6"), [(r.code, r.summary) for r in v.reasons]
     notes = [s for s in v.not_assessed if "did not reach the residualControl" in s]
-    assert notes == [
+    assert notes == [(
         "Ux, Uy, p, k and epsilon did not reach the residualControl tolerance set below the "
         "residual target 1e-03 (Ux 4e-06 against 1e-09; Uy 3e-06 against 1e-09; p 2e-05 against "
         "1e-08; k 5e-06 against 1e-09; epsilon 6e-06 against 1e-09): a tolerance below the "
-        "target is not held against the run, so they were judged against the target."]
+        "target is not held against the run, so they were judged against the target.")]
     assert sentences.cause_of(notes[0]) == "run"
     assert not any(r.severity in ("warn", "minor") and "residual" in r.code for r in v.reasons)
 
@@ -591,6 +593,7 @@ def test_the_default_says_nothing_of_it_and_judges_as_before(tmp_path):
     assert not [s for s in v.not_assessed if "residualControl" in s]
 
 
+@pytest.mark.usefixtures("without_version_unread")
 def test_a_tighter_tolerance_above_the_flat_bar_is_rejected_on_the_flat_bar(tmp_path):
     """The floor never loosens past the target: a field above 1e-3 is rejected, in the flat bar's
     words, and the tolerance it did not reach is noted as well."""
@@ -615,6 +618,7 @@ def test_pitzdailys_own_loose_tolerance_still_loosens(tmp_path):
     assert residual_bar(_steady(PITZ_RC), "p", "next") == 1e-2
 
 
+@pytest.mark.usefixtures("without_version_unread")
 @pytest.mark.parametrize("twin", ["021", "045"])
 def test_the_stalled_twins_stay_rejected(twin, tmp_path):
     from courant.verify import verify_inputs
@@ -630,6 +634,281 @@ def test_the_stalled_twins_stay_rejected(twin, tmp_path):
     v = verify_inputs(from_log(log, side).model_copy(update={"checks": "next"}))
     assert (v.verdict, v.rule) == ("reject", "VER-5.4")
     assert "residual.stalled" in [r.code for r in v.reasons]
+
+
+# ------------------------------------------------------------------ a pair with no table (APL-8)
+#
+# T-VER-TABLES criterion 2. Behind `solvers.by_pair` (on under `--checks next`) a bannerless
+# synthetic log has no pair, so which `fvSolution` dictionary its solver reads its run criterion
+# from is not known (`solvers.residual_control_loops` is None). The tests above that were written
+# against v2406's reading hold the switch off (`without_version_unread`); these hold it on. A
+# tolerance written there is attributed to nothing: each field is judged on the flat bar, and
+# one that a tolerance there would judge otherwise is not assessed. So the run is never
+# rejected because of a dictionary its solver may not read, and never accepted: at most
+# insufficient, with a sentence naming the residualControl not attributed (release spec D3).
+
+UNATTRIBUTED = "The residualControl written in fvSolution's "
+RESIDUAL_CODES = {"residual.not_converged", "residual.stalled", "convergence.residual"}
+
+
+def _unattributed(v) -> list[str]:
+    return [s for s in v.not_assessed if s.startswith(UNATTRIBUTED)]
+
+
+@pytest.mark.parametrize("tolerance", [1e-3, 9.9e-4, 1e-8, 0.0])
+def test_on_an_unknown_pair_a_dictionary_it_may_not_read_never_rejects_on_lts(tolerance):
+    """`test_on_lts_a_stricter_tolerance_never_accepts_what_1e_3_rejects` with no pair read. p's
+    first solve at the last step is 2e-2, its last 5e-4: read at the first, as PIMPLE's
+    residualControl is read, p is over; on the flat bar's solve it is within. Whether foamRun
+    reads PIMPLE is not known here, so p is not assessed: not rejected (VER-5.3, C, as v2406's
+    reading rejects it) and not accepted, and the sentence names PIMPLE and p."""
+    from courant.verification.checks import ConvergenceCheck, VerifyContext
+
+    with forks.by_pair(True):
+        judged = judge_residuals(_two_solves(2e-2, 5e-4), _lts({"p": tolerance}), "next")
+        check = ConvergenceCheck().run(VerifyContext(
+            run_id="r", events=_two_solves(2e-2, 5e-4), config=_lts({"p": tolerance}),
+            checks="next"))
+    assert check.passed and "p not assessed: a residualControl not attributed" in check.detail
+    assert judged.unattributed == ("PIMPLE",) and judged.undetermined == ("p",)
+    assert judged.over == () and judged.unmet == () and judged.worst <= RESIDUAL_LOOSE
+    assert not judged.declared and not judged.unsure
+    v = _verify_lts(2e-2, 5e-4, {"p": tolerance})
+    assert v.verdict == "insufficient", [(r.code, r.summary) for r in v.reasons]
+    assert not RESIDUAL_CODES & {r.code for r in v.reasons}
+    [said] = _unattributed(v)
+    assert said == sentences.control_unattributed(("PIMPLE",), "foamRun", None, ("p",))
+    assert "foamRun reads" in said and "p was not assessed" in said
+    assert "version was not read" in said and sentences.cause_of(said) == "fork"
+
+
+@pytest.mark.parametrize("tolerance", [1e-8, 9.9e-4, 0.0])
+@pytest.mark.parametrize(("first", "last", "rule", "grade"), [
+    (5e-4, 2e-2, "VER-5.3", "C"), (2e-4, 2e-3, "VER-5.4", "B")])
+def test_on_an_unknown_pair_what_every_reading_rejects_is_rejected_on_the_flat_bar(
+        tolerance, first, last, rule, grade):
+    """`test_on_lts_a_tolerance_below_the_target_is_never_more_lenient_than_none` with no pair
+    read: the flat bar rejects p and so does every reading of PIMPLE's tolerance, so the reject
+    does not rest on the dictionary. It is the run's with no residualControl, in its words."""
+    v, without = _verify_lts(first, last, {"p": tolerance}), _verify_lts(first, last, {})
+    assert (v.verdict, v.rule, v.grade) == (without.verdict, without.rule, without.grade) == (
+        "reject", rule, grade), [(r.code, r.summary) for r in v.reasons]
+    assert [(r.code, r.summary) for r in v.reasons] == \
+        [(r.code, r.summary) for r in without.reasons]
+    assert _unattributed(v) == [sentences.control_unattributed(("PIMPLE",), "foamRun", None)]
+    assert not _unattributed(without)
+    assert not [s for s in v.not_assessed if "did not reach the residualControl" in s]
+
+
+def test_on_an_unknown_pair_pitzdailys_own_tolerance_neither_loosens_nor_rejects(tmp_path):
+    """`test_pitzdailys_own_loose_tolerance_still_loosens` with no pair read: p ends at 1.02e-3,
+    within pitzDaily's own SIMPLE p 1e-2 and over the flat bar. Read as v2406 reads simpleFoam it
+    is accepted; with no residualControl at all the flat bar rejects it. Here neither: p is not
+    assessed, and the run is insufficient."""
+    with gzip.open(RC / "c10k.simpleFoam_pitzDaily.058.healthy.log.gz", "rt") as fh:
+        text = fh.read()
+    v = _verify_sidecar(text, PITZ_RC, tmp_path, "next")
+    assert v.verdict == "insufficient", [(r.code, r.summary) for r in v.reasons]
+    assert not RESIDUAL_CODES & {r.code for r in v.reasons}
+    assert _unattributed(v) == [
+        sentences.control_unattributed(("SIMPLE",), "simpleFoam", None, ("p",))]
+    flat = _verify_sidecar(text, {}, tmp_path, "next")         # nothing written to attribute
+    assert (flat.verdict, flat.rule) == ("reject", "VER-5.4")
+    assert "residual.not_converged" in {r.code for r in flat.reasons}
+    assert not _unattributed(flat)
+
+
+def test_on_an_unknown_pair_a_tolerance_below_the_target_changes_nothing(tmp_path):
+    """Tolerances all below the target set no bar under VER-16c, whichever dictionary is read:
+    the field above 1e-3 is rejected on the flat bar, in its words, and the run within it is
+    not accepted (its version is not read). Neither carries the unmet-tolerance note, which
+    would attribute the tolerance to the solver; each names the residualControl instead."""
+    above = _verify_sidecar(_log({"Ux": 4e-6, "Uy": 3e-6, "p": 2e-3, "k": 5e-6, "epsilon": 6e-6}),
+                            {"p": 1e-8, "U": 1e-9}, tmp_path, "next")
+    assert (above.verdict, above.rule) == ("reject", "VER-5.4")
+    assert {r.code: r for r in above.reasons}["residual.not_converged"].summary == (
+        "Final residual above convergence criterion: final worst residual 0.002 > 0.001")
+    within = _verify_sidecar(_log({"Ux": 4e-6, "Uy": 3e-6, "p": 2e-5, "k": 5e-6, "epsilon": 6e-6}),
+                             {"p": 1e-8, "U": 1e-9, '"(k|epsilon|omega|f|v2)"': 1e-9}, tmp_path,
+                             "next")
+    assert (within.verdict, within.rule) == ("insufficient", "VER-5.18")
+    for v in (above, within):
+        assert _unattributed(v) == [
+            sentences.control_unattributed(("SIMPLE",), "simpleFoam", None)]
+        assert not [s for s in v.not_assessed if "did not reach the residualControl" in s]
+
+
+@pytest.mark.parametrize("twin", ["021", "045"])
+def test_on_an_unknown_pair_the_stalled_twins_are_not_rejected_on_a_tolerance(twin, tmp_path):
+    """`test_the_stalled_twins_stay_rejected` with no pair read: p is over the flat bar and
+    within pitzDaily's own 1e-2, under which v2406's reading finds the stall. Neither the bar nor
+    the stall on a bar the dictionary would loosen is held against the run: insufficient."""
+    from courant.verify import verify_inputs
+    from courant.verify.ingest import from_log
+
+    meta = json.loads((CORPUS / "simpleFoam_pitzDaily__healthy.case.json").read_text())
+    meta["config"]["relaxation_factors"] = {"U": 0.05, '".*"': 0.05}
+    meta["config"]["relaxation_scopes"] = {"U": "equations", '".*"': "equations"}
+    meta["config"]["residual_control"] = {"SIMPLE": PITZ_RC}
+    side = tmp_path / f"c10k.simpleFoam_pitzDaily.{twin}.catalogue.case.json"
+    side.write_text(json.dumps(meta))
+    log = RC / f"c10k.simpleFoam_pitzDaily.{twin}.catalogue.log.gz"
+    v = verify_inputs(from_log(log, side).model_copy(update={"checks": "next"}))
+    assert v.verdict == "insufficient", [(r.code, r.summary) for r in v.reasons]
+    assert not RESIDUAL_CODES & {r.code for r in v.reasons}
+    [said] = _unattributed(v)
+    assert "p was not assessed" in said
+    with forks.by_pair(True):
+        judged = judge_residuals(_gz_events(log), _twin_config(PITZ_RC), "next")
+    assert judged.over == () and judged.stall is None and "p" in judged.undetermined
+
+
+def test_a_stall_on_a_field_no_unattributed_dictionary_names_is_still_held():
+    """The stall stays where no dictionary not attributed can move a field's bar: a twin whose
+    residualControl names only a field its log does not solve is judged as with none, the stall
+    included, and nothing is said of a residualControl. Nothing is unattributed here; the stall
+    held beside a dictionary that names a solved field is
+    `test_a_stall_on_a_field_no_unattributed_dictionary_names_is_held_beside_one_that_does`."""
+    events = _gz_events(RC / "c10k.simpleFoam_pitzDaily.021.catalogue.log.gz")
+    with forks.by_pair(True):
+        judged = judge_residuals(events, _twin_config({"T": 1e-2}), "next")
+        none = judge_residuals(events, _twin_config({}), "next")
+    assert judged.unattributed == () and judged.undetermined == ()
+    assert (judged.over, judged.stall, judged.worst) == (none.over, none.stall, none.worst)
+
+
+# A steady pitzDaily-shaped log whose residuals fall for 300 iterations and then sit flat for
+# 300, every equation relaxed at 0.05 (the residual_plateau twins' relaxation): k plateaus at
+# 8e-4, within the flat bar and 16 times its bar once the relaxation is undone, so the stall
+# detector names k. Ux and Uy plateau too, under 10 times (`STALL_ORDERS`). The stall cannot be
+# on p: pressure is never equation-relaxed (`convergence._PRESSURE`, `equation_relaxation`), so
+# its deflation bound is 1 and a p within its bar is never an order above it.
+STALL_K = {"Ux": 3e-4, "Uy": 4e-4, "p": 5e-4, "k": 8e-4, "epsilon": 1e-4}
+
+
+def _plateau_log(last: dict[str, float], steps: int = 600) -> str:
+    """`_log` whose residuals reach `last` at the half-way step and stay there."""
+    half = steps // 2
+    lines = ["Exec   : simpleFoam", "", "Starting time loop", ""]
+    for i in range(1, steps + 1):
+        lines += [f"Time = {i}", ""]
+        for name, end in last.items():
+            r = end ** (min(i, half) / half)
+            lines.append(f"smoothSolver:  Solving for {name}, Initial residual = {r:.6g}, "
+                         f"Final residual = {r * 0.01:.6g}, No Iterations 3")
+        lines += [f"ExecutionTime = {0.01 * i:.2f} s  ClockTime = {i} s", ""]
+    return "\n".join(lines + ["End", ""])
+
+
+def _verify_relaxed(text: str, control: dict, tmp_path: Path):
+    """`_verify_sidecar` under `next` with the twins' equation relaxation of 0.05."""
+    from courant.verify import verify_inputs
+    from courant.verify.ingest import from_log
+
+    meta = json.loads((CORPUS / "simpleFoam_pitzDaily__healthy.case.json").read_text())
+    meta["config"]["relaxation_factors"] = {"U": 0.05, '".*"': 0.05}
+    meta["config"]["relaxation_scopes"] = {"U": "equations", '".*"': "equations"}
+    meta["config"]["residual_control"] = {"SIMPLE": control} if control else {}
+    log = tmp_path / "log.simpleFoam"
+    log.write_text(text)
+    side = tmp_path / "log.case.json"
+    side.write_text(json.dumps(meta))
+    return verify_inputs(from_log(log, side).model_copy(update={"checks": "next"}))
+
+
+def _judge_relaxed(last: dict[str, float], control: dict, *, by_pair: bool = True):
+    with forks.by_pair(by_pair):
+        return judge_residuals(_events(_plateau_log(last)), _twin_config(control), "next")
+
+
+def test_the_plateau_log_stalls_on_k_with_no_residual_control(tmp_path):
+    """The fixture's premise: with nothing written, nothing is attributed and the stall on k
+    rejects the run (VER-5.4), as on the flat bar it always has."""
+    judged = _judge_relaxed(STALL_K, {})
+    assert judged.over == () and judged.unattributed == () and judged.undetermined == ()
+    assert judged.stall is not None and judged.stall.field == "k"
+    v = _verify_relaxed(_plateau_log(STALL_K), {}, tmp_path)
+    assert (v.verdict, v.rule) == ("reject", "VER-5.4"), [(r.code, r.summary) for r in v.reasons]
+    assert "residual.stalled" in {r.code for r in v.reasons}
+
+
+def test_a_stall_on_a_field_no_unattributed_dictionary_names_is_held_beside_one_that_does(
+        tmp_path):
+    """The branch `test_a_stall_on_a_field_no_unattributed_dictionary_names_is_still_held` names
+    and its log never reaches (it solves no T, so nothing is unattributed): here SIMPLE names a
+    solved field, U at 1e-3, which judges Ux and Uy as the flat bar does, and the stall is on k,
+    which no dictionary names. Its bar is the flat bar whichever dictionary the solver reads, so
+    the stall is held and the run rejected, with the residualControl named and no field said to
+    be judged otherwise."""
+    judged = _judge_relaxed(STALL_K, {"U": 1e-3})
+    assert judged.unattributed == ("SIMPLE",) and judged.undetermined == ()
+    assert judged.over == () and judged.stall is not None and judged.stall.field == "k"
+    assert judged.stall == _judge_relaxed(STALL_K, {}).stall
+    v = _verify_relaxed(_plateau_log(STALL_K), {"U": 1e-3}, tmp_path)
+    assert (v.verdict, v.rule) == ("reject", "VER-5.4"), [(r.code, r.summary) for r in v.reasons]
+    assert "residual.stalled" in {r.code for r in v.reasons}
+    assert _unattributed(v) == [sentences.control_unattributed(("SIMPLE",), "simpleFoam", None)]
+
+
+@pytest.mark.parametrize("tolerance", [1e-4, 1e-3])
+def test_on_an_unknown_pair_a_stall_on_a_bar_no_reading_moves_is_held(tolerance, tmp_path):
+    """SIMPLE k at 1e-4, which VER-16c floors to the target, or at the target itself: the stall
+    on k compares k with 1e-3 whether simpleFoam reads SIMPLE or nothing, so it stands, and the run
+    is rejected on `residual.stalled` (VER-5.4) as under v2406's reading. Dropped because SIMPLE
+    names k, the run was insufficient and the sentence said a tolerance there would judge k
+    otherwise, which none would."""
+    judged = _judge_relaxed(STALL_K, {"k": tolerance})
+    as_v2406 = _judge_relaxed(STALL_K, {"k": tolerance}, by_pair=False)
+    assert judged.unattributed == ("SIMPLE",) and judged.undetermined == ()
+    assert judged.stall is not None and judged.stall.field == "k"
+    assert judged.stall == as_v2406.stall
+    v = _verify_relaxed(_plateau_log(STALL_K), {"k": tolerance}, tmp_path)
+    assert (v.verdict, v.rule) == ("reject", "VER-5.4"), [(r.code, r.summary) for r in v.reasons]
+    assert "residual.stalled" in {r.code for r in v.reasons}
+    assert _unattributed(v) == [sentences.control_unattributed(("SIMPLE",), "simpleFoam", None)]
+
+
+def test_on_an_unknown_pair_a_stall_a_reading_clears_is_not_held_and_not_accepted(tmp_path):
+    """SIMPLE k at 1e-2: read, it holds k to 1e-2, where the deflated 8e-4 is under an order
+    above its bar; on the flat bar k stalls. Which the solver reads is not known, so k is not
+    assessed and the run is insufficient: never rejected on the dictionary, never accepted."""
+    judged = _judge_relaxed(STALL_K, {"k": 1e-2})
+    assert judged.over == () and judged.stall is None and judged.undetermined == ("k",)
+    assert _judge_relaxed(STALL_K, {"k": 1e-2}, by_pair=False).stall is None
+    v = _verify_relaxed(_plateau_log(STALL_K), {"k": 1e-2}, tmp_path)
+    assert v.verdict == "insufficient", [(r.code, r.summary) for r in v.reasons]
+    assert not RESIDUAL_CODES & {r.code for r in v.reasons}
+    assert _unattributed(v) == [
+        sentences.control_unattributed(("SIMPLE",), "simpleFoam", None, ("k",))]
+
+
+def test_on_an_unknown_pair_a_field_not_assessed_leaves_the_stall_asked_of_the_others(tmp_path):
+    """p at 2e-3 is over the flat bar and within SIMPLE's p 1e-2: not assessed. The stall is still
+    asked of the fields no dictionary names, and k's holds: whichever the solver reads, the run is
+    rejected (on p's bar with none read, on k's stall with SIMPLE read), so it is rejected on the
+    stall, and p is named as not assessed."""
+    last = {**STALL_K, "p": 2e-3}
+    judged = _judge_relaxed(last, {"p": 1e-2})
+    assert judged.over == () and judged.undetermined == ("p",)
+    assert judged.stall is not None and judged.stall.field == "k"
+    assert judged.stall == _judge_relaxed(last, {"p": 1e-2}, by_pair=False).stall
+    v = _verify_relaxed(_plateau_log(last), {"p": 1e-2}, tmp_path)
+    assert (v.verdict, v.rule) == ("reject", "VER-5.4"), [(r.code, r.summary) for r in v.reasons]
+    assert "residual.stalled" in {r.code for r in v.reasons}
+    assert "residual.not_converged" not in {r.code for r in v.reasons}
+    assert _unattributed(v) == [
+        sentences.control_unattributed(("SIMPLE",), "simpleFoam", None, ("p",))]
+
+
+def test_off_the_switch_no_dictionary_is_unattributed():
+    """Under the default, and under `next` outside `solvers.by_pair`, every pair reads v2406's
+    tables: nothing is unattributed, and PIMPLE's p 1e-3 holds p at its first solve, as before
+    T-VER-TABLES."""
+    events = _two_solves(2e-2, 5e-4)
+    for mode in ("default", "next"):
+        judged = judge_residuals(events, _lts({"p": 1e-3}), mode)
+        assert judged.unattributed == () and judged.undetermined == ()
+    assert judge_residuals(events, _lts({"p": 1e-3}), "next").over == ("p",)
 
 
 # ------------------------------------------------------------------ the heated cavity (v2406)

@@ -34,13 +34,22 @@ not-checked line only; the fork and version stay unread, as with no banner. Ever
 joins the manifest (VER-14). Nothing is guessed from a path, a host name or a solver's name: a
 `Case :` line can lie, and a solver exists in both forks.
 
-**The measured set** is `MEASURED`, the one definition: the gate's error rates (the
-certification matrix, `courant/data/certification.json`) were measured on the pinned ESI v2406
-image only. A version
+**The measured set** is `MEASURED`, the one definition, read from the generated
+supported-versions table (`measured_set`, `courant/data/versions.json`) and never typed; until
+that table ships, the pair the shipped certification record (`courant/data/certification.json`)
+was measured on, the pinned ESI v2406 image. A version
 outside it is reported by default (a not-checked line); VER-5.10, behind `--checks next` in
 0.6.0 (GATE-13), makes a provisional accept on it `insufficient`. A version that could not be
 read is said to be unread, and judged as before by default; VER-5.18, behind `--checks next`
 from 0.8.0 (`version.unread`), makes a provisional accept on it `insufficient` too.
+
+**The tier** (D3, TRD VER-5.10 as amended 27 Nov 2026) is `tier`, the one place it is decided: 1
+for a measured pair, 2 for any other pair D3 names (`TIER_1`, `TIER_1B`, `TIER_2`), 3 for every
+other pair read (another fork, an old release, a `dev` or development build), none where the fork
+or the version was not read. Behind `verdict.tier` the verdict states it (`run.tier`), a tier 3
+pair is said to be not supported, and the pair is read from the text judged: a log cut to its
+solver section (`log.by_content`) reads that section's banner and names the banners cut away
+(`sections_line`); a log judged whole whose banners name more than one pair reads none.
 
 The banner's place is read once (`banner`); the ranks it prints (`nprocs`) and the program it
 names (`exec_program`) start from it: under the default the first of each in the log's first
@@ -57,17 +66,128 @@ import gzip
 import os
 import re
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
-#: ADP-1, VER-5.10: the (fork, version) pairs the gate's error rates were measured on: the
-#: certification matrix ran on the pinned ESI v2406 image (`packaging/images.lock`,
-#: `courant.config.OPENFOAM_IMAGE`). Every sentence that names the measured set reads it here.
-MEASURED: frozenset[tuple[str, str]] = frozenset({("esi", "v2406")})
+
+class Pair(NamedTuple):
+    """A (fork, version) pair as `run.fork` and `run.version` write them (`esi`, `v2406`): what
+    every table lookup of `courant.case.solvers` takes (APL-8, ADP-4, amended 27 Nov 2026). A
+    tuple, so it is hashable, compares as one, and is a member of `MEASURED` as itself."""
+
+    fork: str
+    version: str
+
+
+#: The pinned image's pair (`MEASURED`'s one member): the tables `courant.case.solvers` holds.
+V2406 = Pair("esi", "v2406")
+
 
 #: The forks and projects, as `run.fork` writes them, to the name a reader sees. `opencfd` is
 #: OpenCFD's own releases (2.x and earlier, www.OpenFOAM.com), before the Foundation's.
 FORKS: dict[str, str] = {"esi": "ESI", "foundation": "Foundation", "opencfd": "OpenCFD",
                          "foam-extend": "foam-extend"}
+
+#: D3's tiers (TRD VER-5.10 as amended 27 Nov 2026, S's decision): the pairs each names. Tier 1
+#: is required for 1.0.0 and tier 1b is measured when the rule is met; a pair of either is tier 1
+#: only once the generated table says it met D3's rule (`MEASURED`), and tier 2 until then. Tier 2
+#: is read and not measured. Every other pair read is tier 3 (not supported): another fork, ESI
+#: v2112 and older, Foundation 8 and older, a `dev` or development build, and any release these
+#: lists do not name. ARC-14 keeps the fork out of the decision code, so the lists live here and
+#: `tier` is the one place a pair's tier is decided.
+TIER_1: tuple[Pair, ...] = tuple(Pair("esi", v) for v in ("v2406", "v2412", "v2512", "v2606"))
+TIER_1B: tuple[Pair, ...] = (Pair("esi", "v2312"), Pair("esi", "v2506"), Pair("foundation", "10"),
+                             Pair("foundation", "13"), Pair("foundation", "14"))
+TIER_2: tuple[Pair, ...] = (Pair("esi", "v2212"), Pair("esi", "v2306"), Pair("foundation", "9"),
+                            Pair("foundation", "11"), Pair("foundation", "12"))
+#: The pairs D3 names as read (tiers 1, 1b and 2): tier 2 when not measured.
+READ: frozenset[Pair] = frozenset(TIER_1 + TIER_1B + TIER_2)
+
+#: The generated supported-versions table (TRD ADP-6; written by T-VER-TABLE from the frozen
+#: tree's records, and left out of the tree's hash, CERT-10, so measuring a pair re-opens no
+#: record): `{"schema": "courant.versions/1", "pairs": [{"fork", "version", "tier", ...}, ...]}`.
+VERSIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "versions.json")
+#: Until that table ships, the measured set is the one pair the shipped certification record
+#: (`courant/data/certification.json`, RRD RM-01's matrix on the pinned image,
+#: `courant.config.OPENFOAM_IMAGE`) was measured on.
+CERTIFIED: frozenset[Pair] = frozenset({V2406})
+
+
+#: The table's schema (`courant.versions/1`): a table of another is refused, never read as this.
+VERSIONS_SCHEMA = "courant.versions/1"
+
+
+def measured_set(path: str | os.PathLike[str] | None = None) -> frozenset[Pair]:
+    """ADP-1, VER-5.10 (amended): the measured set, read from the generated table at `path`
+    (`VERSIONS`): its tier 1 rows. Never typed: no pair is added by hand. A table that cannot be
+    read as `VERSIONS_SCHEMA` (not JSON, another schema, a row without its fork, version or
+    tier), a row whose tier is not 1, 2 or 3, a tier 1 row whose pair D3 does not name in tier
+    1 or 1b (only those can meet its rule), or a pair named in two rows, is refused with
+    `ValueError`, never read past. With no table, `CERTIFIED`."""
+    import json
+
+    where = os.fspath(path) if path is not None else VERSIONS
+    if not os.path.isfile(where):
+        return CERTIFIED
+    try:
+        with open(where, encoding="utf-8") as fh:
+            table = json.load(fh)
+    except (OSError, ValueError, RecursionError) as exc:    # unreadable, not UTF-8, not JSON
+        raise ValueError(f"{where}: not readable as JSON ({exc})") from exc
+    if not isinstance(table, dict) or table.get("schema") != VERSIONS_SCHEMA \
+            or not isinstance(table.get("pairs"), list):
+        raise ValueError(f"{where}: not a {VERSIONS_SCHEMA} table")
+    measured = set()
+    named: set[Pair] = set()
+    for row in table["pairs"]:
+        if not isinstance(row, dict) or not {"fork", "version", "tier"} <= row.keys():
+            raise ValueError(f"{where}: a row without its fork, version and tier: {row!r}")
+        pair = Pair(str(row["fork"]), str(row["version"]))
+        if pair in named:                   # one row per pair: never settled by the rows' order
+            raise ValueError(f"{where}: {pair} is named twice")
+        named.add(pair)
+        if row["tier"] not in (1, 2, 3) or isinstance(row["tier"], bool):
+            raise ValueError(f"{where}: {pair} has tier {row['tier']!r}, not 1, 2 or 3")
+        if row["tier"] == 1:
+            if pair not in TIER_1 + TIER_1B:
+                raise ValueError(f"{where}: {pair} is tier 1, and D3 names it in neither tier 1 "
+                                 "nor tier 1b")
+            measured.add(pair)
+    return frozenset(measured)
+
+
+def shipped(path: str | os.PathLike[str] | None = None) -> tuple[frozenset[Pair], str | None]:
+    """The measured set as `courant.forks` holds it from import (`MEASURED`), and why the table
+    was refused (`REFUSED`; None when it was read). A table `measured_set` refuses never stops
+    the import (every command imports this module, `courant doctor` included): the measured set
+    is then empty, so every pair is outside it and every accept is withheld (VER-5.10), and the
+    reason is kept for `courant doctor` to say."""
+    try:
+        return measured_set(path), None
+    except ValueError as exc:
+        return frozenset(), str(exc)
+
+
+#: ADP-1, VER-5.10: the (fork, version) pairs the gate's error rates were measured on, read from
+#: the generated table (`measured_set`, through `shipped`). Every sentence that names the
+#: measured set, and the tier, read it here. `REFUSED` is why the table was refused, or None.
+MEASURED: frozenset[Pair]
+REFUSED: str | None
+MEASURED, REFUSED = shipped()
+
+
+def tier(fork: str | None, version: str | None) -> int | None:
+    """§32's `run.tier` by D3's rule: None where the fork or the version was not read; 1 for a
+    pair in the measured set (`MEASURED`); 2 for any other pair D3 names (`READ`); 3 for every
+    other pair read. The one place a tier is decided."""
+    if fork is None or version is None:
+        return None
+    if (fork, version) in MEASURED:
+        return 1
+    return 2 if (fork, version) in READ else 3
 
 #: How much of a log's text before its banner's `Exec :` line is read for the banner (the banner
 #: itself is about 1 KB), and how much of the head is read when the log has no `Exec :` line.
@@ -119,6 +239,22 @@ _FOUNDATION_VERSION = re.compile(r"^(?:\d{1,2}(?:\.(?:\d+|x))*|dev)$")   # 12, 2
 
 
 @dataclass(frozen=True)
+class BannerRead:
+    """One banner of a log that holds several (`SolverVersion.banners`): the line of its `Exec :`
+    line (from 1), the program it names, and the fork and version it names (None where not
+    read)."""
+
+    line: int
+    program: str
+    fork: str | None
+    version: str | None
+
+    @property
+    def label(self) -> str | None:
+        return label(self.fork, self.version)
+
+
+@dataclass(frozen=True)
 class SolverVersion:
     """What ADP-1 read: the fork (`esi`, `foundation`) and the version (`v2406`, `12`), each
     `None` when not read, where they were read (the log's banner, or the header of a file the
@@ -127,7 +263,12 @@ class SolverVersion:
     wrote names a fork: an input, said in the not-checked line and never in `fork`, `version`
     or `measured`. `searched` is set, to `BANNER_SCAN`, when the log is longer than that and no
     banner was found in its first `searched` characters: the rest was not searched, and the
-    not-checked line says so."""
+    not-checked line says so.
+
+    `banners` is set, under `verdict.tier` only (`read(..., section=True)`), when the text read
+    is judged whole and its banners name more than one pair: each banner read, in order. No one
+    of them is the run's (ADP-1 as amended: "the solver section judged decides"; here the whole
+    log is judged), so the fork and the version are left unread. Otherwise `()`."""
 
     fork: str | None = None
     version: str | None = None
@@ -135,6 +276,7 @@ class SolverVersion:
     headers_searched: bool = False
     given: SolverVersion | None = None
     searched: int | None = None
+    banners: tuple[BannerRead, ...] = ()
 
     @property
     def measured(self) -> bool | None:
@@ -150,8 +292,53 @@ class SolverVersion:
         return None
 
     @property
+    def tier(self) -> int | None:
+        """§32's `run.tier`: D3's tier of the pair read (`tier`); None where the fork or the
+        version was not read."""
+        return tier(self.fork, self.version)
+
+    @property
     def label(self) -> str | None:
         return label(self.fork, self.version)
+
+
+def pair_of(seen: SolverVersion) -> Pair | None:
+    """The pair `seen` was read as, for the solver tables; None when the fork or the version is
+    unread (an input's header, `given`, never counts). Only reshapes ADP-1's one reading (`read`):
+    it reads nothing itself."""
+    if seen.fork is None or seen.version is None:
+        return None
+    return Pair(seen.fork, seen.version)
+
+
+#: Whether the solver tables are read by the run's own pair (`solvers.by_pair`, TRD APL-8 and
+#: VER-21 as amended 27 Nov 2026, behind `--checks next`): set by `by_pair` where the mode is known
+#: (the verdict, `courant.verify.pipeline`; the case reader of the ingest; `courant spec`), read by
+#: `courant.case.solvers._table` alone. Off outside any, as under the default checks: every pair,
+#: and None, then reads v2406's tables, as before the pair was taken.
+_BY_PAIR: ContextVar[bool] = ContextVar("courant_solvers_by_pair", default=False)
+
+
+@contextmanager
+def by_pair(on: bool) -> Iterator[None]:
+    """The solver lookups within read the tables of the pair they are asked with when `on`
+    (`enabled(SOLVERS_BY_PAIR, checks)`): a pair with no generated table, or None, then answers
+    "not known" (None) for every solver and default (APL-8). Off, v2406's for every pair."""
+    token = _BY_PAIR.set(on)
+    try:
+        yield
+    finally:
+        _BY_PAIR.reset(token)
+
+
+def tables_by_pair() -> bool:
+    """Whether the lookups run under `solvers.by_pair` (`by_pair(True)`)."""
+    return _BY_PAIR.get()
+
+
+def pair_label(pair: Pair | None) -> str | None:
+    """`label` of a pair, as a reader sees it (`OpenFOAM 12 (Foundation)`); None for no pair."""
+    return label(pair.fork, pair.version) if pair is not None else None
 
 
 def label(fork: str | None, version: str | None) -> str | None:
@@ -164,8 +351,63 @@ def label(fork: str | None, version: str | None) -> str | None:
 
 
 def measured_label() -> str:
-    """The measured set, as a reader sees it: `OpenFOAM v2406 (ESI)`."""
+    """The measured set, as a reader sees it: `OpenFOAM v2406 (ESI)`; when the set is empty,
+    says that no pair is in it, and why, from the same reasons the version lines give
+    (`sentences.MEASURED_NONE`: the table was refused, `REFUSED`, or it names no pair as
+    measured), so one verdict never gives two."""
+    if not MEASURED:
+        from courant.verify import sentences
+
+        why = sentences.MEASURED_NONE["refused" if REFUSED else "listed"]
+        return f"no pair ({why}, so none is measured)"
     return " and ".join(label(f, v) or "" for f, v in sorted(MEASURED))
+
+
+# ---------------------------------------------------------------- ADP-12: the version cited
+def answered_by(pair: Pair | tuple[str, str] | None, table: object) -> Pair | None:
+    """ADP-12: the pair whose sources a lookup of `courant.case.solvers` answered from, given
+    the table it returned for `pair` (None: none). Outside `solvers.by_pair` every pair reads
+    v2406's tables (`V2406`); under it a pair reads its own; a lookup that returned no table read
+    none (None). Reshapes what the lookup did; reads nothing itself."""
+    if table is None:
+        return None
+    if not tables_by_pair():
+        return V2406
+    return Pair(*pair) if pair is not None else None
+
+
+def cited(source: Pair | None) -> str:
+    """ADP-12 (T-VER-TEXT): the version whose sources a fact about a run came from, as a reader
+    sees it (`label`: `OpenFOAM 12 (Foundation)`), or, for none (`answered_by` gave None), that
+    this version's table was not read. Never assumes v2406."""
+    from courant.verify import sentences
+
+    return pair_label(source) or sentences.VERSION_CITED["table_not_read"]
+
+
+def run_label(pair: Pair | tuple[str, str] | None) -> str:
+    """The version a run was read as, for a citation's sentence (`label`), or, unread, a run
+    whose OpenFOAM version was not read."""
+    from courant.verify import sentences
+
+    return pair_label(Pair(*pair) if pair is not None else None) or \
+        sentences.VERSION_CITED["run_unread"]
+
+
+def elsewhere() -> str:
+    """What a fact read in another version's sources than the run's says of itself: that, and
+    that this version's table was not read (what wallHeatFlux writes, read in v2406's)."""
+    from courant.verify import sentences
+
+    return sentences.VERSION_CITED["elsewhere"].format(not_read=cited(None))
+
+
+def v2406_words(pair: Pair | tuple[str, str] | None, *, on: bool) -> bool:
+    """ADP-12's one rule: whether a sentence citing v2406's sources keeps v2406's own words, as
+    before `text.version_read` (`on`: `checks.enabled(TEXT_VERSION_READ, mode)`): with the switch
+    off, on every run (every document keeps its bytes); with it on, on a run read as v2406 only.
+    Any other run's sentence names its own version or says its table was not read (`cited`)."""
+    return not on or pair == V2406
 
 
 # ---------------------------------------------------------------- reading a banner
@@ -296,6 +538,22 @@ def banner(log_text: str | None, *, deep: bool = False) -> Banner:
     return found
 
 
+#: The top line of a banner's box (`/*----...----*\`), the first line every OpenFOAM application
+#: prints. A dictionary's header (`/*----*- C++ -*----*\`) breaks its dashes and is not one.
+_BANNER_TOP = re.compile(r"^/\*-{8,}\*\\[ \t\r]*$", re.MULTILINE)
+
+
+def banner_top(log_text: str, exec_at: int, floor: int = 0) -> int:
+    """Where the banner whose `Exec :` line starts at `exec_at` begins (TRD VER-24, a log written
+    by several applications): the top line of its box, the last one within `BANNER_BEFORE`
+    characters before `exec_at` and not before `floor` (the end of the previous application's
+    `Exec :` line); `exec_at` itself when there is none (`-noBanner`, a box cut away)."""
+    top = None
+    for m in _BANNER_TOP.finditer(log_text, max(floor, exec_at - BANNER_BEFORE), exec_at):
+        top = m.start()
+    return exec_at if top is None else top
+
+
 def nprocs(log_text: str | None, *, deep: bool = False) -> int | None:
     """The ranks a parallel run's banner prints (`nProcs : N`); None when there is none (a
     serial run prints none, and a log cut at its head has none). By default, as in 0.7.x, the
@@ -388,18 +646,64 @@ def _from_headers(case_dir: str, until: float | None = None) -> SolverVersion:
     return SolverVersion(headers_searched=True, given=_header(case_dir, CONTROL_DICT))
 
 
+def banners(log_text: str | None) -> tuple[tuple[BannerRead, ...], int | None]:
+    """ADP-1 as amended (several banners): every `Exec :` line of the log with what its banner
+    names (the text from the top of its box, `banner_top`, to the line), and the index of the
+    solver section judged (`solvers.judged_exec`, the one rule `courant.cli.tail.solver_section`
+    cuts a log by), None when none names a solver. Reads the whole log, as `solvers.solver_exec`
+    does."""
+    from courant.case import solvers
+
+    text = log_text or ""
+    # The very matches `solvers.exec_lines` reads, so the i-th `Exec` is the i-th match.
+    found = list(solvers._EXEC_LINE.finditer(text))
+    execs = solvers.exec_lines(text)
+    out = []
+    line, at = 1, 0                     # lines counted once over the log, not again per banner
+    for i, m in enumerate(found):
+        line, at = line + text.count("\n", at, m.start()), m.start()
+        top = banner_top(text, m.start(), found[i - 1].end() if i else 0)
+        fork, version = from_banner(text[top:m.start()])
+        out.append(BannerRead(line, execs[i].program, fork, version))
+    return tuple(out), solvers.judged_exec(execs)
+
+
+def _pairs(read_: tuple[BannerRead, ...]) -> list[str]:
+    """The pairs the banners name, each once, in order of first appearance, as a reader sees
+    them; a banner naming neither fork nor version names none."""
+    return list(dict.fromkeys(b.label for b in read_ if b.label is not None))
+
+
+def _section(log_text: str, first: SolverVersion) -> SolverVersion:
+    """`read`'s several-banner rule: the text read is the text judged (the log's solver section,
+    cut by `log.by_content` before it is read, or the whole log), so where its banners name more
+    than one pair no one of them is the run's, and the fork and version are unread, with the
+    banners kept for the not-checked line; otherwise `first`, the banner read as before."""
+    if log_text.count("Exec") < 2:                      # one application: nothing to choose
+        return first
+    read_, _ = banners(log_text)
+    if len(_pairs(read_)) < 2:
+        return first
+    return SolverVersion(banners=read_)
+
+
 def read(log_text: str, case_dir: str | None = None, *,
-         until: float | None = None, deep: bool = False) -> SolverVersion:
+         until: float | None = None, deep: bool = False, section: bool = False) -> SolverVersion:
     """ADP-1: the fork and version of the run behind `log_text`, from its banner (`banner`:
     within the log's first `LOG_HEAD` characters, or with `deep`, `version.banner_depth` behind
     `--checks next`, its first `BANNER_SCAN`); failing that, from the headers of the files the
     run wrote in `case_dir` (and, kept apart as `given`, `system/controlDict`'s), in no time
     directory later than `until` when it is given (the log's last time step, under `--checks
-    next`). Never raises: what cannot be read is None."""
+    next`). With `section` (`verdict.tier`, behind `--checks next`), a text whose banners name
+    more than one pair is judged on no one install's output, so its fork and version are unread
+    (`SolverVersion.banners`): the solver section judged decides only where the log is cut to it
+    (`log.by_content`, which names the banners cut away: `sections_line`). Never raises: what
+    cannot be read is None."""
     found = banner(log_text, deep=deep)
     fork, version = from_banner(found.text)
     if fork is not None or version is not None:
-        return SolverVersion(fork, version, LOG_BANNER)
+        first = SolverVersion(fork, version, LOG_BANNER)
+        return _section(log_text or "", first) if section else first
     searched = BANNER_SCAN if found.cut else None
     if not case_dir:
         return SolverVersion(searched=searched)
@@ -420,28 +724,42 @@ def _no_banner(seen: SolverVersion) -> str:
             "the rest of it was not searched")
 
 
-def not_checked(seen: SolverVersion) -> str | None:
-    """The not-checked line ADP-1 adds to every verdict, or None for a version the error rates
-    cover, read from the log's banner. The templates, each of cause `fork`, are
-    `courant.verify.sentences`'."""
+def _against_the_set(template: str, **values: object) -> str:
+    """`template`, one of ADP-1's lines that name the measured set, filled with it; where the set
+    is empty (a refused table, `REFUSED`, or one that names no pair tier 1), the template's own
+    form for no pair measured (`sentences.VERSION_NONE_MEASURED`), saying why, so no line says a
+    run was measured on "no pair ... only"."""
     from courant.verify import sentences
 
-    measured = measured_label()
+    if MEASURED:
+        return template.format(measured=measured_label(), **values)
+    none = sentences.MEASURED_NONE["refused" if REFUSED else "listed"]
+    return sentences.VERSION_NONE_MEASURED[template].format(none=none, **values)
+
+
+def not_checked(seen: SolverVersion, *, tiered: bool = False) -> str | None:
+    """The not-checked line ADP-1 adds to every verdict, or None for a version the error rates
+    cover, read from the log's banner. The templates, each of cause `fork`, are
+    `courant.verify.sentences`'. With `tiered` (`verdict.tier`, behind `--checks next`) a tier 3
+    pair is said to be not supported (D3: "`insufficient`, saying so"); every other line is the
+    same. An empty measured set has its own lines (`_against_the_set`)."""
+    from courant.verify import sentences
+
     no_banner = _no_banner(seen)
     if seen.measured is False:
         where = seen.source if seen.source == LOG_BANNER else \
             f"{seen.source} (a file the run wrote; {no_banner})"
-        return sentences.VERSION_UNMEASURED.format(measured=measured, where=where,
-                                                   label=seen.label)
+        template = sentences.VERSION_NOT_SUPPORTED if tiered and seen.tier == 3 else \
+            sentences.VERSION_UNMEASURED
+        return _against_the_set(template, where=where, label=seen.label)
     if seen.measured is True:
         if seen.source == LOG_BANNER:
             return None
         return sentences.VERSION_FROM_RUN_FILE.format(label=seen.label, source=seen.source,
                                                       no_banner=no_banner)
     if seen.given is not None:
-        return sentences.VERSION_GIVEN_ONLY.format(source=seen.given.source,
-                                                   label=seen.given.label, measured=measured,
-                                                   no_banner=no_banner)
+        return _against_the_set(sentences.VERSION_GIVEN_ONLY, source=seen.given.source,
+                                label=seen.given.label, no_banner=no_banner)
     if seen.fork is not None:
         what = "version was"
         why = f"{seen.source} names the {FORKS.get(seen.fork, seen.fork)} fork and no version"
@@ -449,14 +767,40 @@ def not_checked(seen: SolverVersion) -> str | None:
         what = "fork was"
         why = (f"{seen.source} names version {seen.version} under the website of another fork "
                "or project")
+    elif seen.banners:
+        what = "fork and version were"
+        why = (f"the solver log holds {len(seen.banners)} banners, naming "
+               f"{' and '.join(_pairs(seen.banners))}, and is judged whole, so no one install's "
+               "output is judged")
     else:
         what = "fork and version were"
         why = (f"{no_banner}, and no header of the case's files names one"
                if seen.headers_searched else no_banner)
-    return sentences.VERSION_UNREAD.format(what=what, why=why, measured=measured)
+    return _against_the_set(sentences.VERSION_UNREAD, what=what, why=why)
 
 
-__all__ = ["BANNER_AFTER", "BANNER_BEFORE", "BANNER_SCAN", "CONTROL_DICT", "FORKS", "LOG_BANNER",
-           "LOG_HEAD", "MEASURED", "NPROCS_HEAD", "Banner", "SolverVersion", "banner",
-           "exec_program", "from_banner", "label", "measured_label", "not_checked", "nprocs",
-           "read"]
+def sections_line(log_text: str | None) -> str | None:
+    """ADP-1 as amended: where a log is cut to its solver section judged (`log.by_content`,
+    `courant.cli.tail.solver_section`, under `verdict.tier`) and the whole log's banners name
+    more than one pair, the not-checked line naming them and the banner that decided, the solver
+    section's; None otherwise. Read from the log before the cut, so the banners cut away are
+    named. The template, of cause `fork`, is `courant.verify.sentences.VERSION_SECTIONS`."""
+    read_, judged = banners(log_text)
+    named = _pairs(read_)
+    if judged is None or len(named) < 2 or read_[judged].label is None:
+        return None
+    from courant.verify import sentences
+
+    chosen = read_[judged]
+    return sentences.VERSION_SECTIONS.format(n=len(read_), labels=" and ".join(named),
+                                             program=chosen.program, line=chosen.line,
+                                             label=chosen.label)
+
+
+__all__ = ["BANNER_AFTER", "BANNER_BEFORE", "BANNER_SCAN", "CERTIFIED", "CONTROL_DICT", "FORKS",
+           "LOG_BANNER", "LOG_HEAD", "MEASURED", "NPROCS_HEAD", "READ", "REFUSED", "TIER_1",
+           "TIER_1B", "TIER_2", "V2406", "VERSIONS", "VERSIONS_SCHEMA", "Banner", "BannerRead",
+           "Pair", "SolverVersion", "answered_by", "banner", "banners", "by_pair", "cited",
+           "elsewhere", "exec_program", "from_banner", "label", "measured_label", "measured_set",
+           "not_checked", "nprocs", "pair_label", "pair_of", "read", "run_label", "sections_line",
+           "shipped", "tables_by_pair", "tier", "v2406_words"]

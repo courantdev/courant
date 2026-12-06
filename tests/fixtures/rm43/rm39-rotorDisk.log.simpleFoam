@@ -1,0 +1,67 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : simpleFoam
+Date   : Nov 18 2026
+Time   : 19:10:30
+Host   : 46ccec6d0934
+PID    : 494
+I/O    : uncollated
+Case   : /tmp/case
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+
+SIMPLE: convergence criteria
+    field U	 tolerance 0.0001
+    field p	 tolerance 0.001
+    field "(k|epsilon|omega)"	 tolerance 0.001
+
+Reading field p
+
+Reading field U
+
+Reading/calculating face flux field phi
+
+Selecting incompressible transport model Newtonian
+Selecting turbulence model type RAS
+smoothSolver:  Solving for Uz, Initial residual = 0.00010027575, Final residual = 8.9054314e-06, No Iterations 6
+GAMG:  Solving for p, Initial residual = 6.8646847e-05, Final residual = 4.5442554e-06, No Iterations 3
+time step continuity errors : sum local = 7.2802393e-06, global = 3.4007237e-07, cumulative = -0.0084174052
+smoothSolver:  Solving for omega, Initial residual = 4.4904321e-05, Final residual = 4.1836422e-06, No Iterations 12
+smoothSolver:  Solving for k, Initial residual = 3.2906612e-05, Final residual = 3.1836796e-06, No Iterations 13
+ExecutionTime = 48.51 s  ClockTime = 48 s
+
+Time = 225
+
+rotorDisk output:
+    min/max(AOA)   = -61.411305, -7.4746614
+    Effective drag = -130.51576
+    Effective lift = 1235.1095
+smoothSolver:  Solving for Ux, Initial residual = 9.5138306e-05, Final residual = 8.5794758e-06, No Iterations 6
+smoothSolver:  Solving for Uy, Initial residual = 2.87204e-05, Final residual = 2.5772782e-06, No Iterations 10
+smoothSolver:  Solving for Uz, Initial residual = 9.6927263e-05, Final residual = 8.620854e-06, No Iterations 6
+GAMG:  Solving for p, Initial residual = 6.6293827e-05, Final residual = 4.4430948e-06, No Iterations 3
+time step continuity errors : sum local = 7.1179347e-06, global = 3.6356851e-07, cumulative = -0.0084170417
+smoothSolver:  Solving for omega, Initial residual = 4.3390696e-05, Final residual = 4.0434816e-06, No Iterations 12
+smoothSolver:  Solving for k, Initial residual = 3.1762322e-05, Final residual = 3.0725005e-06, No Iterations 13
+ExecutionTime = 48.71 s  ClockTime = 48 s
+
+
+SIMPLE solution converged in 225 iterations
+
+End
+

@@ -7,7 +7,8 @@ readers that already read each fact (one fact, one implementation):
   `application` (`CaseConfig.from_foam`).
 - **fork**: `esi-v2406`, `foundation-12`, ... as `courant.forks` reads the log's banner or the
   files the run wrote (`foundation` for a case only that fork runs); v2406's rules are read only
-  on a run not known to be another fork's.
+  on a run not known to be another fork's. The pair is written by `pair_id`, the rule the
+  envelope keys each kind on its pair with (APL-6), and read back by `Fingerprint.pair`.
 - **time_marching**: `steady`, `transient_fixed`, `transient_controlled`, `lts`, `pseudo_steady`
   (the rule is `_time_marching`'s docstring), from `ddtSchemes`, `adjustTimeStep`, the solver
   tables of `courant.case.solvers` and `residualControl`, as `CaseConfig` reads them.
@@ -30,7 +31,7 @@ readers that already read each fact (one fact, one implementation):
   or a parallel run's ranks; `courant.case.polymesh.read_boundary`).
 - **turbulence**: `laminar`, `RAS`, `LES` as `simulationType` selects it
   (`_foam_reader.turbulence_entries`, the case reader's), `none` for a v2406 solver that builds
-  no turbulence model at all (`NO_TURBULENCE_MODEL`), `mixed` when the regions or phases differ;
+  no turbulence model at all (`solvers.builds_no_turbulence_model`), `mixed` when the regions or phases differ;
   **turbulence_model** the RAS or LES model, the laminar stress model (`Stokes` when no `laminar`
   block is written, laminarModel.C), `off` when the model's `turbulence` switch is off.
 
@@ -131,36 +132,10 @@ MESH_KINDS = {
 ORG_MESH_KINDS = {"mover": "moving", "topoChanger": "topology_change",
                   "refiner": "topology_change"}
 
-#: The v2406 solvers under `applications/solvers/multiphase` (`tests/fixtures/solvers/v2406.json`,
-#: each solver's `dir`; a test holds this set to it). Each reads a list of phases; every other
-#: v2406 solver solves one continuous phase (a cloud's particles are a model, not a phase).
-MULTIPHASE_SOLVERS = frozenset({
-    "MPPICInterFoam", "cavitatingDyMFoam", "cavitatingFoam", "compressibleInterDyMFoam",
-    "compressibleInterFilmFoam", "compressibleInterFoam", "compressibleInterIsoFoam",
-    "compressibleMultiphaseInterFoam", "driftFluxFoam", "icoReactingMultiphaseInterFoam",
-    "interCondensatingEvaporatingFoam", "interFoam", "interIsoFoam", "interMixingFoam",
-    "interPhaseChangeDyMFoam", "interPhaseChangeFoam", "multiphaseEulerFoam",
-    "multiphaseInterFoam", "overCompressibleInterDyMFoam", "overInterDyMFoam",
-    "overInterPhaseChangeDyMFoam", "potentialFreeSurfaceDyMFoam", "potentialFreeSurfaceFoam",
-    "reactingMultiphaseEulerFoam", "reactingTwoPhaseEulerFoam", "twoLiquidMixingFoam",
-    "twoPhaseEulerFoam",
-})
-#: A multi-region solver whose fluid regions are Euler phase systems: its phases are its regions'.
-MULTI_REGION_MULTIPHASE = frozenset({"chtMultiRegionTwoPhaseEulerFoam"})
-
-#: The v2406 solvers that build no turbulence model: in the pinned image's `applications/solvers`
-#: (read 18 Nov 2026), no source file of the solver's directory names a turbulence or
-#: momentum-transport model and its `Make/options` links no turbulence library. They read no
-#: `turbulenceProperties`; their flow, where they solve one, has no model. A test holds the set
-#: to v2406's solver list.
-NO_TURBULENCE_MODEL = frozenset({
-    "acousticFoam", "chemFoam", "dsmcFoam", "electrostaticFoam", "financialFoam", "icoFoam",
-    "laplacianFoam", "liquidFilmFoam", "magneticFoam", "mdEquilibrationFoam", "mdFoam",
-    "mhdFoam", "nonNewtonianIcoFoam", "overLaplacianDyMFoam", "overPotentialFoam",
-    "potentialFoam", "scalarTransportFoam", "shallowWaterFoam", "solidDisplacementFoam",
-    "solidEquilibriumDisplacementFoam", "solidFoam", "sonicLiquidFoam", "sphereSurfactantFoam",
-    "surfactantFoam",
-})
+# The per-solver tables this reader asks (which solvers read a list of phases, whose fluid regions
+# are phase systems, which build no turbulence model) are the solver tables' (`courant.case.
+# solvers`: `is_multiphase`, `is_multi_region_multiphase`, `builds_no_turbulence_model`), asked
+# with the run's (fork, version) pair (APL-8, T-VER-TABLES).
 
 #: Where a finite-area mesh or its dictionaries live: v2406's `system/finite-area/` and
 #: `constant/finite-area/` (`faMesh::prefix_`, faMesh.C), the older `system/faSchemes`,
@@ -273,11 +248,46 @@ class Fingerprint:
 
     def membership_digest(self) -> str:
         """SHA-256 of `membership_dict` as canonical JSON: the key the envelope stores."""
-        text = json.dumps(self.membership_dict(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(text.encode()).hexdigest()
+        return membership_digest_of(self.membership_dict())
+
+    @property
+    def pair(self):
+        """The (fork, version) pair the `fork` fact names (`pair_of_fact`), or None."""
+        return pair_of_fact(self.fork)
 
 
 assert tuple(f.name for f in fields(Fingerprint)) == (*FACTS, "unknown", "source")
+
+
+# ---------------------------------------------------------------- the pair in membership
+def pair_id(pair) -> str:
+    """A (fork, version) pair as the `fork` fact writes it, and as the envelope keys a kind on
+    its pair (TRD APL-6 as amended 27 Nov 2026): `esi-v2406`, `foundation-12`; the fork alone
+    when the version is unread (`foundation`). The one rule: the fact `_fork` reads and the
+    envelope's pairs are both written by it."""
+    fork, version = pair
+    return f"{fork}-{version}" if version else str(fork)
+
+
+def pair_of_fact(value) -> object:
+    """The `courant.forks.Pair` a `fork` fact names (`pair_id`'s inverse), or None: a fork
+    alone (`foundation`, a case only that fork runs), `unknown`, or a fork `courant.forks` does
+    not name."""
+    from courant import forks
+
+    if not isinstance(value, str):
+        return None
+    for fork in sorted(forks.FORKS, key=len, reverse=True):     # `foam-extend` before a prefix
+        if value.startswith(fork + "-") and len(value) > len(fork) + 1:
+            return forks.Pair(fork, value[len(fork) + 1:])
+    return None
+
+
+def membership_digest_of(membership: Mapping) -> str:
+    """SHA-256 of a membership key (`Fingerprint.membership_dict`'s shape) as canonical JSON:
+    the digest the envelope stores beside it, and checks it against (APL-6)."""
+    text = json.dumps(dict(membership), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 # ---------------------------------------------------------------- reading
@@ -326,13 +336,20 @@ def read_kind(case_dir: str | os.PathLike[str], *, solver: str | None = None,
     # VER-23): the pipeline, preflight and `courant spec` set it, so a default caller reads with
     # foamlib as it ships even once the names that read the fingerprint are promoted.
     with foamguard.guarded(True):
+        seen = None
         if config is None:
+            from courant import forks
+
+            # ADP-1's one reading of the run (`forks.read`), made once: the case reader's solver
+            # lookups take its pair (APL-8) and the fingerprint's fork is it (`_Reading._fork`).
+            seen = forks.read(log_text or "", case, deep=deep)
             try:
                 config = CaseConfig.from_foam(case, buoyancy=False, directives=True,
-                                              zero_unlisted=True, regions=True, solver=solver)
+                                              zero_unlisted=True, regions=True, solver=solver,
+                                              pair=forks.pair_of(seen))
             except Exception:  # noqa: BLE001 - the case reader failed: every fact it gives unknown
                 config = None
-        reading = _Reading(config, solver, case, log_text, deep=deep)
+        reading = _Reading(config, solver, case, log_text, deep=deep, seen=seen)
         fp = reading.fingerprint()
         names = list(config.regions) if config is not None and config.regions else []
         try:
@@ -356,11 +373,22 @@ def fingerprint_of(config, *, solver: str | None = None,
 
 class _Reading:
     def __init__(self, config, solver: str | None, case: str | None,
-                 log_text: str | None = None, *, deep: bool = False):
+                 log_text: str | None = None, *, deep: bool = False, seen=None):
         self.config, self.case, self.log_text = config, case, log_text or None
         self.deep = deep
+        #: ADP-1's reading of the run (`forks.SolverVersion`) when the caller made it
+        #: (`read_kind`), so `_fork` does not read it again; None: `_fork` reads it.
+        self.seen = seen
         app = solver or (config.solver if config is not None else None)
         self.app = str(app) if app else None
+        #: The (fork, version) pair the solver lookups take (APL-8): the configuration's
+        #: (`CaseConfig.pair`); with none, that of the reading given (`seen`); else None.
+        if config is not None or seen is None:
+            self.pair = getattr(config, "pair", None)
+        else:
+            from courant import forks
+
+            self.pair = forks.pair_of(seen)
         self.from_log = bool(solver)
         self.unknown: set[tuple[str, str]] = set()
 
@@ -401,7 +429,7 @@ class _Reading:
         return os.path.exists(p)
 
     def _known_app(self) -> bool:
-        return solvers.is_known(self.app, "next")
+        return solvers.is_known(self.app, "next", pair=self.pair)
 
     def _base(self) -> str | None:
         return solvers._base(self.app) if self.app else None
@@ -468,9 +496,10 @@ class _Reading:
         (`fields.log_time`; graph/proposals.yaml P-FINGERPRINT-FORK-UNTIL)."""
         from courant import forks
 
-        seen = forks.read(self.log_text or "", self.case, deep=self.deep)
+        seen = self.seen if self.seen is not None else forks.read(
+            self.log_text or "", self.case, deep=self.deep)
         if seen.fork is not None:
-            return f"{seen.fork}-{seen.version}" if seen.version else seen.fork
+            return pair_id((seen.fork, seen.version))
         if self._base() in FOUNDATION_ONLY:
             return "foundation"
         if self.case is not None and self._exists("constant/momentumTransport") \
@@ -504,20 +533,32 @@ class _Reading:
         produced (`fork` not `esi-v2406`; OpenFOAM.org's `foamRun` ends the run on PIMPLE's
         `residualControl`), only a steady march is read; the rest is `unknown`. A multi-region
         case's `ddtSchemes` are its regions' and are not read: steady when its solver is steady
-        by construction, `unknown` otherwise."""
+        by construction, `unknown` otherwise.
+
+        Under `solvers.by_pair` a run whose pair has no table (no banner and no file header read)
+        does not know whether its solver loops on `simple.loop()` (`solvers.residual_control_loops`
+        is None, APL-8): a SIMPLE `residualControl` written leaves the march `unknown` (from the
+        log, where the pair would have come from), and a SIMPLE block not read leaves it `unknown`
+        as for a solver that does, never transient as for a solver the tables give no SIMPLE loop
+        (T-VER-TABLES criterion 2)."""
         c = self.config
         march = self._declared_march(region_names)
         if march == "steady":
             return "steady"
-        if self.fork not in ("esi-v2406", UNKNOWN):
+        from courant import forks
+
+        if self.fork not in (pair_id(forks.V2406), UNKNOWN):
             raise _NotRead("log")
         if march == "lts":
             return "lts"
         solution = "system/fvSolution"
-        if solvers.residual_control_loop(self.app) == "SIMPLE":
+        loops = solvers.residual_control_loops(self.app, pair=self.pair)
+        if loops is None or loops == ("SIMPLE",):
             if self._lost(solution) or self._hidden(solution, "SIMPLE"):
                 raise _NotRead(solution)
             if c.residual_control.get("SIMPLE"):
+                if loops is None:
+                    raise _NotRead("log")
                 return "pseudo_steady"
         if self._hidden(solution, "PIMPLE"):
             raise _NotRead(solution)
@@ -533,7 +574,7 @@ class _Reading:
             raise _NotRead(control)
         if not c.adjust_timestep:
             return "transient_fixed"
-        if solvers.honours_adjust_time_step(self.app, "next"):
+        if solvers.honours_adjust_time_step(self.app, "next", pair=self.pair):
             return "transient_controlled"
         if self._known_app():
             return "transient_fixed"
@@ -550,7 +591,7 @@ class _Reading:
         declared = (not region_names and not self._lost(schemes)
                     and not self._hidden(schemes, "ddtSchemes") and bool(c.ddt_scheme))
         if not declared:
-            if solvers.is_steady(self.app, "next"):
+            if solvers.is_steady(self.app, "next", pair=self.pair):
                 return "steady"
             raise _NotRead(*([f"system/{r}/fvSchemes" for r in region_names] or [schemes]))
         march = _ddt_class(c.ddt_scheme)
@@ -610,7 +651,7 @@ class _Reading:
         known solver, a case with no `regionProperties` is one region."""
         rel = "constant/regionProperties"
         c = self.config
-        if self.app and solvers.is_multi_region(self.app):
+        if self.app and solvers.is_multi_region(self.app, pair=self.pair):
             if c is not None and c.regions:
                 return len(c.regions)
             raise _NotRead(rel)
@@ -623,17 +664,19 @@ class _Reading:
     def _phases(self) -> int:
         """How many phases the solver's phase list names. A v2406 solver outside
         `applications/solvers/multiphase` solves one phase (a multi-region one, one per fluid
-        region, `MULTI_REGION_MULTIPHASE` aside). A multiphase or unknown solver: the first list
+        region, `solvers.is_multi_region_multiphase` aside). A multiphase or unknown solver (or
+        any solver of a pair with no table, `solvers.is_multiphase` None): the first list
         read of `constant/phaseProperties` (Euler phase systems), `transportProperties` (the VoF
         family, `CaseConfig.phases`) and `thermophysicalProperties` (compressibleInterFoam and
         its kin); `unknown` when none is read."""
         base = self._base()
-        if base in MULTI_REGION_MULTIPHASE:
+        if solvers.is_multi_region_multiphase(base, pair=self.pair):
             raise _NotRead("constant/regionProperties")
         # OpenFOAM.org's `foamRun` and `foamMultiRun` run a solver module the reader does not
         # read (`solver incompressibleVoF;`), so they say nothing of the phases.
-        if self.app and self._known_app() and base not in MULTIPHASE_SOLVERS \
-                and base not in solvers.PIMPLE_CONVERGENCE_SOLVERS:
+        if self.app and self._known_app() \
+                and solvers.is_multiphase(base, pair=self.pair) is False \
+                and base not in (solvers.pimple_convergence_solvers(pair=self.pair) or ()):
             return 1
         from courant.case._foam_reader import PHASE_PROPERTIES, read_phase_list
 
@@ -745,7 +788,7 @@ class _Reading:
         found: set[str] = set()
         for region, d in zip(region_names or [None], dirs, strict=True):
             mesh = solver_mesh(self.case, self.log_text, start=start, region=region,
-                               by_solver=True)
+                               by_solver=True, pair=self.pair)
             if mesh.why is not None or not mesh.dirs:
                 raise _NotRead(f"{mesh.where}/boundary")
             types = _coupled_in(mesh.dirs, f"{mesh.where}/boundary")
@@ -771,7 +814,7 @@ class _Reading:
 
         run = Run(self.log_text, "log", exit_code=None) if self.log_text else None
         try:
-            name, _how = AsRun(str(self.case), run).start
+            name, _how = AsRun(str(self.case), run, pair=self.pair).start
             return float(name) if name is not None else None
         except Exception:  # noqa: BLE001 - the start not known: solver_mesh says what that means
             return None
@@ -781,7 +824,7 @@ class _Reading:
         multi-region case, each phase's (`<file>.<phase>`, `IOobject::groupName`) for a phase
         system whose phases have their own, else the case's (`TURBULENCE_FILES`, the first
         there). `none` for a solver that builds no turbulence model."""
-        if self._base() in NO_TURBULENCE_MODEL:
+        if solvers.builds_no_turbulence_model(self._base(), pair=self.pair):
             return "none", "none"
         if self.case is None:
             return self._turbulence_of_config()

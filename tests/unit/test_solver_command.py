@@ -17,6 +17,7 @@ from __future__ import annotations
 import pytest
 
 from courant.case.solvers import _base, honours_adjust_time_step, is_steady
+from courant.forks import V2406
 
 
 @pytest.mark.parametrize("command,expected", [
@@ -40,12 +41,12 @@ def test_the_solver_is_found_behind_its_launcher(command, expected) -> None:
 def test_capability_survives_the_launcher() -> None:
     """The reason this matters, rather than the mechanism."""
     steady_parallel = "mpirun --allow-run-as-root -np 8 rhoSimpleFoam -parallel"
-    assert is_steady(steady_parallel), "steady-only checks would be silenced"
-    assert not honours_adjust_time_step(steady_parallel)
+    assert is_steady(steady_parallel, pair=V2406), "steady-only checks would be silenced"
+    assert not honours_adjust_time_step(steady_parallel, pair=V2406)
 
     adaptive_parallel = "srun -n 128 pimpleFoam -parallel"
-    assert not is_steady(adaptive_parallel)
-    assert honours_adjust_time_step(adaptive_parallel), (
+    assert not is_steady(adaptive_parallel, pair=V2406)
+    assert honours_adjust_time_step(adaptive_parallel, pair=V2406), (
         "the timestep repair would propose a fixed step on an adaptive solver"
     )
 

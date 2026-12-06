@@ -33,6 +33,7 @@ from courant.case.config import CaseConfig
 from courant.diagnosis.checkers import CheckContext as _CheckContext
 from courant.diagnosis.checkers import ResidualAnalyzer, run_all_checkers
 from courant.events import EventKind
+from courant.forks import V2406
 from courant.verification.checks import ConvergenceCheck
 from courant.verification.checks import VerifyContext as _VerifyContext
 from courant.verification.convergence import (
@@ -255,11 +256,11 @@ class TestTheDictionaryIsTheSolversAlgorithms:
     def test_the_loop_is_named_in_one_place(self):
         from courant.case.solvers import residual_control_loop
 
-        assert residual_control_loop("simpleFoam") == "SIMPLE"
-        assert residual_control_loop("mpirun -np 4 rhoSimpleFoam -parallel") == "SIMPLE"
-        assert residual_control_loop("foamRun") == "PIMPLE"
-        assert residual_control_loop("pimpleFoam") is None
-        assert residual_control_loop(None) is None
+        assert residual_control_loop("simpleFoam", pair=V2406) == "SIMPLE"
+        assert residual_control_loop("mpirun -np 4 rhoSimpleFoam -parallel", pair=V2406) == "SIMPLE"
+        assert residual_control_loop("foamRun", pair=V2406) == "PIMPLE"
+        assert residual_control_loop("pimpleFoam", pair=V2406) is None
+        assert residual_control_loop(None, pair=V2406) is None
 
 
 class TestAMalformedToleranceGivesAVerdict:

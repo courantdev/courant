@@ -7,11 +7,12 @@ The product:
   preflight    a broken setup, caught before the solver spends anything
   audit        what a folder of runs cost, and how much of it bought nothing
   precheck     every run under a directory, verified here into one archive to send
-  report       the Validation Report of a checked archive or evidence pack (HTML and Markdown)
+  report       the Verification Report of a checked archive or evidence pack (HTML and Markdown)
   watch        a read-only advisory while the solver runs
   test         the Courant Test: score a judge, including an AI model
   demo         four real runs, offline, in seconds
   mcp          the same tools for an AI agent, over MCP
+  history      the verdicts you recorded with --record, and one page that links their reports
 
 Every command is local and read-only, and none opens a network connection unless that is its
 documented purpose and the user asked for it: `update` (github.com), `doctor --models`, and a
@@ -24,12 +25,16 @@ from __future__ import annotations
 
 import typer
 from rich.console import Console
+from typer.core import TyperGroup
 
+from courant.cli import exits
 from courant.cli.commands import audit as audit_cmds
 from courant.cli.commands import convergence as convergence_cmds
 from courant.cli.commands import ctest as ctest_cmds
 from courant.cli.commands import doctor as doctor_cmds
+from courant.cli.commands import explain as explain_cmds
 from courant.cli.commands import gate as gate_cmds
+from courant.cli.commands import history as history_cmds
 from courant.cli.commands import live as live_cmds
 from courant.cli.commands import mcp as mcp_cmds
 from courant.cli.commands import precheck as precheck_cmds
@@ -39,6 +44,31 @@ from courant.cli.commands import spec as spec_cmds
 from courant.cli.commands import tour as tour_cmds
 from courant.cli.commands import update as update_cmds
 from courant.cli.commands import verify as verify_cmds
+
+
+class _UsageIs64(TyperGroup):
+    """VER-10 (amended): a usage error (an unknown option or command, a missing argument, a value
+    of the wrong type) exits 64 on every command, after click prints its own message. Click's
+    usage error carries its code (2, the code of reject) and click exits with it; this sets 64 on
+    the error as it leaves parsing or a command, so the message is click's and only the code
+    changes. Found through `typer.BadParameter.__mro__`, as `guard._command_endings` does, never
+    by importing `click` (typer 0.27 vendors its own)."""
+
+    _usage = next(c for c in typer.BadParameter.__mro__ if c.__name__ == "UsageError")
+
+    def make_context(self, *args, **kwargs):
+        try:
+            return super().make_context(*args, **kwargs)
+        except self._usage as exc:
+            exc.exit_code = exits.USAGE
+            raise
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except self._usage as exc:
+            exc.exit_code = exits.USAGE
+            raise
 
 
 class _Guarded(typer.Typer):
@@ -54,10 +84,11 @@ class _Guarded(typer.Typer):
             return super().__call__(*args, **kwargs)
         except Exception as exc:
             guard.report(sys.argv[1] if len(sys.argv) > 1 else "command", exc)
-            raise SystemExit(4) from exc
+            raise SystemExit(exits.INTERNAL) from exc
 
 
 app = _Guarded(
+    cls=_UsageIs64,
     pretty_exceptions_enable=False,
     add_completion=False,
     help=("Courant: verify engineering simulation results. Is this run trustworthy, did its "
@@ -68,9 +99,51 @@ app = _Guarded(
 console = Console()
 
 
+def _print_version() -> None:
+    """The version line: the one implementation `courant version` and `courant --version` print."""
+    import platform
+    import sys
+
+    from courant import __version__
+
+    # From the module, not importlib.metadata: the packaged binary has no
+    # distribution metadata to read, and reporting "(dev)" to a customer whose
+    # agent the server just rejected as too old helps nobody.
+    frozen = getattr(sys, "frozen", False)
+    console.print(
+        f"courant {__version__} "
+        f"[dim]({platform.system().lower()}/{platform.machine()}"
+        f"{', packaged' if frozen else ''})[/dim]"
+    )
+
+
+def _show_version(value: bool) -> None:
+    """GATE-22: `courant --version`, eager: what `courant version` prints, then exit 0."""
+    if value:
+        _print_version()
+        raise typer.Exit(0)
+
+
+def _show_about(value: bool) -> None:
+    """GATE-22: `courant --about`, eager: what `courant verify --about` prints (the published
+    error rates, then how to reach Courant; `courant.verify.about`), then exit 0."""
+    if value:
+        import sys
+
+        sys.stdout.write(verify_cmds.certification_summary())
+        raise typer.Exit(0)
+
+
 @app.callback()
 def _root(debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal "
-                                     "error instead of one line.")) -> None:
+                                     "error instead of one line."),
+          _version: bool = typer.Option(False, "--version", is_eager=True, callback=_show_version,
+                                        help="Print the Courant version and exit (as `courant "
+                                        "version`)."),
+          _about: bool = typer.Option(False, "--about", is_eager=True, callback=_show_about,
+                                      help="Print this version's published error rates and how "
+                                      "to reach Courant, and exit (as `courant verify --about`)."),
+          ) -> None:
     if debug:
         import os
 
@@ -90,6 +163,8 @@ app.command()(tour_cmds.demo)
 app.command()(mcp_cmds.mcp)
 app.command()(doctor_cmds.doctor)
 app.command()(update_cmds.update)
+app.command()(explain_cmds.explain)
+app.command()(history_cmds.history)
 app.add_typer(ctest_cmds.app, name="test")
 app.add_typer(spec_cmds.app, name="spec")
 
@@ -97,20 +172,7 @@ app.add_typer(spec_cmds.app, name="spec")
 @app.command()
 def version() -> None:
     """Print the Courant version."""
-    import platform
-    import sys
-
-    from courant import __version__
-
-    # From the module, not importlib.metadata: the packaged binary has no
-    # distribution metadata to read, and reporting "(dev)" to a customer whose
-    # agent the server just rejected as too old helps nobody.
-    frozen = getattr(sys, "frozen", False)
-    console.print(
-        f"courant {__version__} "
-        f"[dim]({platform.system().lower()}/{platform.machine()}"
-        f"{', packaged' if frozen else ''})[/dim]"
-    )
+    _print_version()
 
 
 #: The extension point: when a package of this name is installed, its `register(app)` adds

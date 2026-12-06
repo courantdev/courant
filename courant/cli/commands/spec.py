@@ -20,20 +20,33 @@ from typing import TYPE_CHECKING, cast
 
 import typer
 
+from courant.cli import exits
+
 if TYPE_CHECKING:
+    from courant.spec.command import Checked
     from courant.spec.model import Provenance
+    from courant.verify.schema import ConformanceBlock
 
 app = typer.Typer(help="Write, lock and check a task specification (courant.spec/1).",
                   no_args_is_help=True, add_completion=False)
 
 
 def _reader(checks: str):
-    """foamlib as the mode reads it: the linear reader under `case.foam_linear` (TRD VER-23),
-    foamlib as it ships otherwise; `case.foam_guard` left as it is."""
-    from courant.case import foamguard
-    from courant.verify.checks import FOAM_LINEAR, enabled
+    """The readers as the mode reads them (`courant.spec.command.reader`, where `init` and
+    `check` live, shared with the MCP tools, MCP-7)."""
+    from courant.spec.command import reader
 
-    return foamguard.guarded(foamguard.asked(), linear=enabled(FOAM_LINEAR, checks))
+    return reader(checks)
+
+
+def _exit(found: Checked) -> int:
+    """`courant spec check`'s exit code (the module's table above)."""
+    b = found.block
+    if found.changed or found.invalid or b is None:
+        return exits.INSUFFICIENT
+    return (exits.REJECT if b.nonconformant and not found.unconfirmed
+            else exits.INSUFFICIENT if b.nonconformant or b.unreadable
+            else exits.ACCEPT)
 
 
 @app.command("init")
@@ -49,22 +62,13 @@ def init(
                                "the solver read (TRD SPEC-13)."),
 ) -> None:
     """Draft a specification from a reference case. Review it, then lock it with `courant spec hash`."""
-    from courant.spec import draft_spec
-    from courant.verify.checks import MODES
+    from courant.spec.command import Refused, drafted
 
-    if checks not in MODES:
-        print(f"courant spec init: --checks is one of {', '.join(MODES)}, not {checks!r}",
-              file=sys.stderr)
-        raise typer.Exit(4)
-    if not Path(case).is_dir():
-        print(f"courant spec init: no such case directory: {case}", file=sys.stderr)
-        raise typer.Exit(4)
     try:
-        with _reader(checks):
-            spec = draft_spec(case, task=task, include_mesh=not no_mesh, checks=checks)
-    except ValueError as exc:
+        spec = drafted(case, task=task, include_mesh=not no_mesh, checks=checks)
+    except Refused as exc:
         print(f"courant spec init: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     text = spec.to_json()
     if out:
         Path(out).write_text(text)
@@ -85,7 +89,7 @@ def hash_(spec: str = typer.Argument(..., help="A courant.spec/1 file.")) -> Non
         _, sha = load_spec(spec)
     except SpecError as exc:
         print(f"courant spec hash: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     print(sha)
 
 
@@ -95,46 +99,31 @@ def check(
     spec: str = typer.Option(..., "--spec", help="The task specification (courant.spec/1)."),
     spec_sha256: str = typer.Option(None, "--spec-sha256", help="The hash it was locked at."),
     as_json: bool = typer.Option(False, "--json", help="Print the conformance block as JSON."),
-    checks: str = typer.Option("default", "--checks", help="'default', or 'next': 'next' "
-                               "also reads a $macro as the solver reads it (TRD VER-3b). Either "
+    checks: str = typer.Option("default", "--checks", help="'default', 'next' or '0.8.0': "
+                               "'next' also reads a $macro as the solver reads it (TRD VER-3b); "
+                               "'0.8.0' reads the case as 0.8.0's default did (GATE-17). Each "
                                "compares the mesh items with the mesh the solver read, reads "
                                "stopAt and the turbulence switch, and reads 0/ values at the "
-                               "time the run starts from (TRD SPEC-13). No log is read here."),
+                               "time the run starts from (TRD SPEC-13). The case's own solver "
+                               "log is read for its OpenFOAM version and fingerprint, never for "
+                               "the run's values."),
 ) -> None:
     """Is this case the problem that was asked? Every named value, compared to the case."""
-    from courant.spec import SpecError, check_conformance, load_spec
-    from courant.verify import policy
-    from courant.verify.checks import MODES
-    from courant.verify.ingest import InputError, lock_of
+    from courant.spec.command import Refused, checked
     from courant.verify.schema import canonical_json
-    from courant.verify.verdict2 import extracted_unconfirmed
 
-    if checks not in MODES:
-        print(f"courant spec check: --checks is one of {', '.join(MODES)}, not {checks!r}",
-              file=sys.stderr)
-        raise typer.Exit(4)
-    if not Path(case).is_dir():
-        print(f"courant spec check: no such case directory: {case}", file=sys.stderr)
-        raise typer.Exit(4)
     try:
-        spec_model, sha = load_spec(spec)
-    except SpecError as exc:
+        found = checked(case, spec, spec_sha256, checks)
+    except Refused as exc:
         print(f"courant spec check: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
-    try:
-        locked = lock_of(spec_sha256, checks)           # VPA-ORDER-1: `spec.lock_strict`
-    except InputError as exc:
-        print(f"courant spec check: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
-    with _reader(checks):
-        block = check_conformance(spec_model, case, spec_sha256=sha, locked_sha256=locked,
-                                  checks=checks)
+        raise typer.Exit(exits.UNREADABLE) from exc
+    block, sha, locked = cast("ConformanceBlock", found.block), found.sha, found.locked
     # VER-5.12, SPEC-7: an extracted specification nobody confirmed is not binding; a mismatch
     # against it can only make the answer insufficient (exit 3), never "does not conform" (2).
-    unconfirmed = extracted_unconfirmed(spec_model.model_dump(mode="json", by_alias=True))
-    if locked and policy.spec_void(block):
-        print(f"SPECIFICATION CHANGED  {spec} is {sha[:12]}, locked at {locked[:12]}")
-        raise typer.Exit(3)
+    unconfirmed = found.unconfirmed
+    if found.changed:
+        print(f"SPECIFICATION CHANGED  {spec} is {sha[:12]}, locked at {cast(str, locked)[:12]}")
+        raise typer.Exit(exits.INSUFFICIENT)
     if block.invalid:                                   # SPEC-9: nothing was compared
         if as_json:
             sys.stdout.write(canonical_json(block.model_dump(mode="json")))
@@ -143,13 +132,12 @@ def check(
                   "compared")
             for why in block.invalid:
                 print(f"  ✗ {why}")
-        raise typer.Exit(3)
+        raise typer.Exit(exits.INSUFFICIENT)
     if as_json:
         sys.stdout.write(canonical_json(block.model_dump(mode="json")))
     else:
         ok = sum(1 for i in block.items if i.conforms)
-        head = ("CONFORMS" if not block.nonconformant and not block.unreadable
-                else "DOES NOT CONFORM" if block.nonconformant else "NOT FULLY CHECKED")
+        head = found.status.replace("_", " ").upper()    # CONFORMS, DOES NOT CONFORM, ...
         if unconfirmed and (block.nonconformant or block.unreadable):
             head = f"{head} · UNCONFIRMED EXTRACTION: not binding"
         print(f"{head}  {ok} of {len(block.items)} specified values match · spec {sha[:12]}")
@@ -160,8 +148,7 @@ def check(
                       (i.note or f"{i.found} in the case, {i.specified} specified")
                       if i.conforms is False else f"not checked: {i.note}")
             print(f"  {mark} {i.name:<{width}}  {detail}")
-    raise typer.Exit(2 if block.nonconformant and not unconfirmed
-                     else 3 if block.nonconformant or block.unreadable else 0)
+    raise typer.Exit(_exit(found))
 
 
 @app.command("extract")
@@ -185,10 +172,10 @@ def extract(
     path = Path(task_file)
     if not path.is_file():
         print(f"courant spec extract: no such task file: {task_file}", file=sys.stderr)
-        raise typer.Exit(4)
+        raise typer.Exit(exits.UNREADABLE)
     if data not in ("customer", "public"):
         print("courant spec extract: --data is 'customer' or 'public'", file=sys.stderr)
-        raise typer.Exit(4)
+        raise typer.Exit(exits.UNREADABLE)
     from courant.llm import LLMError, contact_notice, default_door
 
     door = default_door()
@@ -200,7 +187,7 @@ def extract(
         print(f"courant spec extract: no model may extract this specification: {why}. Nothing "
               "was contacted. Write it by hand, or draft it from a reference case (courant spec "
               "init).", file=sys.stderr)
-        raise typer.Exit(4)
+        raise typer.Exit(exits.UNREADABLE)
     print(f"courant spec extract: {contact_notice(chosen[0].provider)}; the task's text is sent",
           file=sys.stderr)
     try:
@@ -210,10 +197,10 @@ def extract(
         print(f"courant spec extract: no model may extract this specification: {exc.message} "
               "Write it by hand, or draft it from a reference case (courant spec init).",
               file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     except ExtractionError as exc:
         print(f"courant spec extract: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     text = result.spec.to_json()
     sys.stdout.write(text)                              # shown, before anything relies on it
     for why in result.dropped:
@@ -249,7 +236,7 @@ def confirm_(
                             date=date or datetime.now(UTC).date().isoformat())
     except (SpecError, ValueError) as exc:
         print(f"courant spec confirm: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     target = out or spec
     Path(target).write_text(confirmed.to_json())
     print(spec_sha256(target))
@@ -273,7 +260,7 @@ def lock(spec: str = typer.Argument(..., help="A courant.spec/1 file.")) -> None
         spec_model, sha = load_spec(spec)
     except SpecError as exc:
         print(f"courant spec lock: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     print(sha)
     if binding(spec_model):
         print(f"{spec}: binding; a value the case does not match rejects the run", file=sys.stderr)

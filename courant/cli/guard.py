@@ -14,6 +14,8 @@ import traceback
 
 import typer
 
+from courant.cli import exits
+
 #: Set by `--debug` (or by the user) to print the traceback instead of the one line.
 DEBUG_ENV = "COURANT_DEBUG"
 
@@ -36,7 +38,7 @@ def report(command: str, exc: BaseException, debug: bool = False) -> typer.Exit:
         traceback.print_exception(exc, file=sys.stderr)
     else:
         print(internal_error(command, exc), file=sys.stderr)
-    return typer.Exit(4)
+    return typer.Exit(exits.INTERNAL)
 
 
 def _command_endings() -> tuple[type[BaseException], ...]:

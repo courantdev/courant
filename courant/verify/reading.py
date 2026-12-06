@@ -37,12 +37,38 @@ guessed from a log:
       incomplete, never accepted on a reading that may be short.
     A field the tables do not place (None) never satisfies an item: where it is the only
     candidate the reading is incomplete (it is listed as such).
+    Behind `reader.rm40_gaps` (TRD VER-30), a prescribed flow (`prescribed_flow`: interIsoFoam
+    under `PIMPLE/frozenFlow yes`, and a log with no residual of its pressure or velocity) owes
+    no pressure and no velocity, and owes instead the one equation it solves: the lines its
+    solver prints of the advected phase fraction, read whole (every number read by a strict
+    reader, `_strict`), in every time step (`solvers.phase_fraction_printed`, generated, looked
+    up by the run's pair; `phase_fraction_missing`): every such line of every step is read
+    (each subcycle's, when the solver subcycles its advection), but a `Phase-1` line the log
+    itself shows to be the implicit predictor's print (`_predictor`: the nearest earlier
+    non-blank line of its step is a linear solver's residual of the field the line names, not a
+    `MULES:` line); a solver whose printed phase fraction the gate does not know owes
+    it whole, so such a run is never accepted on a phase fraction not read. A printed number
+    that is not finite is the law `bounds.phase_fraction`'s (a reject,
+    `courant.verification.checks.phase_fraction_bounds`); a printed Phase-1 Min or Max outside
+    [0, 1] beyond round-off is owed here (`phase_fraction_out_of_bounds`): no measured rule
+    judges it, so the run is never accepted on it, in any zone, and never rejected on it.
+    A run that is not shown prescribed (its log solved the flow in some steps, or its
+    `fvSolution` does not end with the switch on) owes its pressure and velocity as any flowing
+    run; and v2406 reads the switch at every outer loop, so the file as it ends does not show
+    which steps ran frozen: for a solver of the prescribed-flow table, each step of the log that
+    holds no residual of the solver's own pressure or velocity was frozen, whatever the switch
+    reads at the end, and the phase fraction lines of those steps are owed and judged exactly as
+    on a prescribed run (`frozen_phase_fraction`; the reviews of 70e0cadd and bfcff2bb).
 (c) **The time loop and its end were read**: a `Time =` line for a solver with a time loop
     (VER-5.15's `no_time_markers`), and an exit code or the solver's `End` (VER-3, VER-5.16's
     `run_exit_code`).
 (d) **A Courant number the solver printed was read**: a line CourantNo.H, compressibleCourantNo.H
     or a region's form writes (`Courant Number mean: ... max: ...`), or centralCourantNo.H's
-    `Mean and max Courant Numbers`, with no Courant number in any step the parser read. And a run
+    `Mean and max Courant Numbers`, with no Courant number in any step the parser read (the
+    parser reads the last only behind `log.central_courant`, TRD VER-30, part 2, each value as
+    the step's whose `Time =` follows it; there a run whose one central value read was printed
+    for a step the log never opened, stopped before its first `Time =`, owes `PRE_STEP_ONLY`,
+    the Courant number of a step taken). And a run
     that adjusts its time step on the Courant number (`adjustTimeStep yes` on a solver that
     honours it, `solvers.honours_adjust_time_step`, a transient march): setDeltaT.H divides
     `maxCo` by the `CoNum` CourantNo.H computes and prints, so its log printed one every step;
@@ -59,7 +85,16 @@ guessed from a log:
     phi, T and U of an open region), are
     read by no check, so such a run's reading is incomplete (S, 25 Nov 2026). Its region
     residuals may all be within their bars; its fields, and so whether the run reached its
-    answer, were not looked at.
+    answer, were not looked at. Behind `reader.rm40_gaps` (TRD VER-30, P-REGION-FIELDS) each
+    region's files are read per region (`_fluid_reader._read_regions`); a file read leaves item
+    (e) only when the field plausibility check, which reads each one, decided
+    (`pipeline._regions_unread`: read is not judged). Still named: a file that did not read as
+    a field, a region regionProperties names with no directory at the time read, and a field
+    the plausibility check bounds that the region started with and did not write (each
+    `(not written)`). So item (e) is dropped only for regions read whole and judged (the aim:
+    RRD RM-40's chtMultiRegionFoam/solarBeamWithTrees, externalSolarLoad and
+    chtMultiRegionSimpleFoam/jouleHeatingSolid, whose kept runs are not yet judged here). Not
+    for a decomposed run, whose region files stay named.
 
 Deterministic, read-only: it reads one entry of `system/fvSolution` and, for a multi-region
 case, `constant/regionProperties` (which regions are solids), files the case reader already
@@ -69,9 +104,11 @@ accept, under `reading.check` (on by default from 0.8.0).
 
 from __future__ import annotations
 
+import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
+from courant.case import solvers
 from courant.events import EventKind
 
 #: The pressure fields v2406's flow solvers solve, as their tables name them (APL-8): `p`,
@@ -91,9 +128,329 @@ ENERGIES = ("{energy}", "{energy}[.{phase}]", "{energy}u", "rhoE")
 _COURANT_PRINTED = re.compile(
     r"(?<![A-Za-z] )Courant Number mean:|^Region: \S+ Courant Number mean:"
     r"|^Mean and max Courant Numbers", re.MULTILINE)
+#: Behind `reader.rm40_gaps` (TRD VER-30), also cavitatingFoam's own line (its own CourantNo.H,
+#: v2406 applications/solvers/multiphase/cavitatingFoam/CourantNo.H:59-62: `phi Courant Number
+#: mean: <mean> max: <max> acoustic max: <acoustic>`), which the parser then reads
+#: (`courant.watcher.parser`, `phi_courant`).
+_COURANT_PRINTED_RM40 = re.compile(_COURANT_PRINTED.pattern + r"|^phi Courant Number mean:",
+                                   re.MULTILINE)
+#: TRD VER-30, part 2 (behind `log.central_courant`; the sixth review of 0.8.0): item (d) of a
+#: run whose only central Courant value read is one the parser set aside, printed for a step
+#: whose `Time =` the log does not hold (`ResidualPayload.courant_pre_step`; a run stopped, or a
+#: log cut, before its first `Time =`; T-READERS-2-REAL).
+PRE_STEP_ONLY = ("the Courant number of a step taken: only a value printed for a step whose "
+                 "`Time =` line the log does not hold was read")
 
 #: The `fvSolution` dictionaries a v2406 solver's control reads `momentumPredictor` from.
 SIMPLE, PIMPLE, PISO = "SIMPLE", "PIMPLE", "PISO"
+
+#: TRD VER-30 (T-GATE-READERS-1, behind `reader.rm40_gaps`; the review's major 1): the lines a
+#: v2406 VoF solver prints of the phase fraction it advects, at every step, which a prescribed
+#: flow (`prescribed_flow`) owes in item (b) in place of the pressure and velocity it does not
+#: solve (their opening words are the source scan's `PHASE_1` and `ISO_BOUNDING`). The solver's
+#: own line, `Phase-1 volume fraction = <domain fraction>  Min(<alpha1>) = <min>  Max(<alpha1>)
+#: = <max>` (interIsoFoam/alphaEqn.H:37-41, VoF/alphaEqn.H:263-267), the field as advanced; and
+#: isoAdvection's, `isoAdvection: After conservative bounding: min(alpha) = <min>, max(alpha) =
+#: 1 + <max - 1>` (src/transportModels/geometricVoF/advectionSchemes/isoAdvection/
+#: isoAdvectionTemplates.C:457-458, `isoAdvection::advect`, printed on every call before any
+#: clipping, `applyBruteForceBounding` at line 463).
+PHASE_1 = "Phase-1 volume fraction"
+ISO_BOUNDING = "isoAdvection: After conservative bounding"
+_PHASE_1_LINE = re.compile(
+    r"^Phase-1 volume fraction = (\S+)\s+Min\((\S+?)\) = (\S+)\s+Max\(\S+?\) = (\S+)[ \t\r]*$",
+    re.MULTILINE)
+_ISO_BOUNDING_LINE = re.compile(
+    r"^isoAdvection: After conservative bounding: min\(alpha\) = (\S+), max\(alpha\) = 1 \+ "
+    r"(\S+)[ \t\r]*$", re.MULTILINE)
+#: A step's start, as the parser reads one (`courant.watcher.parser._RE_TIME`).
+_TIME_LINE = re.compile(r"^Time = (\S+)", re.MULTILINE)
+#: {solver: the lines its own sources print of the phase fraction at every step it advects it,
+#: in the order printed, with where}: `solvers.phase_fraction_printed(pair=)`, generated from
+#: the sources of the run's (fork, version) pair (v2406's: the source scan's `phase_fraction`
+#: section; one fact, one implementation), looked up per run (`_printed`): a pair with no table
+#: knows no line, so its phase fraction is owed (insufficient), never judged by the law.
+#: interIsoFoam: its alphaEqn.H (through alphaEqnSubCycle.H, interIsoFoam.C:164, ahead of the
+#: frozenFlow guard at 168) calls `advector.advect` (alphaEqn.H:10), which prints the bounding
+#: line, and then prints its own (alphaEqn.H:37). interFoam: VoF/alphaEqnSubCycle.H includes
+#: VoF/alphaEqn.H (interFoam.C:152, ahead of its guard at 156), whose last statement prints the
+#: line (263). A solver of `solvers.prescribed_flow` not in its pair's table
+#: (icoReactingMultiphaseInterFoam) owes the phase fraction all the same, and its reading is
+#: never complete.
+#:
+#: Which `Phase-1` lines are read is decided from the log alone, for every solver alike: all of
+#: them, in every step, but the implicit predictor's. interFoam's VoF/alphaEqn.H prints the
+#: Phase-1 words twice: under `if (MULESCorr)`, straight after `alpha1Eqn.solve()` (the
+#: predictor's field, before the limited correction; the print at 124, the solve just above
+#: it), and as its last statement (263, the table's, the field as advanced, after
+#: `MULES::correct` or `MULES::explicitSolve`, whose own prints open with `MULES:`); and
+#: VoF/alphaEqnSubCycle.H includes alphaEqn.H once per subcycle, so a step of a run with
+#: `nAlphaSubCycles` above 1 prints the table's line once per subcycle, each one read. A
+#: linear solver's `solve` prints its residual line (`<solver>:  Solving for <field>, Initial
+#: residual = ...`) as it returns, so the predictor's line is the one whose nearest earlier
+#: non-blank line in its step is such a residual of the very field the line names
+#: (`_predictor`; the real damBreak runs: `smoothSolver:  Solving for alpha.water` before the
+#: predictor's line, `MULES: Correcting alpha.water` before the table's). Any other line is read:
+#: reading one line more can only hold a run back (a value outside [0, 1] is owed, never a
+#: reject; only a number not finite rejects). The line numbers are the source scan's
+#: (scripts/v2406_solvers.py `scan_phase_fraction`); the order of solve and print is also the
+#: committed real interFoam logs'. interIsoFoam solves no matrix of its phase fraction, so none
+#: of its lines follows such a residual (RM-40's four real runs), and every one is read.
+#:
+#: A linear solver's residual line as it prints one (the parser's `_RE_RESIDUAL`, with the
+#: solver's name, which that leaves out), the whole line.
+_RESIDUAL_LINE = re.compile(
+    r"^(\S+):\s+Solving for ([\w.]+),\s*Initial residual = \S+,\s*Final residual = \S+,"
+    r"\s*No Iterations \d+\s*$")
+#: The name MULES's own prints open with (`MULES: Correcting alpha.water` in the real logs):
+#: never a linear solver's residual, whatever follows it.
+MULES = "MULES"
+#: TRD VER-30: how far a printed Phase-1 Min or Max may be outside [0, 1] and still be read as
+#: in it: round-off. A clamp is exact, a coupled face is a weighted average of two values off
+#: [0, 1] by a few units in the last place (2.2e-16 each), and printing to the stream's precision
+#: rounds no value of [0, 1] out of it; the unclipped real discInConstantFlow prints 9.99e-14
+#: outside. Past it a printed extreme is outside [0, 1], which no measured rule judges
+#: (`phase_fraction_out_of_bounds`): the run is never accepted on it, and never rejected.
+PHASE_FRACTION_ROUND_OFF = 1e-12
+
+#: A number as a C++ stream prints a double: a decimal (`-0.2`, `1`, `9.38958e-06`), or a
+#: value that is not finite (`nan`, `-nan`, `inf`, `-inf`; case aside). Nothing else is read
+#: (`_strict`): Python's own `float` would also take `1_0`, `infinity` with spaces around it and
+#: other forms no OpenFOAM stream writes.
+_DECIMAL = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+_NOT_FINITE = re.compile(r"[+-]?(?:nan|inf)", re.IGNORECASE)
+
+
+def _strict(token: str) -> float | None:
+    """`token` read strictly as a printed double (`_DECIMAL`, `_NOT_FINITE`): the value, which
+    is nan or infinite for a printed `nan` or `inf`; None for anything else, and for a decimal a
+    double cannot hold (`1e999`), which no stream prints. None is a number not read, never a
+    finite one."""
+    if _NOT_FINITE.fullmatch(token):
+        return float(token)
+    if not _DECIMAL.fullmatch(token):
+        return None
+    value = float(token)
+    return value if math.isfinite(value) else None
+
+
+@dataclass(frozen=True)
+class Excursion:
+    """One printed number of the phase fraction: how far it is outside [0, 1] (`math.inf` when it
+    is not finite), the value, the line it was printed on, the field, the step's time, and which
+    number of the line it is (`Min`, `Max`, `the domain fraction`, `min`, `max`)."""
+
+    excursion: float
+    value: float
+    line: str
+    field: str
+    time: str | None
+    number: str = ""
+
+
+@dataclass(frozen=True)
+class PhaseFraction:
+    """`phase_fraction`'s reading of a log: the steps (each `Time =` line), how many of them
+    do not hold each kind of line read whole (`lacking`, by `PHASE_1` and `ISO_BOUNDING`: no
+    such line, or one with a number `_strict` does not read), the phase fraction fields the
+    Phase-1 lines name, the worst excursion over every extreme read (None when none was), and
+    by kind of line (`worst_of`): its worst extreme (None for a kind none of whose extremes was
+    read) and its first number that is not finite (`not_finite`, None when every one read is
+    finite; a Phase-1 line's domain fraction counts here, though it is no extreme). `solved`:
+    the steps left out because they solved the flow (`phase_fraction`'s `flow`); `steps` counts
+    only the steps read (on a prescribed flow, every one). `frozen`: read as the frozen steps of a
+    run not shown prescribed (`frozen_phase_fraction`), which the words then call frozen."""
+
+    steps: int
+    lacking: dict[str, int]
+    phases: tuple[str, ...]
+    worst: Excursion | None
+    worst_of: dict[str, Excursion | None] = field(default_factory=dict)
+    not_finite: dict[str, Excursion | None] = field(default_factory=dict)
+    solved: int = 0
+    frozen: bool = False
+
+
+def _excursion(value: float) -> float:
+    if not math.isfinite(value):
+        return math.inf
+    return max(0.0, -value, value - 1.0)
+
+
+def _solves_flow(step: str, flow) -> bool:
+    """Whether one step's text holds a residual of a field `flow` names (the solver's own
+    pressure and velocity templates, any phase): a `Solving for <field>` line as the parser reads
+    one (`courant.watcher.parser._RE_RESIDUAL`, one reader of the line)."""
+    from courant.watcher.parser import _RE_RESIDUAL
+
+    return _matches([m.group(1) for m in _RE_RESIDUAL.finditer(step)], flow, None)
+
+
+def phase_fraction(log_text: str | None, *, flow=()) -> PhaseFraction:
+    """TRD VER-30: read the advected phase fraction's lines (`_PHASE_1_LINE`,
+    `_ISO_BOUNDING_LINE`) in each step of the log (the text from one `Time =` line to the next):
+    every number each prints, read by `_strict`. A step whose line of a kind is absent, or holds
+    a number not read, lacks that line (it is not read whole); a number read as nan or inf is
+    kept as not finite, wherever it stands. `flow` (the solver's own pressure and velocity
+    templates; empty: none) leaves out each step that holds a residual of one of them
+    (`_solves_flow`): only the frozen steps are read, and the rest counted in `solved`. Every
+    line of each kind in a step is read (one per subcycle where the solver subcycles), but a
+    `Phase-1` line the log shows to be the implicit predictor's print (`_predictor`), which is
+    not read at all. Decided from the log alone, whatever the solver. Deterministic; reads the
+    text it is given."""
+    text = log_text or ""
+    starts = [(m.start(), m.group(1)) for m in _TIME_LINE.finditer(text)]
+    solved = 0
+    lacking = {PHASE_1: 0, ISO_BOUNDING: 0}
+    phases: list[str] = []
+    worst: Excursion | None = None
+    worst_of: dict[str, Excursion | None] = {PHASE_1: None, ISO_BOUNDING: None}
+    not_finite: dict[str, Excursion | None] = {PHASE_1: None, ISO_BOUNDING: None}
+
+    def judge(value: float, line: str, name: str, time: str, number: str,
+              excursion: float | None = None, extreme: bool = True) -> None:
+        nonlocal worst
+        ex = _excursion(value) if excursion is None else excursion
+        held = Excursion(ex, value, line, name, time, number)
+        if not math.isfinite(ex) and not_finite[line] is None:
+            not_finite[line] = held
+        if not extreme and math.isfinite(ex):
+            return
+        if worst is None or ex > worst.excursion:
+            worst = held
+        kept = worst_of[line]
+        if kept is None or ex > kept.excursion:
+            worst_of[line] = held
+
+    for i, (at, time) in enumerate(starts):
+        step = text[at:starts[i + 1][0] if i + 1 < len(starts) else len(text)]
+        if flow and _solves_flow(step, flow):
+            solved += 1
+            continue
+        # In the order interIsoFoam prints them: isoAdvection's line inside `advect`, then the
+        # solver's (alphaEqn.H:10, then 37), so a value both print is named by the first.
+        seen, whole = False, True
+        for m in _ISO_BOUNDING_LINE.finditer(step):
+            seen, (lo, over) = True, (_strict(m.group(1)), _strict(m.group(2)))
+            if lo is not None:
+                judge(lo, ISO_BOUNDING, "alpha", time, "min")
+            if over is not None:
+                # `1 + <max - 1>`: the excursion is the printed difference itself, read whole.
+                judge(1.0 + over, ISO_BOUNDING, "alpha", time, "max",
+                      excursion=max(0.0, over) if math.isfinite(over) else math.inf)
+            whole = whole and lo is not None and over is not None
+        lacking[ISO_BOUNDING] += not (seen and whole)
+        seen, whole = False, True
+        for m in _PHASE_1_LINE.finditer(step):
+            name = m.group(2)
+            if _predictor(step, m.start(), name):
+                continue
+            fraction, lo, hi = (_strict(m.group(k)) for k in (1, 3, 4))
+            seen = True
+            if name not in phases:
+                phases.append(name)
+            if fraction is not None:
+                judge(fraction, PHASE_1, name, time, "the domain fraction", extreme=False)
+            if lo is not None:
+                judge(lo, PHASE_1, name, time, "Min")
+            if hi is not None:
+                judge(hi, PHASE_1, name, time, "Max")
+            whole = whole and None not in (fraction, lo, hi)
+        lacking[PHASE_1] += not (seen and whole)
+    return PhaseFraction(steps=len(starts) - solved, lacking=lacking, phases=tuple(phases),
+                         worst=worst, worst_of=worst_of, not_finite=not_finite, solved=solved)
+
+
+def _predictor(step: str, at: int, name: str) -> bool:
+    """Whether the `Phase-1` line at `at` of one step's text, naming the field `name`, is the
+    implicit predictor's print (VoF/alphaEqn.H, under `if (MULESCorr)`, right after its
+    `alpha1Eqn.solve()`): the nearest earlier non-blank line of the step is a linear solver's
+    residual line (`_RESIDUAL_LINE`) of that same field, and not MULES's. Anything else (another
+    field, a `MULES:` line, no line before it in the step, a line read any other way) is not the
+    predictor's, and the line is read."""
+    before = step[:at].rstrip().rpartition("\n")[2].strip()
+    residual = _RESIDUAL_LINE.match(before)
+    return residual is not None and residual.group(1) != MULES and residual.group(2) == name
+
+
+def _printed(solver: str | None, *, pair) -> tuple[tuple[str, str], ...] | None:
+    """The lines `solver` prints of the phase fraction it advects, each with where, in the
+    order printed, from the table generated for the run's (fork, version) `pair`
+    (`solvers.phase_fraction_printed`, looked up per call), the solver named as the tables name
+    it (`solvers.solved_fields`); None for a solver that table does not hold, and for a pair
+    with no table (its phase fraction is then owed whole, never judged by the law)."""
+    fields = solvers.solved_fields(solver, pair=pair)
+    name = fields.solver if fields is not None else solver
+    return (solvers.phase_fraction_printed(pair=pair) or {}).get(name or "")
+
+
+def printed_phase_fraction(solver: str | None, *, pair) -> tuple[str, ...]:
+    """The opening words of the lines `solver` prints of the phase fraction it advects, in the
+    order printed (`_printed`, generated, for the run's `pair`); empty for a solver that prints
+    none the gate reads, and for a pair with no table."""
+    return tuple(line for line, _ in _printed(solver, pair=pair) or ())
+
+
+def phase_fraction_out_of_bounds(read: PhaseFraction) -> str | None:
+    """TRD VER-30, item (b) of a prescribed flow: a printed Phase-1 Min or Max outside [0, 1] by
+    more than `PHASE_FRACTION_ROUND_OFF`, in plain words with the value exactly as read (its
+    `repr`, never rounded: `1.000000001` is not shown as `1`) and the step; None when
+    every one read is within it, or the worst is not finite (the law `bounds.phase_fraction`
+    rejects that). No measured rule judges a phase fraction printed outside its bounds: whether
+    the solver clips the field before it prints it or not, the gate has no committed
+    measurement of how far a sound run's printed value strays, so such a run is never accepted
+    on it, in any zone and with or without the applicability decision (the reading check is
+    zone-free, VER-5.17), and never rejected on it either (a law-based reject on a clipped run
+    waits for a measurement)."""
+    worst = read.worst_of.get(PHASE_1)
+    if (worst is None or not math.isfinite(worst.excursion)
+            or worst.excursion <= PHASE_FRACTION_ROUND_OFF):
+        return None
+    return (f"the phase fraction: printed outside [0, 1], {worst.field} {worst.number} "
+            f"{worst.value!r} at time {worst.time} (the `{PHASE_1}` line), by "
+            f"{worst.excursion:.3g}, beyond round-off ({PHASE_FRACTION_ROUND_OFF:g}); "
+            "out-of-bounds phase fractions are not judged by a measured rule, whether or not "
+            "the solver clips the field, so the run is not accepted on it")
+
+
+def phase_fraction_missing(solver: str, log_text: str | None, *, pair,
+                           advected: PhaseFraction | None = None) -> list[str]:
+    """Item (b) of a prescribed flow (`prescribed_flow`), and of the frozen steps of a run not
+    shown prescribed (`frozen_phase_fraction`): the phase fraction lines `solver` prints at every
+    step (`_printed`, from the table of the run's `pair`, looked up here) that the log does not
+    hold read whole in each step, and a printed Phase-1 extreme outside [0, 1] beyond round-off
+    (`phase_fraction_out_of_bounds`), in plain words; a solver whose printed phase fraction its
+    pair's table does not know (or a pair with no table) owes it whole: insufficient, never a
+    reject. `advected`: the log's `phase_fraction`, where the caller has it; on a run
+    not shown prescribed, the reading of its frozen steps alone (`frozen_phase_fraction`), whose
+    steps the words then call frozen."""
+    printed = _printed(solver, pair=pair)
+    frozen = advected is not None and (advected.frozen or advected.solved > 0)
+    if printed is None and frozen:
+        # Frozen in some steps (`frozen_phase_fraction`): those steps' phase fraction is owed
+        # whole all the same (icoReactingMultiphaseInterFoam; the reviews of 70e0cadd and
+        # bfcff2bb).
+        solved = (f"it was solved in {advected.solved} others" if advected.solved else
+                  "no step solved it")
+        return [(f"the phase fraction: the flow was frozen in {advected.steps} time steps "
+                 f"({solved}), so the phase fraction is those steps' whole solve, and the gate "
+                 f"reads no line {solver} prints of it")]
+    if printed is None:
+        return [(f"the phase fraction: the flow is prescribed, so the phase fraction is the "
+                 f"run's whole solve, and the gate reads no line {solver} prints of it")]
+    read = advected if advected is not None else phase_fraction(log_text)
+    if read.steps == 0:
+        return ["the phase fraction: no time step was read"]
+    steps = (f"{read.steps} frozen time steps (the flow was solved in {read.solved} others)"
+             if read.solved else
+             f"{read.steps} frozen time steps (no step solved the flow)" if read.frozen else
+             f"{read.steps} time steps")
+    missing = [(f"the phase fraction: no `{line}` line read whole ({where}) in "
+                f"{read.lacking[line]} of {steps}")
+               for line, where in printed if read.lacking[line]]
+    if any(line == PHASE_1 for line, _ in printed):
+        out = phase_fraction_out_of_bounds(read)
+        missing.extend([out] if out is not None else [])
+    return missing
 
 
 @dataclass(frozen=True)
@@ -109,14 +466,15 @@ class Reading:
     apart: tuple[tuple[str, str], ...] = ()
 
 
-def control_dictionary(solver: str | None) -> str | None:
+def control_dictionary(solver: str | None, *, pair) -> str | None:
     """The `fvSolution` dictionary whose `momentumPredictor` `solver`'s own sources ask
-    (`solvers.V2406_MOMENTUM_PREDICTOR`, generated from the pinned image); None for a solver that
-    never asks it, or one the tables do not read."""
+    (`solvers.V2406_MOMENTUM_PREDICTOR`, generated from the pinned image), for the (fork,
+    version) `pair` the run was read as (APL-8); None for a solver that never asks it, or one the
+    tables do not read."""
     from courant.case import solvers
 
-    fields = solvers.solved_fields(solver)
-    return None if fields is None else solvers.V2406_MOMENTUM_PREDICTOR.get(fields.solver)
+    fields = solvers.solved_fields(solver, pair=pair)
+    return None if fields is None else solvers.momentum_predictor(pair=pair).get(fields.solver)
 
 
 def _matches(names, templates, phases) -> bool:
@@ -174,46 +532,188 @@ def _computes_courant(fields, own) -> bool:
     return any(t in VELOCITIES for t in own)
 
 
-def check_reading(*, solver: str | None, events, config=None, log_text: str | None = None,
+def prescribed_flow(solver: str | None, *, pair, case_dir: str | None, events,
+                    checks: str = "next") -> str | None:
+    """TRD VER-30 (T-GATE-READERS-1, behind `reader.rm40_gaps`): whether the run's flow is
+    prescribed, and so solves no momentum, pressure or turbulence equation: the solver's own loop
+    skips them on a switch (`solvers.prescribed_flow`, generated from v2406's sources: interIsoFoam
+    `if (pimple.frozenFlow()) { continue; }` at interIsoFoam.C:168, ahead of `UEqn.H` and
+    `pEqn.H`), the case's `system/fvSolution` writes that switch on in the dictionary the
+    control reads (`PIMPLE/frozenFlow yes`; `_foam_reader.loop_switch`), and the log agrees: no
+    step of `events` (the parsed log) holds a residual of the solver's own pressure or velocity
+    (`solvers.solved_fields`' `PRESSURES` and `VELOCITIES`, any phase). The switch is read at
+    every outer loop (`pimpleControl::read`, pimpleControl.C:202, calls `solutionControl::read`,
+    which reads it, solutionControl.C:52), so the file as it stands at the end does not show what
+    each step ran; a step that solved the flow is the run's own word that it was not prescribed
+    there (the review of 3498dc0f, major 1). Not written, the switch is off (`getOrDefault(
+    "frozenFlow", false)`, `solvers.FROZEN_FLOW_READ`); written as anything not read as a switch,
+    or a file not read, off too: the flow is then owed, which asks more and never less. The
+    answer names the switch and the line, for the verdict's sentence; None when the flow is not
+    shown prescribed, without a case directory, or with the switch off. `events` empty (the
+    pre-run check, before any log) asks the switch alone. Asked once per verdict
+    (`courant.verify.pipeline`), which hands the answer to item (b) (`check_reading`), VER-5.5
+    (`policy.decide`) and `physics.nu`'s own condition (`applicability.viscosity_used`)."""
+    switch = _frozen_switch(solver, pair=pair, case_dir=case_dir, checks=checks)
+    if switch is None:
+        return None
+    _fields, flow, said = switch
+    from courant.verification.convergence import residual_names
+
+    if _matches(residual_names(list(events or ())), flow, None):
+        return None
+    return said
+
+
+def _prescribable(solver: str | None, *, pair, checks: str):
+    """(the solver's tables, its own pressure and velocity templates, the prescribed-flow table's
+    entry) when `reader.rm40_gaps` is on and the solver's own loop skips its flow on a switch
+    (`solvers.prescribed_flow`, generated, for the run's `pair`); None otherwise. Needs no case
+    and no switch: which steps a run froze is read from its log (`frozen_phase_fraction`)."""
+    from courant.verify import checks as _checks
+
+    if not solver or not _checks.enabled(_checks.READER_RM40_GAPS, checks):
+        return None
+    fields = solvers.solved_fields(solver, pair=pair)
+    table = solvers.prescribed_flow(pair=pair)
+    if fields is None or not table or fields.solver not in table:
+        return None
+    flow = tuple(t for t in fields.fields if t in PRESSURES or t in VELOCITIES)
+    return fields, flow, table[fields.solver]
+
+
+def _frozen_switch(solver: str | None, *, pair, case_dir: str | None, checks: str):
+    """The case's frozen-flow switch, read for `prescribed_flow`: (the solver's tables, its own
+    pressure and velocity templates, the words naming the switch and the line) when
+    `_prescribable` and `system/fvSolution` writes the switch on in the dictionary the control
+    reads; None otherwise (not written, the source's default, off; written as no switch word, or
+    a file not read, off too)."""
+    if not case_dir:
+        return None
+    known = _prescribable(solver, pair=pair, checks=checks)
+    if known is None:
+        return None
+    fields, flow, (dictionary, keyword, cited) = known
+    from courant.case._foam_reader import loop_switch
+
+    written = loop_switch(case_dir, dictionary, keyword)
+    if not (solvers.FROZEN_FLOW_READ[0] if written is None else written):
+        return None
+    return fields, flow, (f"{dictionary}/{keyword} is on, and {fields.solver} then skips its "
+                          f"momentum and pressure solve ({cited})")
+
+
+def frozen_phase_fraction(solver: str | None, *, pair, log_text: str | None,
+                          checks: str = "next") -> PhaseFraction | None:
+    """TRD VER-30 (the reviews of 70e0cadd and bfcff2bb, major 1): on a run whose flow is not
+    shown prescribed (`prescribed_flow` None), the reading of the phase fraction lines of the
+    steps its log shows frozen, for a solver of the prescribed-flow table (`_prescribable`):
+    v2406 re-reads the switch at every outer loop (`pimpleControl::read`, pimpleControl.C:202),
+    so `system/fvSolution` as it stands at the end does not show which steps were frozen, and is
+    not asked. Each step that holds no residual of the solver's own pressure or velocity ran with
+    the flow frozen (the solver's own loop skips both on the switch and on nothing else), and its
+    phase fraction, that step's whole solve, is judged exactly as on a prescribed run (the law
+    on a number not finite, the reading check on a line not read whole and on a Phase-1 extreme
+    outside [0, 1] beyond round-off), whatever the switch reads at the end. A solver of the
+    prescribed-flow table whose printed phase fraction its pair's table does not know
+    (icoReactingMultiphaseInterFoam) owes the phase fraction of its frozen steps whole
+    (`phase_fraction_missing`): the reading check never completes, so the run is never
+    accepted, and the law, which asks only the lines the table names, rejects nothing on it.
+    None when no step is frozen (every step solved the flow: the run is judged as any flowing
+    run, unchanged), or the solver skips its flow on no switch. The caller asks it only when the
+    flow is not prescribed (a prescribed run's every step is read by `phase_fraction`, as
+    before)."""
+    known = _prescribable(solver, pair=pair, checks=checks)
+    if known is None:
+        return None
+    read = phase_fraction(log_text, flow=known[1])
+    return replace(read, frozen=True) if read.steps else None
+
+
+#: `check_reading`'s `prescribed` and `advected` when its caller has not read them.
+_ASK = object()
+
+
+def _solver_unread(solver: str, pair, checks: str) -> str:
+    """Item (a)'s sentence for a solver no table read: v2406's words where `forks.v2406_words`
+    keeps them (the switch off, or a v2406 run); under `text.version_read` on another run, the
+    version whose solver table was read (`forks.cited`), or that the run's version's table was
+    not read (TRD ADP-12)."""
+    from courant import forks
+    from courant.case import solvers
+    from courant.verify import checks as _checks
+    from courant.verify import sentences
+
+    if forks.v2406_words(pair, on=_checks.enabled(_checks.TEXT_VERSION_READ, checks)):
+        return (f"the solver: {solver} is not one of OpenFOAM v2406's solvers whose equations "
+                "Courant reads")
+    source = forks.answered_by(pair, solvers.solves(pair=pair))
+    if source is not None:
+        return sentences.VERSION_CITED["reading_unlisted"].format(solver=solver,
+                                                                 version=forks.cited(source))
+    return sentences.VERSION_CITED["reading_table_unread"].format(
+        solver=solver, run=forks.run_label(pair), not_read=forks.cited(None))
+
+
+def check_reading(*, solver: str | None, pair, events, config=None, log_text: str | None = None,
                   exit_code: int | None = None, case_dir: str | None = None, scope=None,
-                  checks: str = "next", regions_unread=()) -> Reading:
+                  checks: str = "next", regions_unread=(), prescribed=_ASK,
+                  advected=_ASK) -> Reading:
     """The gate's reading of a run, checked (module docstring). `solver` is the one the verdict
-    names (the log's `Exec`, else the run's record); `events` the parsed log; `config` the case
+    names (the log's `Exec`, else the run's record); `pair` the (fork, version) pair the run was
+    read as (`forks.pair_of`), or None, which the solver lookups take (APL-8); `events` the
+    parsed log; `config` the case
     reader's `CaseConfig`; `exit_code` the one the verdict was decided with (None: the end is
     unknown); `case_dir` the case directory, for `momentumPredictor`; `scope` APL-9's
     `ResidualScope` when the caller has it; `regions_unread` the region files no reader read
-    (`courant.verify.pipeline._regions_unread`), for (e)."""
-    from courant.case import solvers
+    (`courant.verify.pipeline._regions_unread`), for (e); `prescribed` the verdict's answer of
+    `prescribed_flow` (the pipeline asks it once and hands it here), asked of `events` when not
+    given; `advected` on a prescribed flow, the verdict's `phase_fraction` of the log (the
+    pipeline reads it once, for the law too), read here when not given or None; on a flow not
+    prescribed, the verdict's `frozen_phase_fraction` (None: no frozen step), asked here when not
+    given. The phase fraction tables are looked up by `pair`."""
     from courant.events.time_markers import no_time_markers
     from courant.verification.convergence import residual_names, residual_scope
     from courant.watcher.parser import REGION_SEPARATOR as _REGION
 
     phases = getattr(config, "phases", None)
     if scope is None:
-        scope = residual_scope(events, solver, phases=phases)
+        scope = residual_scope(events, solver, pair=pair, phases=phases)
     missing: list[str] = []
-    fields = solvers.solved_fields(solver)
+    fields = solvers.solved_fields(solver, pair=pair)
     own = _solved(fields, case_dir, config)
     # (a) the solver
-    if fields is None and solvers.is_known(solver, "next"):
+    if fields is None and solvers.is_known(solver, "next", pair=pair):
         # OpenFOAM.org's foamRun and foamMultiRun: known to VER-21's table (they stop on endTime
         # and PIMPLE's residualControl, `solvers.stops_on`), their modules unread by APL-8's. No
         # table places a field, so the pressure is asked by OpenFOAM's own names.
         names = [n.split(_REGION, 1)[0] for n in residual_names(events)]
         if not set(names) & {"p", "p_rgh"}:
             missing.append("the pressure: no residual of p or p_rgh")
+    elif fields is None and not solver:
+        missing.append("the solver: no Exec line or application names it")
     elif fields is None:
-        missing.append(f"the solver: {solver} is not one of OpenFOAM v2406's solvers whose "
-                       "equations Courant reads" if solver else
-                       "the solver: no Exec line or application names it")
+        missing.append(_solver_unread(solver, pair, checks))
     else:
         # A multi-region case with no fluid region (`fluid (); solid (solid);`) solves no
         # pressure or velocity (`_solved`), so the log owes none (the re-judging of RRD RM-40's
         # kept tutorials, chtMultiRegionSimpleFoam/jouleHeatingSolid).
         open_by = ", ".join(fields.open_by)
-        # (b) the flow fields a log must show
+        # (b) the flow fields a log must show. A prescribed flow (VER-30, `prescribed_flow`:
+        # interIsoFoam under `PIMPLE/frozenFlow yes`) solves no pressure and no velocity, so
+        # the log owes neither; its energy, where its set has one, is still owed. What it owes
+        # instead is the one equation it solves, the advected phase fraction's lines at every
+        # step, and a printed Phase-1 extreme outside [0, 1] beyond round-off, which no measured
+        # rule judges (`phase_fraction_missing`; the reviews of 3498dc0f and its redos).
+        if prescribed is _ASK:
+            prescribed = prescribed_flow(solver, pair=pair, case_dir=case_dir, events=events,
+                                         checks=checks)
+        flowing = prescribed is None
         pressures = [t for t in own if t in PRESSURES]
-        if pressures:
+        if not flowing:
+            missing.extend(phase_fraction_missing(
+                fields.solver, log_text, pair=pair,
+                advected=None if advected is _ASK else advected))
+        elif pressures:
             if not _matches(scope.flow, pressures, phases):
                 missing.append(f"the pressure: no residual of {' or '.join(pressures)}"
                                + _unplaced(scope))
@@ -222,8 +722,8 @@ def check_reading(*, solver: str | None, events, config=None, log_text: str | No
                            f"not read ({open_by})")
         elif not scope.flow:
             missing.append(f"a residual of {fields.solver}'s own fields")
-        loop = control_dictionary(solver)
-        if loop is not None and case_dir:
+        loop = control_dictionary(solver, pair=pair)
+        if loop is not None and case_dir and flowing:
             from courant.case._foam_reader import momentum_predictor
 
             # False only when written off; not written, the source's default (on); not read as
@@ -242,9 +742,20 @@ def check_reading(*, solver: str | None, events, config=None, log_text: str | No
             if not _matches(scope.flow, energies, phases):
                 missing.append(f"the energy: no residual of {' or '.join(energies)}"
                                + _unplaced(scope))
+        if flowing:
+            # A run not shown prescribed: the steps its log shows frozen (no residual of the
+            # solver's pressure or velocity, whatever the switch reads at the end) owe their
+            # phase fraction as a prescribed run's does (`frozen_phase_fraction`; the reviews of
+            # 70e0cadd and bfcff2bb). None: no frozen step, or a solver that skips its flow on
+            # no switch.
+            frozen = (frozen_phase_fraction(solver, pair=pair, log_text=log_text, checks=checks)
+                      if advected is _ASK else advected)
+            if frozen is not None and frozen.steps:
+                missing.extend(phase_fraction_missing(fields.solver, log_text, pair=pair,
+                                                      advected=frozen))
     # (c) the time loop and its end
     base = fields.solver if fields is not None else None
-    if base not in solvers.V2406_NO_TIME_LOOP and (no_time_markers(events) or not any(
+    if base not in (solvers.no_time_loop(pair=pair) or ()) and (no_time_markers(events) or not any(
             e.kind is EventKind.RESIDUAL and getattr(e.payload, "iteration", None) is not None
             for e in events)):
         missing.append("the time loop: no time step was read")
@@ -254,10 +765,20 @@ def check_reading(*, solver: str | None, events, config=None, log_text: str | No
     read = any(e.kind is EventKind.RESIDUAL and getattr(e.payload, "courant_max", None)
                is not None for e in events)
     if not read:
-        if _COURANT_PRINTED.search(log_text or ""):
+        from courant.verify import checks as _checks
+
+        printed = (_COURANT_PRINTED_RM40 if _checks.enabled(_checks.READER_RM40_GAPS, checks)
+                   else _COURANT_PRINTED)
+        if any(e.kind is EventKind.RESIDUAL and getattr(e.payload, "courant_pre_step", None)
+               is not None for e in events):
+            # VER-30, part 2 (`log.central_courant`): the line was read; the one value read was
+            # printed for a step whose `Time =` the log does not hold (the run stopped before
+            # it), so no step taken has a Courant number.
+            missing.append(PRE_STEP_ONLY)
+        elif printed.search(log_text or ""):
             missing.append("the Courant number the solver printed")
         elif (config is not None and config.adjust_timestep
-              and solvers.honours_adjust_time_step(solver, "next")
+              and solvers.honours_adjust_time_step(solver, "next", pair=pair)
               and not config.marches_to_steady_state(checks)
               and _computes_courant(fields, own)):
             missing.append("the Courant number: the run adjusts its time step on it "
@@ -273,5 +794,5 @@ def check_reading(*, solver: str | None, events, config=None, log_text: str | No
                    apart=scope.apart)
 
 
-__all__ = ["ENERGIES", "PRESSURES", "VELOCITIES", "Reading", "check_reading",
+__all__ = ["ENERGIES", "PRESSURES", "PRE_STEP_ONLY", "VELOCITIES", "Reading", "check_reading",
            "control_dictionary"]

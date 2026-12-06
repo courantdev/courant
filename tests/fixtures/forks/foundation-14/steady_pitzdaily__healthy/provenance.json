@@ -1,0 +1,80 @@
+{
+ "cap_s": 900,
+ "case": "steady_pitzdaily",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-14-steady-pitzdaily--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "-lc",
+  "source /opt/openfoam14/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressibleFluid/pitzDailySteady\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 300 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 300 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily > log.blockMesh 2>&1 && foamRun > log.foamRun 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:26:06+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "4dcf7c90652ade9551176308e773b90d2bc9b1885aa12a1524bde8d630beb6a8",
+  "log.blockMesh.gz": "e6f312dc8fa2ae776c525be64e4f1b10d183ee7fd7afc28ff3fa0649ee180465",
+  "log.foamRun.gz": "7f203a58e2379d1dd676478fdff3f13ea0e57264389f588b2098cf1553c6cd25"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "id": "sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554",
+  "kind": "local_id",
+  "labels": {
+   "org.courant.base": "ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b",
+   "org.courant.openfoam-package": "openfoam14",
+   "org.courant.openfoam-package-version": "20261008",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-foundation-14",
+  "os": "linux",
+  "reference": null,
+  "repo_digests": [
+   "courant/openfoam-foundation-14@sha256:a01a0dedb81fbc633f3723961bfa9c941dc34171d1bb661c8ad3f765ff41f554"
+  ]
+ },
+ "pre": [
+  "blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily"
+ ],
+ "run": "steady_pitzdaily__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "foamRun",
+ "solver_version": "14",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 5.9,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressibleFluid/pitzDailySteady",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-14"
+}

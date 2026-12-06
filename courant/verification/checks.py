@@ -212,6 +212,10 @@ class ConvergenceCheck:
                       + ("" if judged.over else "; every field within its own bar"))
         if judged.stall is not None:
             detail += f"; stalled: {stall_sentence(judged.stall)}"
+        if judged.undetermined:     # APL-8, under `solvers.by_pair` only: never held either way
+            detail += (f"; {', '.join(judged.undetermined)} not assessed: a residualControl "
+                       "not attributed to the solver would judge "
+                       f"{'it' if len(judged.undetermined) == 1 else 'them'} otherwise")
         return _result(self.code, self.name, sev, passed, value=value,
                        threshold=threshold, detail=detail)
 
@@ -344,7 +348,7 @@ def _balance_not_owed(fields: FieldData, config: CaseConfig | None,
     if src.kind == "mass":
         return (f"{src.file} holds a mass flux and the run is transient: the flux through its "
                 f"boundary balances the change of mass inside the domain, which is not read")
-    if not keeps_volume_flux_solenoidal(solver):
+    if not keeps_volume_flux_solenoidal(solver, pair=getattr(config, "pair", None)):
         return (f"{src.file} holds the volume flux of a transient run of "
                 f"{solver or 'an unnamed solver'}, which is not known to keep it "
                 f"divergence-free")
@@ -534,20 +538,39 @@ def _negative_beyond_roundoff(arr: np.ndarray) -> bool:
 class PlausibilityCheck:
     code, name = "bounds.plausibility", "Field values physically plausible"
 
+    #: The scalars a solution may not hold below zero (beyond round-off).
+    BOUNDED = ("k", "epsilon", "omega", "T")
+
+    @staticmethod
+    def _sets(f: FieldData, mode: str) -> list[tuple[str, dict]]:
+        """(where, fields) for each field set judged: the time directory's own (`internal`,
+        where ""), then, behind `reader.rm40_gaps` (TRD VER-30, P-REGION-FIELDS), each region's
+        (`FieldData.regions`, where " in region <name>"), one set per region, never merged:
+        each region has its own mesh."""
+        from courant.verify import checks
+
+        sets: list[tuple[str, dict]] = [("", f.internal)] if f.internal else []
+        if checks.enabled(checks.READER_RM40_GAPS, mode):
+            regions = getattr(f, "regions", None) or {}
+            sets += [(f" in region {r}", regions[r]) for r in sorted(regions) if regions[r]]
+        return sets
+
     def run(self, ctx: VerifyContext) -> VerificationResult:
         f = ctx.fields
-        if f is None or not f.internal:
+        sets = self._sets(f, ctx.checks) if f is not None else []
+        if not sets:
             return _skip(self.code, self.name, "no internal fields")
         # A nan or inf anywhere in a solution field is a blown-up result, as a non-finite
         # residual is (courant.events.diverged). Checked first: `np.min` of an array holding
         # nan is nan, `nan < 0` is False, and a k field of nan read as "k non-negative".
-        for name in sorted(f.internal):
-            arr = np.asarray(f.internal[name], dtype=float)
-            bad = int(arr.size - np.count_nonzero(np.isfinite(arr)))
-            if bad:
-                return _result(self.code, self.name, MAJOR, False,
-                               detail=f"non-finite {name} ({bad} of {arr.size} values "
-                                      f"nan or inf)")
+        for where, fields in sets:
+            for name in sorted(fields):
+                arr = np.asarray(fields[name], dtype=float)
+                bad = int(arr.size - np.count_nonzero(np.isfinite(arr)))
+                if bad:
+                    return _result(self.code, self.name, MAJOR, False,
+                                   detail=f"non-finite {name}{where} ({bad} of {arr.size} "
+                                          f"values nan or inf)")
         # VPA-CHK-2, behind `--checks next` (`checks.BOUNDS_ROUNDOFF`): a minimum below zero by
         # no more than round-off of the field's own range is not a negative field,
         # judged by the one definition of round-off (`bounding.is_excursion`, `ROUNDOFF`). A
@@ -555,14 +578,16 @@ class PlausibilityCheck:
         from courant.verify import checks
 
         roundoff = checks.enabled(checks.BOUNDS_ROUNDOFF, ctx.checks)
-        for name in ("k", "epsilon", "omega", "T"):
-            arr = f.internal.get(name)
-            if arr is not None and np.size(arr) and np.min(np.asarray(arr)) < 0:
-                if roundoff and not _negative_beyond_roundoff(np.asarray(arr, dtype=float)):
-                    continue
-                return _result(self.code, self.name, MAJOR, False,
-                               value=float(np.min(arr)),
-                               detail=f"negative {name} (min {float(np.min(arr)):.2e})")
+        for where, fields in sets:
+            for name in self.BOUNDED:
+                arr = fields.get(name)
+                if arr is not None and np.size(arr) and np.min(np.asarray(arr)) < 0:
+                    if roundoff and not _negative_beyond_roundoff(np.asarray(arr, dtype=float)):
+                        continue
+                    return _result(self.code, self.name, MAJOR, False,
+                                   value=float(np.min(arr)),
+                                   detail=f"negative {name}{where} "
+                                          f"(min {float(np.min(arr)):.2e})")
         # THE VELOCITY-SPIKE TEST IS NOT RUN, AND SAYING SO IS THE POINT.
         #
         # It compared `max|U|` against `f.inlet_speed` — which is the 95th
@@ -583,13 +608,15 @@ class PlausibilityCheck:
         # detail line says which. An affirmative "fields within plausible
         # bounds", printed on the strength of a comparison that cannot fail, is
         # exactly the false reassurance this product exists to remove.
-        checked = [n for n in ("k", "epsilon", "omega", "T")
-                   if n in f.internal and np.size(f.internal[n])]
+        checked = [n + where for where, fields in sets for n in self.BOUNDED
+                   if n in fields and np.size(fields[n])]
         if not checked:
             return _skip(self.code, self.name,
                          "no boundable scalar fields; velocity scale needs a "
                          "boundary reference Courant does not read yet")
-        held = [n for n in checked if roundoff and np.min(np.asarray(f.internal[n])) < 0]
+        held = [n + where for where, fields in sets for n in self.BOUNDED
+                if n in fields and np.size(fields[n]) and roundoff
+                and np.min(np.asarray(fields[n])) < 0]
         if held:
             return _result(self.code, self.name, OK, True,
                            detail=f"{', '.join(checked)} non-negative "
@@ -644,6 +671,96 @@ def energy_balance(reading) -> VerificationResult | None:
               f"{b.scale_name} ({MassFluxCheck.against(rel, bar)})")
     return _result(*ENERGY, sev, passed, value=rel, threshold=bar, detail=detail,
                    evidence={"input": ", ".join(b.files)})
+
+
+#: TRD VER-30 (T-GATE-READERS-1, behind `reader.rm40_gaps`): the advected phase fraction of a
+#: prescribed flow, judged on its log (`courant.verify.reading.phase_fraction`), where the
+#: advection is the run's whole solve. Not among `DEFAULT_CHECKS`: the gate adds each result to
+#: its own report, as `fields.unread`'s. Two entries (`courant.verify.kinds` D1), and one rule
+#: that is neither:
+#: - the law `bounds.phase_fraction`, what holds by definition and nothing else: a phase fraction
+#:   is a volume share, so no number the solver prints of it is NaN or infinite. Every number on
+#:   every line the generated table says the solver prints (`solvers.phase_fraction_printed`):
+#:   the Phase-1 line's domain fraction, Min and Max, isoAdvection's bounding line's min and max,
+#:   on each such line of every step (one per subcycle) but a Phase-1 line the log shows to be
+#:   the implicit predictor's print (`reading.phase_fraction`);
+#: - `bounds.phase_fraction_overshoot`, an advisory (a rule of practice whose domain names no
+#:   measurement, graded MINOR at most): isoAdvection's overshoot before clipping past
+#:   `PHASE_FRACTION_TOLERANCE`. It never rejects and caps no verdict, in any zone, with the
+#:   envelope read or not;
+#: - a printed Phase-1 Min or Max outside [0, 1] beyond round-off is no law's: whether the solver
+#:   clips the field or not, no committed measurement says how far a sound run's printed value
+#:   strays, so the reading check owes it (`reading.phase_fraction_out_of_bounds`): never an
+#:   accept, never a reject. A law-based reject on a clipped run waits for a measurement.
+PHASE_FRACTION = ("bounds.phase_fraction", "Printed phase fraction finite")
+PHASE_FRACTION_OVERSHOOT = ("bounds.phase_fraction_overshoot",
+                            "Phase fraction overshoot before clipping")
+#: How far isoAdvection's field may stray outside [0, 1] before any clipping (its bounding line,
+#: isoAdvectionTemplates.C:457) before the advisory says so: one hundredth of the range, chosen
+#: above the largest of RRD RM-40's four healthy interIsoFoam frozen-flow tutorials (3.88e-3,
+#: discInReversedVortexFlow). Four runs of one kind of case are not a measurement, so it is an
+#: advisory and nothing more.
+PHASE_FRACTION_TOLERANCE = 1e-2
+
+
+def _where(e) -> str:
+    return (f"{e.field} {e.number} {e.value:.6g} at time {e.time} (the `{e.line}` line)"
+            if e.number else f"{e.field} at {e.value:.6g} at time {e.time} (the `{e.line}` line)")
+
+
+def phase_fraction_bounds(reading, *, printed) -> VerificationResult | None:
+    """The law `bounds.phase_fraction` on `reading` (`courant.verify.reading.PhaseFraction`):
+    MAJOR when a number printed on a line of `printed` (the opening words of the lines the
+    solver prints, `solvers.phase_fraction_printed`) is not finite, of every such line `reading`
+    read (`reading.phase_fraction`: each one of every step, one per subcycle where the advection
+    subcycles, but a Phase-1 line the log shows to be the implicit predictor's print, whose
+    nearest earlier non-blank line is a linear solver's residual of the field it names); OK
+    when every one read is
+    finite, its detail saying that and naming each line not read whole in some step (it claims
+    nothing of what it did not read; of a run that solved the flow in some steps, the frozen
+    steps are the ones counted). None when nothing of those lines was read (the reading check
+    then names the phase fraction, VER-5.17). A number the strict reader did not read is not
+    finite here or anywhere: it is not read (the reading check owes its line)."""
+    lines = tuple(printed or ())
+    bad = [e for line in lines if (e := (getattr(reading, "not_finite", None) or {}).get(line))]
+    if bad:
+        return _result(*PHASE_FRACTION, MAJOR, False, detail=f"{_where(bad[0])}: not finite")
+    worst = getattr(reading, "worst_of", None) or {}
+    if not any(worst.get(line) is not None for line in lines):
+        return None
+    # The passing detail says what was read, and no more (the review of 70e0cadd, minor 2):
+    # every number the strict reader read is finite; a line not read whole in a step is named.
+    lacking = getattr(reading, "lacking", None) or {}
+    steps = getattr(reading, "steps", 0)
+    frozen = (" frozen" if getattr(reading, "solved", 0) or getattr(reading, "frozen", False)
+              else "")
+    unread = [f"the `{line}` line in {lacking[line]} of {steps}{frozen} time steps"
+              for line in lines if lacking.get(line)]
+    return _result(*PHASE_FRACTION, OK, True,
+                   detail=("every number read on the "
+                           + " and ".join(f"`{line}`" for line in lines)
+                           + f" line{'s' if len(lines) > 1 else ''} is finite"
+                           + (f"; not read whole: {', '.join(unread)}" if unread else "")))
+
+
+def phase_fraction_overshoot(reading) -> VerificationResult | None:
+    """The advisory `bounds.phase_fraction_overshoot` on `reading`: MINOR (a mark, never a
+    reject or a cap) when the worst finite extreme isoAdvection printed before any clipping (its
+    bounding line, isoAdvectionTemplates.C:457) is outside [0, 1] by more than
+    `PHASE_FRACTION_TOLERANCE`; OK otherwise. None when no such extreme was read, or it is not
+    finite (the law's)."""
+    from courant.verify.reading import ISO_BOUNDING
+
+    worst = (getattr(reading, "worst_of", None) or {}).get(ISO_BOUNDING)
+    if worst is None or not math.isfinite(worst.excursion):
+        return None
+    passed = worst.excursion <= PHASE_FRACTION_TOLERANCE
+    return _result(*PHASE_FRACTION_OVERSHOOT, OK if passed else MINOR, passed,
+                   value=worst.excursion, threshold=PHASE_FRACTION_TOLERANCE,
+                   detail=(f"{_where(worst)}, before any clipping, "
+                           f"{'within' if passed else 'outside'} [0, 1] by "
+                           f"{worst.excursion:.3g}, against an advisory tolerance of "
+                           f"{PHASE_FRACTION_TOLERANCE:g} (no measured rule: it never rejects)"))
 
 
 def fields_unread(read: FieldData | None) -> VerificationResult | None:

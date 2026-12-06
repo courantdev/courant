@@ -29,10 +29,14 @@ uploaded events on.
 from __future__ import annotations
 
 import gzip
+import os
 import re
+import stat
 import time
 import zlib
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -476,22 +480,36 @@ class LogChoice:
     log: Path | None
     application: str | None = None
     application_log: Path | None = None
+    #: Under `log.by_content` (TRD VER-24): the other solver logs ranked (a solve, or a solver's
+    #: run), which the verdict names as passed over, by path; () otherwise.
+    passed_over: tuple[Path, ...] = ()
 
 
 def choose_log(case_dir: str | Path, *, checks: str = "default",
                finished: bool = False) -> LogChoice:
-    """`find_log`, with what `LogChoice` records."""
+    """`find_log`, with what `LogChoice` records.
+
+    Under `log.by_content` (TRD VER-24) the candidates are also every regular file of the case
+    root and of its `logs/` whose first `forks.BANNER_SCAN` characters hold a banner
+    (`_content_logs`), whatever its name, ranked with the named ones by the same ranking; the
+    other solver logs ranked are recorded (`LogChoice.passed_over`)."""
     case = Path(case_dir)
     candidates = [
         p for p in case.glob("log.*")
         if p.is_file() and not p.name.endswith((".gz", ".bak"))
     ]
     candidates += [p for p in case.glob("*.log") if p.is_file()]
-    from courant.verify.checks import LOG_BY_APPLICATION, enabled
+    from courant.verify.checks import INPUT_ARCHIVE, LOG_BY_APPLICATION, LOG_BY_CONTENT, enabled
 
+    content = enabled(LOG_BY_CONTENT, checks)
+    if content:
+        candidates += [p for p in _content_logs(case, gz=False) if p not in candidates]
+    archives = enabled(INPUT_ARCHIVE, checks)
+    if archives:
+        candidates = _not_archives(candidates)
     by_application = enabled(LOG_BY_APPLICATION, checks)
     application = _application(case) if by_application else None
-    run, rank, found, named = _best(candidates, checks, application)
+    run, rank, found, named, solves = _best(candidates, checks, application)
     # Under `log.by_application` a plain solve settles it only when it is a solver's run: a
     # gzipped solve is not hidden by a plain converter's log that prints `Time =`.
     settled = rank >= 2 and (not by_application or run)
@@ -500,13 +518,181 @@ def choose_log(case_dir: str | Path, *, checks: str = "default",
         # the plain ones (banner, then mtime, then path), exactly as the unzipped copy's logs
         # are, so neither `log.potentialFoam` nor a newer crashed `log.simpleFoam.gz` is hidden;
         # a `.gz` beside its own plain file is that file's copy and is not read (T-GZ-CASE
-        # rounds 2, 3).
-        plain = {p.name for p in candidates}
-        gz = [p for p in case.glob("log.*.gz")
-              if p.is_file() and not p.name.endswith(".bak.gz") and p.name[:-3] not in plain]
-        run, rank, found, named = _best(candidates + gz, checks, application)
+        # rounds 2, 3). Under `log.by_content` the twin is the same path without `.gz`, in the
+        # root or in `logs/`.
+        if content:
+            plain = set(candidates)
+            gz = [p for p in case.glob("log.*.gz")
+                  if p.is_file() and not p.name.endswith(".bak.gz")]
+            gz += [p for p in _content_logs(case, gz=True) if p not in gz]
+            gz = [p for p in gz if p.with_name(p.name[:-3]) not in plain]
+        else:
+            names = {p.name for p in candidates}
+            gz = [p for p in case.glob("log.*.gz")
+                  if p.is_file() and not p.name.endswith(".bak.gz") and p.name[:-3] not in names]
+        if archives:
+            gz = _not_archives(gz)
+        run, rank, found, named, solves = _best(candidates + gz, checks, application)
     log = found if rank > 0 else None
-    return LogChoice(log, application, named if named != log else None)
+    passed = tuple(sorted(p for p in solves if p != log)) if content and log is not None else ()
+    return LogChoice(log, application, named if named != log else None, passed)
+
+
+def logs_by_content(case_dir: str | Path, *, finished: bool = False) -> list[Path]:
+    """Under `log.by_content` (TRD VER-24): the files of a case that `choose_log` takes as
+    candidates by their content (`_content_logs`), the gzipped ones too with `finished`. What
+    makes a directory a case for discovery (`courant.verify.batch.run_at`): one finding."""
+    case = Path(case_dir)
+    return _content_logs(case, gz=False) + (_content_logs(case, gz=True) if finished else [])
+
+
+def _content_logs(case: Path, *, gz: bool) -> list[Path]:
+    """Under `log.by_content` (TRD VER-24): the regular files of the case root and of its `logs/`
+    whose first `forks.BANNER_SCAN` characters hold a banner (`_holds_banner`), in path order:
+    the `.gz` ones with `gz` (decompressed, as `courant verify` reads them), else the others. A
+    backup (`.bak`, `.bak.gz`) is not a run's log, as by name. Only regular files are opened
+    (`courant.case.reads`: a FIFO or a device is never opened), and a `logs/` outside the MCP
+    roots is not listed. A dot file (`.DS_Store`; discovery skips dot paths too) and Courant's
+    own output (`_own_output`) are never opened, so neither is an input; an archive that holds a
+    log is not one (`_not_archives`)."""
+    from courant.case.reads import is_dir, kind, may_read
+
+    found = []
+    for where in (case, case / "logs"):
+        if where != case and not (is_dir(where) and may_read(where)):
+            continue
+        try:
+            entries = sorted(where.iterdir())
+        except OSError:
+            continue
+        for p in entries:
+            if p.name.endswith((".bak", ".bak.gz")) or p.name.endswith(".gz") != gz \
+                    or p.name.startswith("."):
+                continue
+            if kind(p, stat.S_ISREG) and not _own_output(p) and _holds_banner(p):
+                found.append(p)
+    return _not_archives(found)
+
+
+def _not_archives(paths: list[Path]) -> list[Path]:
+    """`paths` less the archives among them, told by their bytes (`ingest.archive_kind`, TRD
+    VER-25): a tar holds its members' bytes as written, so one that holds the run's log shows
+    its banner, but it is not a log, and is never chosen as the run's (T-IN-REFUSE's review).
+    Each file is noted once read (VER-14); one that cannot be read is kept, for the ranking to
+    say. An archive given as the path, or named as the log, is
+    refused where it is read (`ingest._read_text`)."""
+    from courant.verify.ingest import archive_kind
+
+    kept = []
+    for p in paths:
+        try:
+            with reading(p):
+                if archive_kind(p) is not None:
+                    continue
+        except OSError:                 # not read here: the ranking says why, as before
+            pass
+        kept.append(p)
+    return kept
+
+
+#: The files the running command writes, by (device, inode), besides its standard output and
+#: error: `courant verify --html F` (`own_outputs`).
+_OWN_OUTPUTS: ContextVar[frozenset[tuple[int, int]]] = ContextVar("courant_own_outputs",
+                                                                  default=frozenset())
+
+
+@contextmanager
+def own_outputs(*paths: str | Path | None) -> Iterator[None]:
+    """In the block, the files at `paths` that exist are the command's own output, never read for
+    a banner (`_own_output`): a report written into the case on an earlier run is not an input
+    of the next (TRD VER-24, VER-14)."""
+    ids = set(_OWN_OUTPUTS.get())
+    for p in paths:
+        if p is None:
+            continue
+        try:
+            st = os.stat(p)
+        except (OSError, ValueError):
+            continue
+        ids.add((st.st_dev, st.st_ino))
+    token = _OWN_OUTPUTS.set(frozenset(ids))
+    try:
+        yield
+    finally:
+        _OWN_OUTPUTS.reset(token)
+
+
+def _own_output(path: Path) -> bool:
+    """Whether `path` is the file this process writes its output to: its standard output or
+    error (`courant verify --json > case/verdict.json`), or a file `own_outputs` names. Told by
+    the file's identity (`os.stat`, which opens nothing), never by its name or its bytes."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return False
+    ids = set(_OWN_OUTPUTS.get())
+    for fd in (1, 2):
+        try:
+            out = os.fstat(fd)
+        except OSError:
+            continue
+        ids.add((out.st_dev, out.st_ino))
+    return (st.st_dev, st.st_ino) in ids
+
+
+def _holds_banner(path: Path) -> bool:
+    """Whether the file's first `forks.BANNER_SCAN` characters hold a banner
+    (`forks.banner(deep=True)`, the one reading of where a banner is): its first `_HEAD_SIZE`
+    bytes are read, and only a file longer than that is read on, to `BANNER_SCAN` and no further
+    (`_banner_window`). Noted in the manifest once read, whether it holds one or not (VER-14:
+    read means listed; what it holds decided whether it is the run's log). A file that cannot be
+    read, or is outside the MCP roots, holds none and is not noted."""
+    from courant import forks
+
+    try:
+        with reading(path):
+            raw = _head(path)
+            if forks.banner(raw.decode("utf-8", "replace"), deep=True).exec_at is not None:
+                return True
+            return len(raw) >= _HEAD_SIZE and _banner_window(path) is not None
+    except OSError:
+        return False
+
+
+def solver_section(log_text: str) -> tuple[int, int, tuple[str, ...]] | None:
+    """Under `log.by_content` (TRD VER-24): (start, end, the programs in order) of the solver's
+    section of a log written by several applications (a scheduler file holding blockMesh,
+    decomposePar, the solver and reconstructPar): from the top of the solver's banner to the top
+    of the next application's (`forks.banner_top`), a banner the parser's section rule says
+    starts one (`parser.starts_section`, P-LOG-SECTIONS): a child process's banner written
+    mid-run (`systemCall`) ends nothing. The solver is the last `Exec :` line naming a
+    solver (`solvers.names_a_solver`, as `solvers.solver_exec` reads it) run without
+    `-postProcess` (as `_runs` reads a solve). None when the log is one application's, when no
+    application in it is a solver, or when the section is the whole log. Cut before the parser
+    sees the log: no second parser."""
+    from courant import forks
+    from courant.case import solvers
+    from courant.watcher.parser import starts_section
+
+    # The very matches `solvers.exec_lines` reads, so the i-th `Exec` is the i-th match.
+    found = list(solvers._EXEC_LINE.finditer(log_text))
+    if len(found) < 2:
+        return None
+    execs = solvers.exec_lines(log_text)
+    i = solvers.judged_exec(execs)
+    if i is None:
+        return None
+    start = forks.banner_top(log_text, found[i].start(), found[i - 1].end() if i else 0)
+    # The section ends at the first later banner that starts an application (P-LOG-SECTIONS,
+    # the parser's one rule, `parser.starts_section`), not at a child's written mid-run.
+    stops = [m.start() for m in found[i + 1:]] + [len(log_text)]
+    j = next((k for k in range(i + 1, len(found))
+              if starts_section(log_text, found[k].start(), stops[k - i])), None)
+    end = (forks.banner_top(log_text, found[j].start(), found[j - 1].end())
+           if j is not None else len(log_text))
+    if start == 0 and end == len(log_text):
+        return None
+    return start, end, tuple(e.program for e in execs)
 
 
 def _application(case: Path) -> str | None:
@@ -532,11 +718,12 @@ def _runs(head: str | None, application: str | None) -> tuple[bool, bool]:
 
 
 def _best(candidates: list[Path], checks: str, application: str | None = None
-          ) -> tuple[bool, int, Path | None, Path | None]:
+          ) -> tuple[bool, int, Path | None, Path | None, tuple[Path, ...]]:
     """(whether the chosen log is a solver's run, its banner rank, the chosen log, the newest
-    log of a solve of `application`) over `candidates`; (False, 0, None, None) when there are
-    none. Rank 0 is a known utility's log, never the run's. Under the default the choice is the
-    banner's rank, then age, then path, and the rest is False and None.
+    log of a solve of `application`, every candidate that is a solve or a solver's run) over
+    `candidates`; (False, 0, None, None, ()) when there are none. Rank 0 is a known utility's
+    log, never the run's. Without `log.by_application` the choice is the banner's rank, then
+    age, then path, and the rest is False, None and ().
 
     Under `--checks next` (`log.by_application`, TRD APL-10) a solver's run (`_runs`) comes
     before a log of equal rank that is none, then age, then path. The banner's rank comes first,
@@ -547,7 +734,7 @@ def _best(candidates: list[Path], checks: str, application: str | None = None
     converter that prints `Time = ` for each time it converts and is no known utility; newer and
     of equal rank, it was judged as the run."""
     if not candidates:
-        return False, 0, None, None
+        return False, 0, None, None, ()
     from courant.verify.checks import BANNER_DEPTH, LOG_BY_APPLICATION, enabled
 
     utilities = _utilities(checks)
@@ -557,7 +744,7 @@ def _best(candidates: list[Path], checks: str, application: str | None = None
         rank, _, best = max((_log_rank(p, utilities, every_exec=every, deep=deep),
                              p.stat().st_mtime, p)
                             for p in candidates)
-        return False, rank, best, None
+        return False, rank, best, None, ()
     keyed, named = [], []
     for p in candidates:
         head = _read_head(p, deep=deep)
@@ -568,7 +755,8 @@ def _best(candidates: list[Path], checks: str, application: str | None = None
         if its:
             named.append((rank, mtime, p))
     rank, run, _, best = max(keyed)
-    return run, rank, best, (max(named)[2] if named else None)
+    solves = tuple(p for r, is_run, _, p in keyed if r >= 2 or is_run)
+    return run, rank, best, (max(named)[2] if named else None), solves
 
 
 def utility_logs(case_dir: str | Path, *, checks: str = "default",

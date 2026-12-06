@@ -324,6 +324,7 @@ class TestVerdict:
         assert v.conformance.spec_sha256 == spec_sha256(spec)
         assert sentences.SPEC_SCOPE in v.not_assessed
 
+    @pytest.mark.usefixtures("checks_as_080")
     def test_the_wrong_problem_is_rejected_however_well_it_ran(self, demo_case, tmp_path):
         from courant.verify import verify_path
 

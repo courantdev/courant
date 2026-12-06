@@ -35,7 +35,7 @@ import errno
 import os
 import stat
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -68,9 +68,16 @@ class Confinement:
 
     def check(self, path: str | os.PathLike[str]) -> Path:
         """`path` resolved, every link in it followed, or `OutsideRoot` when that is outside
-        every root."""
-        given = Path(path).expanduser()
-        p = _resolved(given)
+        every root, or is not a path at all (a NUL byte in it, which no file name holds:
+        T-REL-REVIEW)."""
+        try:
+            given = Path(path).expanduser()
+            p = _resolved(given)
+        except ValueError:                              # "embedded null byte"
+            if "\0" not in os.fspath(path):
+                raise
+            raise OutsideRoot(f"{os.fspath(path)!r} is not a path: it holds a NUL byte, which "
+                              "no file name can; it was not read") from None
         if self.inside(p):
             return p
         raise self.refusal(given)
@@ -364,6 +371,28 @@ class Reads:
 
 
 _current: ContextVar[Reads | None] = ContextVar("courant_case_reads", default=None)
+#: GATE-10: who is told each file a reader opens or notes (`watching`), or None.
+_watcher: ContextVar[Callable[[str], None] | None] = ContextVar("courant_case_watcher",
+                                                                default=None)
+
+
+@contextmanager
+def watching(watcher: Callable[[str], None]) -> Iterator[None]:
+    """In the block, `watcher(path)` is called as a reader is about to read `path` (`reading`,
+    once the path is allowed and is a regular file) and as it notes it (`note`), so a reading
+    stopped at the time limit names the file it was reading (`courant.verify.limit`). Outside
+    a block nothing is called, and the readers are unchanged."""
+    token = _watcher.set(watcher)
+    try:
+        yield
+    finally:
+        _watcher.reset(token)
+
+
+def _watched(path: str | os.PathLike[str]) -> None:
+    watcher = _watcher.get()
+    if watcher is not None:
+        watcher(os.fspath(path))
 
 
 @contextmanager
@@ -391,6 +420,7 @@ def plain_or_gz(path: str) -> str:
 def note(path: str | os.PathLike[str]) -> None:
     """A reader read `path`. Recorded when a recording is active and `path` is a regular file
     under its root; otherwise nothing happens."""
+    _watched(path)
     reads = _current.get()
     if reads is not None:
         reads.add(path)
@@ -409,6 +439,7 @@ def reading(path: str | os.PathLike[str]) -> Iterator[None]:
     """
     refuse_outside(path)
     regular_file(path)
+    _watched(path)
     try:
         yield
     except OSError:

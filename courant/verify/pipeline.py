@@ -10,6 +10,7 @@ that could drift from the product (ARC-4).
 
 from __future__ import annotations
 
+import itertools
 import re
 from functools import lru_cache
 from typing import TYPE_CHECKING, cast
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, cast
 from courant import forks
 from courant.case import wordre
 from courant.case.reads import Reads, recording
+from courant.case.solvers import solver_exec  # one Exec reading, conformance's too
 from courant.events import EventKind
 from courant.events.diverged import divergences, is_divergence
 from courant.verify import checks, policy, sentences
@@ -34,9 +36,7 @@ from courant.verify.schema import (
     merge,
     num,
 )
-from courant.verify.verdict2 import VerdictV2, extracted_unconfirmed, to_v2
-
-from courant.case.solvers import solver_exec  # noqa: E402 - one Exec reading, conformance's too
+from courant.verify.verdict2 import Tier, VerdictV2, extracted_unconfirmed, to_v2
 
 if TYPE_CHECKING:
     from courant.verification.grade import TrustReport as _TrustReport
@@ -98,12 +98,49 @@ def _finding_input(f, log_name: str, mesh_view: dict | None = None) -> str:
     return base
 
 
-def limitations(findings, config=None) -> list[str]:
+def limitations(findings, config=None, mode: str = "default") -> list[str]:
     """The not-checked sentences of the findings that report Courant's own inability to read an
     input (`policy.READER_LIMITATIONS`: a dictionary that could not be reached, opened or
     parsed, a value not read as the solver read it), each in `limitation`'s words. `courant
-    verify` and `courant preflight` both say them."""
-    return [limitation(f, config) for f in findings if f.id in policy.READER_LIMITATIONS]
+    verify` and `courant preflight` both say them. Under `case.unread_dict` (`mode`, TRD VER-27)
+    the dictionaries not read are said in plain words (`sentences.unread_dictionaries`), with no
+    Python exception name."""
+    return [limitation(f, config, mode) for f in findings if f.id in policy.READER_LIMITATIONS]
+
+
+def _unread_named(config) -> dict[str, str]:
+    """`CaseConfig.unreadable` with a region's dictionary named by the region's place
+    (`region_place_path`), as the `case.unreadable_dict` finding names it."""
+    from courant.case.config import region_place_path
+
+    regions = getattr(config, "regions", None) or []
+    unreadable = getattr(config, "unreadable", None) or {}
+    return {region_place_path(regions, f) if regions else f: why
+            for f, why in unreadable.items()}
+
+
+def _inputs_unread(inputs: RunInputs, config) -> dict:
+    """What `policy.apply_input` is handed, each fact under its own switch: VER-5.20's collated
+    directory (`case.collated`; `mesh.collated_only`, a listing of the case directory) and
+    VER-5.21's dictionaries not read (`case.unread_dict`; the case reader's
+    `CaseConfig.unreadable`, never parsed again). VER-5.21 asks only of a case directory this
+    verdict read: a corpus sidecar's view was read by another reader when it was captured, and
+    its `unreadable` is said under "not checked" as before, not ruled on (the five
+    pisoFoam_RAS_cavity sidecars of the committed corpus record a controlDict that capture could
+    not parse). A `0/` file no solver opens as a field (`never_a_field`: a dot file, a backup by
+    name) is said, and not ruled on."""
+    from courant.case._foam_reader import never_a_field
+
+    collated = None
+    if inputs.case_dir and checks.enabled(checks.CASE_COLLATED, inputs.checks):
+        from courant.case.mesh import collated_only
+
+        collated = collated_only(inputs.case_dir)
+    unread = (tuple(sorted(f for f in _unread_named(config)
+                           if not (f.startswith("0/") and never_a_field(f.rsplit("/", 1)[-1]))))
+              if inputs.source == "case_dir"
+              and checks.enabled(checks.CASE_UNREAD_DICT, inputs.checks) else ())
+    return {"collated": collated, "unread": unread}
 
 
 @lru_cache(maxsize=1)
@@ -134,10 +171,14 @@ def _fields(case_dir: str | None, last: float | None = None, mode: str = "defaul
         # without the check (0.7.x's default) lists none and reads nothing for them, so it keeps
         # 0.7.x's document, manifest included, byte for byte.
         regions = checks.enabled(checks.READING_CHECK, mode)
+        # VER-30 (`reader.rm40_gaps`, P-REGION-FIELDS): each region's fields read, per region.
+        by_region = checks.enabled(checks.READER_RM40_GAPS, mode)
         if last is not None and checks.enabled("fields.log_time", mode):
-            data = read_fields(case_dir, fluxes=fluxes, until=last, regions=regions)
+            data = read_fields(case_dir, fluxes=fluxes, until=last, regions=regions,
+                               region_fields=by_region)
         else:
-            data = read_fields(case_dir, fluxes=fluxes, regions=regions)
+            data = read_fields(case_dir, fluxes=fluxes, regions=regions,
+                               region_fields=by_region)
         data.nu = case_nu(config)
         return data
     except Exception:                                   # noqa: BLE001
@@ -149,26 +190,64 @@ def parser_for(inputs: RunInputs, config):
     the one place (the verdict and the HTML report's chart, `html._series_from_inputs`; the
     fourth review of 0.8.0). VER-20: a multi-region log's residuals keyed by region
     (`log.regions`), foamMultiRun's prefixed lines, a `Region: fluid1 Courant Number` line read as
-    its region's whatever the name ends in (`log.regions.courant`; review of 0.7.0, A5-1)."""
+    its region's whatever the name ends in (`log.regions.courant`; review of 0.7.0, A5-1).
+    VER-30: cavitatingFoam's `phi Courant Number` line read as the step's (`reader.rm40_gaps`);
+    rhoCentralFoam's `Mean and max Courant Numbers` line read as the Courant number of the step
+    whose `Time =` follows it, a value with no `Time =` after it set aside, and a log's
+    application sections closed (`log.central_courant`, P-LOG-SECTIONS). The line is read only
+    on a run whose (fork, version) print order was read from its sources and seen on a real run
+    (the parser decides it from the pair below, `parser.central_order_read`; the reviews of
+    156e58a5 and f43006f5): on any other the switch reads it as off, and the reading check owes
+    the Courant number printed.
+
+    The (fork, version) pair `is_multi_run` takes (APL-8) is the log's own banner's
+    (`forks.read` of the log alone, which reads no file): the parser is built before the log's
+    last step, which bounds the reading of the files' headers, is known."""
     from courant.case.solvers import is_multi_run
     from courant.watcher.parser import LogParser
 
+    pair = forks.pair_of(forks.read(inputs.log_text,
+                                    deep=checks.enabled(checks.BANNER_DEPTH, inputs.checks)))
+    # VER-20: whether the log's lines carry foamMultiRun's region prefix is a reading of the
+    # log's grammar by the program that wrote it, made before any pair's tables decide anything
+    # (as `solvers.names_a_solver` is): asked outside `solvers.by_pair`, so a foamMultiRun log of a
+    # pair with no table is still read by region (T-VER-TABLES), the same whoever asks.
+    with forks.by_pair(False):
+        multirun = is_multi_run(_solver(inputs, config), pair=pair)
     return LogParser(run_id=inputs.run_id, regions=checks.enabled("log.regions", inputs.checks),
-                     multirun=is_multi_run(_solver(inputs, config)),
-                     region_courant_first=checks.enabled(checks.REGION_COURANT, inputs.checks))
+                     multirun=multirun,
+                     region_courant_first=checks.enabled(checks.REGION_COURANT, inputs.checks),
+                     phi_courant=checks.enabled(checks.READER_RM40_GAPS, inputs.checks),
+                     central_courant=checks.enabled(checks.LOG_CENTRAL_COURANT, inputs.checks),
+                     pair=pair)
 
 
-def _regions_unread(read, judged_on) -> tuple[str, ...]:
+def _regions_unread(read, judged_on, *, regions_judged: bool = False) -> tuple[str, ...]:
     """The files the run wrote under its time's region directories (`FieldData.regions_unread`,
     `_fluid_reader.region_files`: read off the disk) that no check read: less the files a check
     judged on (`judged_on`: the files each heat balance that was judged names, `Balance.files`,
     the energy-flow balance's `phi`, `T` and `U` of an open region, VER-22 (c)). Not the
     manifest's notes: a file whose bytes were read and did not parse is noted there (VER-14,
     `reads.reading`) and judged by nothing, so it stays named (the second review of 0.8.0,
-    minor 3)."""
+    minor 3). Behind `reader.rm40_gaps` the files read into the regions' field sets
+    (`FieldData.regions_read`) are judged only when the plausibility check, which reads every
+    one of them, decided (`regions_judged`); otherwise they are named too (the review of
+    T-GATE-READERS-1, major 5: read is not judged)."""
+    from courant.verification._fluid_reader import region_order
+
     listed = tuple(getattr(read, "regions_unread", None) or ())
+    held = tuple(getattr(read, "regions_read", None) or ())
+    if held and not regions_judged:
+        listed = region_order({*listed, *held})
     done = set(judged_on or ())
     return tuple(f for f in listed if f not in done)
+
+
+def _judged(trust, code: str) -> bool:
+    """Whether the check `code` decided: among the results that may decide (APL-4 has already
+    set the rest aside) and not skipped."""
+    return trust is not None and any(
+        r.check_code == code and not r.skipped for r in trust.results)
 
 
 def _shown_time(t: float) -> str:
@@ -182,7 +261,12 @@ def _field_sentences(read, last: float | None, config) -> list[str]:
     from courant.verification._fluid_reader import after
 
     out: list[str] = []
-    used = bool(getattr(read, "internal", None))
+    # VER-30 (`reader.rm40_gaps`): a region's fields read are fields the checks used; the files
+    # of a region that did not parse are said apart (`sentences.region_files_unread`).
+    by_region = bool(getattr(read, "regions", None))
+    used = bool(getattr(read, "internal", None)) or by_region
+    if by_region and read.regions_unread:
+        out.append(sentences.region_files_unread(read.regions_unread))
     if read is not None and read.unread:
         out.append(sentences.fields_unread(read.source_time, read.unread))
     elif not used and read is not None and read.regions_unread:
@@ -210,6 +294,36 @@ def _field_sentences(read, last: float | None, config) -> list[str]:
     return out
 
 
+def _mesh_limit(inputs: RunInputs) -> list[str]:
+    """TRD VER-29 (`say.limits`): when a case directory's mesh metrics were not computed because
+    `constant/polyMesh` is above a cost bound (`mesh.polymesh_limit`), the line naming the bound
+    and what was read; else nothing."""
+    if inputs.source != "case_dir" or not inputs.case_dir or \
+            not checks.enabled(checks.SAY_LIMITS, inputs.checks):
+        return []
+    from courant.case.mesh import polymesh_limit
+
+    hit = polymesh_limit(inputs.case_dir)
+    return [sentences.mesh_over_limit(hit)] if hit is not None else []
+
+
+def _checks_off(decision: Decision | None, seen: forks.SolverVersion) -> list[str]:
+    """TRD VER-29 (`say.limits`): each rule of practice the decision kept from deciding, with its
+    reason (zone 2: outside the kinds it was measured on); and, on a pair outside the measured
+    set (tier 2 or 3, D3), each that found something and so caps nothing there. Nothing
+    without a decision (`decide.applicability` off)."""
+    if decision is None:
+        return []
+    from courant.verify import kinds
+
+    out = [sentences.check_off_in_zone(i) for i in decision.abstained
+           if i.kind == kinds.PRACTICE and i.reason]
+    if seen.measured is False:
+        read = seen.label or "this fork and version"
+        out += [sentences.check_off_on_pair(a, read) for a in decision.advisories]
+    return out
+
+
 def _zero_components(fields, events, config, mode: str, last: float | None):
     """VER-16b: the velocity components the latest U shows to be zero to machine precision
     (`convergence.zero_components`) that the residual bar would judge: solved in the log's last
@@ -223,8 +337,7 @@ def _zero_components(fields, events, config, mode: str, last: float | None):
     (the review of hp6/integrate: a no-swirl run's later U set aside the stalled Uz of a rerun
     with swirl). Such a U can only add a reject, as in v0.5.0, never remove one."""
     from courant.spec.as_run import _same_time
-    from courant.verification.convergence import (
-        final_residuals, judged_on_the_bar, zero_components)
+    from courant.verification.convergence import final_residuals, judged_on_the_bar, zero_components
 
     if fields is None or last is None or not judged_on_the_bar(config, mode):
         return ()
@@ -245,7 +358,7 @@ def _zero_sentence(zero, read) -> list[str]:
     return [sentences.zero_components(zero, time)]
 
 
-def _residual_scope(events, config, inputs: RunInputs):
+def _residual_scope(events, config, inputs: RunInputs, *, pair):
     """APL-9's `convergence.ResidualScope` of the run, under `residual.flow_fields` (behind
     `--checks next`); None under the default. The solver is the one the verdict names
     (`_solver`), the phases the case reader's (`CaseConfig.phases`). No species are given: no
@@ -256,7 +369,7 @@ def _residual_scope(events, config, inputs: RunInputs):
         return None
     from courant.verification.convergence import residual_scope
 
-    return residual_scope(events, _solver(inputs, config),
+    return residual_scope(events, _solver(inputs, config), pair=pair,
                           phases=getattr(config, "phases", None))
 
 
@@ -294,6 +407,10 @@ def _judgement_sentences(events, config, mode: str, zero: tuple[str, ...],
         out.append(sentences.tolerances_unmet(judged.unmet))
     if judged.unevaluated:
         out.append(sentences.keywords_not_evaluated(judged.unevaluated))
+    if judged.unattributed:                     # APL-8, under `solvers.by_pair` only
+        out.append(sentences.control_unattributed(
+            judged.unattributed, config.solver, getattr(config, "pair", None),
+            judged.undetermined))
     return out
 
 
@@ -383,12 +500,18 @@ def decide_inputs(inputs: RunInputs) -> tuple[VerdictV2, Decision | None]:
     the decision it rests on (`policy.deciding`: what decided, what abstained and why, the
     advisories, the fingerprint); None under the default. Under `verdict.coverage` (TRD APL-5)
     the verdict states it too: its `advisories`, its `coverage` and each reason's `bar` and
-    cited criterion (`courant.verify.coverage`), which version 1 never carries."""
+    cited criterion (`courant.verify.coverage`), which version 1 never carries. Under
+    `verdict.tier` (§32) it states `run.tier` (`forks.SolverVersion.tier`, of what ADP-1 read) and the
+    zone, the coverage block's own value (`coverage.zone`), never recomputed."""
     from courant.verify import coverage
 
     v1, seen, decision, annotations = _decided(inputs)
+    tiered = checks.enabled(checks.VERDICT_TIER, inputs.checks)
+    cov = annotations.coverage if annotations is not None else None
     v2 = to_v2(v1, extracted=extracted_unconfirmed(inputs.spec), fork=seen.fork,
-               solver_version=seen.version)
+               solver_version=seen.version,
+               tier=cast("Tier | None", seen.tier) if tiered else None,
+               zone=getattr(cov, "zone", None) if tiered else None)
     return (coverage.annotate(v2, annotations) if annotations is not None else v2), decision
 
 
@@ -402,12 +525,15 @@ def _decided(inputs: RunInputs) -> tuple[Verdict, forks.SolverVersion, Decision 
                                          Annotations | None]:
     from courant.case.foamguard import guarded
 
-    if not inputs.case_dir:
-        return _verify(inputs, None)
-    with recording(inputs.case_dir) as reads, guarded(
-            checks.enabled(checks.FOAM_GUARD, inputs.checks),
-            linear=checks.enabled(checks.FOAM_LINEAR, inputs.checks)):
-        return _verify(inputs, reads)
+    # APL-8, VER-21 (amended): under `solvers.by_pair` the solver lookups within read the tables
+    # of the pair they are asked with (`forks.by_pair`); off, v2406's for every pair, as before.
+    with forks.by_pair(checks.enabled(checks.SOLVERS_BY_PAIR, inputs.checks)):
+        if not inputs.case_dir:
+            return _verify(inputs, None)
+        with recording(inputs.case_dir) as reads, guarded(
+                checks.enabled(checks.FOAM_GUARD, inputs.checks),
+                linear=checks.enabled(checks.FOAM_LINEAR, inputs.checks)):
+            return _verify(inputs, reads)
 
 
 def _manifest(inputs: RunInputs, reads: Reads | None) -> tuple[InputFile, ...]:
@@ -417,12 +543,75 @@ def _manifest(inputs: RunInputs, reads: Reads | None) -> tuple[InputFile, ...]:
     return merge(inputs.inputs, manifest(cast(str, inputs.case_dir), reads.paths()))
 
 
+def _seen(inputs: RunInputs, last: float | None) -> forks.SolverVersion:
+    """ADP-1: the run's fork and version as the verdict reads them (`forks.read`), from the log's
+    banner or the header of a file the run wrote, in no time directory later than `last`, the
+    log's last step, under next (`fields.log_time`); the one reading (`_verify`, `run_pair`).
+    Under `verdict.tier` (ADP-1 as amended, T-VER-TIER) a log text whose banners name more than
+    one pair is judged on no one install's output, so its fork and version are unread (VER-5.18);
+    a case directory's log cut to its solver section (`log.by_content`) reads that section's."""
+    return forks.read(inputs.log_text, inputs.case_dir,
+                      until=last if checks.enabled("fields.log_time", inputs.checks) else None,
+                      deep=checks.enabled(checks.BANNER_DEPTH, inputs.checks),
+                      section=checks.enabled(checks.VERDICT_TIER, inputs.checks))
+
+
+def _unrecognised_fork(inputs: RunInputs, seen: forks.SolverVersion) -> str | None:
+    """TRD ADP-3, VER-5.1's `unrecognised_log`, tier 3 (on by default, asked with `verdict.tier`,
+    so never under `--checks 0.8.0`: never a verdict from another fork's reader): the not-checked
+    line saying the log's banner names a fork whose log grammar the parser does not read
+    (`parser.reads_fork`), or None. Where the verdict's own reading (`seen`) found no banner, the
+    banner is looked for in the log's first `forks.BANNER_SCAN` characters
+    (`forks.banner(deep=True)`, the one reading), for this question only: a cluster log's banner
+    sits behind a preamble longer than `forks.LOG_HEAD`."""
+    from courant.watcher.parser import reads_fork
+
+    if not reads_fork(seen.fork):
+        return sentences.unrecognised_fork(seen.label or str(seen.fork))
+    if seen.source == forks.LOG_BANNER:
+        return None
+    fork, version = forks.from_banner(forks.banner(inputs.log_text, deep=True).text)
+    if not reads_fork(fork):
+        return sentences.unrecognised_fork(forks.label(fork, version) or str(fork))
+    return None
+
+
+def _unrecognised_share(counted: tuple[int, int], mode: str) -> str | None:
+    """TRD ADP-3, VER-5.1's `unrecognised_log` under `log.unrecognised`: the not-checked line
+    saying the parser read the time loop's lines (`counted`: read, of counted) in a share under
+    the bar (`policy.below_bar`), or None. `policy.decide` asks it after VER-5.2."""
+    read, of = counted
+    if checks.enabled(checks.LOG_UNRECOGNISED, mode) and of and policy.below_bar(read / of):
+        return sentences.unrecognised_share(read, of, policy.RECOGNISED_BAR)
+    return None
+
+
+def run_pair(inputs: RunInputs) -> forks.Pair | None:
+    """APL-8: the (fork, version) pair the verdict will read `inputs`' run as (`_seen`), its log
+    parsed as the verdict parses it (`parser_for`) for the last step that bounds the headers read.
+    For `ingest.from_case_dir`, whose case reader's solver lookups must take the verdict's pair
+    under `solvers.by_pair` when the log shows no banner (the review of T-VER-TABLES, finding 1):
+    the parse does not depend on the pair (`parser_for` asks it outside the switch)."""
+    from courant.case.config import CaseConfig
+    from courant.spec.as_run import Run
+    from courant.watcher.exitcode import verdict_exit_code
+
+    last = None
+    if policy.recognised(inputs.log_text) and inputs.log_text.strip():
+        exit_code = verdict_exit_code(inputs.log_text, inputs.exit_code, inputs.checks)
+        config = CaseConfig.from_view(inputs.config_view, read_here=inputs.source == "case_dir")
+        events = parser_for(inputs, config).parse_text(inputs.log_text, return_code=exit_code)
+        last = Run(inputs.log_text, inputs.log_name, tuple(events), exit_code=exit_code).last_time
+    return forks.pair_of(_seen(inputs, last))
+
+
 def _verify(inputs: RunInputs, reads: Reads | None
             ) -> tuple[Verdict, forks.SolverVersion, Decision | None, Annotations | None]:
     from courant import __version__
     from courant.watcher.exitcode import verdict_exit_code
 
     not_assessed: list[str] = [sentences.DISCRETISATION, sentences.VALIDATION]
+    not_assessed.extend(inputs.log_notes)               # VER-24, `log.by_content`; else none
     is_recognised = policy.recognised(inputs.log_text)
     # The caller's exit code, as read; else 0 for a log that ends in End; else None, unknown,
     # never a nonzero code nobody returned (VER-3, VER-5.16). Whose End: VER-3a, behind
@@ -458,6 +647,7 @@ def _verify(inputs: RunInputs, reads: Reads | None
             not_assessed.append(sentences.fields_not_found(fields))
     if mesh is None:
         not_assessed.append(sentences.NO_MESH)
+        not_assessed.extend(_mesh_limit(inputs))                       # VER-29, `say.limits`
     elif mesh.source is not None:                       # the aspect ratio only (RM-35 dev)
         not_assessed.append(sentences.MESH_PARTIAL)
     if _regions_checkmesh_partial(inputs, config):      # VER-3d, under `case.regions`
@@ -500,6 +690,8 @@ def _verify(inputs: RunInputs, reads: Reads | None
     reading = None
     #: The case files a check judged on, for `_regions_unread` (the heat balances' `files`).
     judged_on: set[str] = set()
+    #: TRD ADP-3: (lines read, lines counted) of the log's time loop, as the parser counted them.
+    counted = (0, 0)
     if is_recognised:
         # VER-20: a multi-region log's residuals keyed by region under `--checks next`; under
         # the default read as v0.5.0 read them, and the verdict says which.
@@ -507,6 +699,7 @@ def _verify(inputs: RunInputs, reads: Reads | None
         keyed, multirun = parser.keyed, parser.multirun_solver
         events = list(parser.parse_text(inputs.log_text, return_code=exit_code))
         first_solve_at = parser.first_solve_at
+        counted = (parser.lines_read, parser.lines_read + parser.lines_unread)
         # VER-3d (`case.regions`): the regions' own dictionaries were read from this directory.
         # "whole" when no region dictionary or 0/<region>/ was missing or unread (the review, m2).
         read = None
@@ -535,19 +728,46 @@ def _verify(inputs: RunInputs, reads: Reads | None
     # default; the policy reads only whether they are in the measured set (VER-5.10).
     # Under next (`version.banner_depth`, P-BANNER-DEPTH) the banner is looked for past a
     # cluster's preamble, in the log's first `forks.BANNER_SCAN` characters.
-    seen = forks.read(inputs.log_text, inputs.case_dir,
-                      until=last if checks.enabled("fields.log_time", inputs.checks) else None,
-                      deep=checks.enabled(checks.BANNER_DEPTH, inputs.checks))
-    version_line = forks.not_checked(seen)
+    seen = _seen(inputs, last)
+    # APL-8: the pair the solver lookups take from here on, ADP-1's reading reshaped
+    # (`forks.pair_of`); the configuration carries it to every reader it is given to
+    # (`CaseConfig.pair`, never dumped, so no view or document changes).
+    pair = forks.pair_of(seen)
+    if config is not None:
+        config = config.model_copy(update={"pair": pair})
+    # D3 (`verdict.tier`, T-VER-TIER): a tier 3 pair is said to be not supported. A log cut to
+    # its solver section names its banners where the cut is made (`ingest`, `log_notes`).
+    tiered = checks.enabled(checks.VERDICT_TIER, inputs.checks)
+    version_line = forks.not_checked(seen, tiered=tiered)
     if version_line:
         not_assessed.insert(version_at, version_line)
     read = _fields(inputs.case_dir, last, inputs.checks, config)
-    fields = read if getattr(read, "internal", None) else None
+    # VER-30 (`reader.rm40_gaps`): a case whose fields are its regions' alone is judged on them.
+    fields = read if (getattr(read, "internal", None)
+                      or getattr(read, "regions", None)) else None
     not_assessed.extend(_field_sentences(read, last, config))
+    # VER-30 (`reader.rm40_gaps`): a prescribed flow solves no momentum or pressure equation, so
+    # its log owes no residual history (VER-5.5) and the reading check no pressure or velocity;
+    # its phase fraction, the one equation it solves, is read and judged instead. Asked once,
+    # here, of the switch and of the log (a step that solved the flow says it was not
+    # prescribed); the answer is handed to every reader that asks (the review of 3498dc0f).
+    from courant.verify.reading import frozen_phase_fraction, phase_fraction, prescribed_flow
+
+    prescribed = prescribed_flow(_solver(inputs, config), pair=pair, case_dir=inputs.case_dir,
+                                 events=events, checks=inputs.checks)
+    # On a prescribed flow, the log's phase fraction lines (`reading.phase_fraction`: every one
+    # but the implicit predictor's, which the log itself shows), read once for the law, the
+    # advisory and the reading check alike. On a flow not prescribed, those
+    # of the steps the log shows frozen (no residual of the solver's pressure or velocity: v2406
+    # re-reads the switch at every outer loop, so the switch as the file ends is not asked),
+    # judged as a prescribed run's; None when no step was (the reviews of 70e0cadd and bfcff2bb).
+    advected = (phase_fraction(inputs.log_text) if prescribed is not None else
+                frozen_phase_fraction(_solver(inputs, config), pair=pair,
+                                      log_text=inputs.log_text, checks=inputs.checks))
     if is_recognised and events:
-        from courant.diagnosis.deterministic import DeterministicDiagnoser
         from courant.diagnosis.bundle import assemble_bundle
         from courant.diagnosis.checkers import CheckContext, run_all_checkers
+        from courant.diagnosis.deterministic import DeterministicDiagnoser
         from courant.verification.checks import VerifyContext
         from courant.verification.suite import verify
 
@@ -558,7 +778,7 @@ def _verify(inputs: RunInputs, reads: Reads | None
         names = tuple(c.name for c in zero)
         # APL-9 (`residual.flow_fields`, behind --checks next): the residuals that are not the
         # flow's are judged by no residual check, and those a check would have read are named.
-        scope = _residual_scope(events, config, inputs)
+        scope = _residual_scope(events, config, inputs, pair=pair)
         set_aside = scope.set_aside if scope is not None else frozenset()
         not_assessed.extend(_not_flow_sentence(scope, events))
         # Under `--checks next`: a residualControl tolerance below the target that a field did
@@ -571,9 +791,23 @@ def _verify(inputs: RunInputs, reads: Reads | None
             log_text=inputs.log_text, checks=inputs.checks, zero_components=names,
             residual_set_aside=set_aside,
             read_reynolds=_reynolds_reader(inputs, config, run),
-            read_still=_still_reader(inputs, config, run))
+            read_still=_still_reader(inputs, config, run), pair=pair,
+            # VER-32 (`cfl.first_own`): the judged section of a log written by several
+            # applications is read by a parser with these settings, asked only then.
+            new_parser=lambda: parser_for(inputs, config))
         finding_set = run_all_checkers(ctx)
         finding_set = checks.only_enabled(finding_set, inputs.checks)
+        # VER-31 (`initial_field.bound`, behind --checks next): the starting field of a run
+        # that adjusts its time step, held to the case's own boundary speeds; off, the limit
+        # under `say.limits` (VER-29). A case directory's alone: a view holds no `0/`.
+        from courant.verification.initial_field import for_verdict
+
+        bound, said = for_verdict(
+            inputs.case_dir if inputs.source == "case_dir" else None, config,
+            solver=_solver(inputs, config), mode=inputs.checks, run=run)
+        if bound is not None:
+            finding_set.add(bound)
+        not_assessed.extend(said)
         if not checks.enabled(checks.DECIDE_APPLICABILITY, inputs.checks):
             # Without the decision, a law is still asked its own condition, the decision's (one
             # implementation, `policy.held_by_own_condition`): a supersonic inlet decides nothing.
@@ -581,7 +815,7 @@ def _verify(inputs: RunInputs, reads: Reads | None
 
             kept, held = policy.held_by_own_condition(
                 list(finding_set), config=config, solver=_solver(inputs, config),
-                case_dir=inputs.case_dir, checks=inputs.checks)
+                case_dir=inputs.case_dir, checks=inputs.checks, prescribed=prescribed)
             finding_set = FindingSet(kept)
             not_assessed.extend(sentences.finding_held(code, why) for code, why in held)
         findings = list(finding_set)
@@ -611,6 +845,37 @@ def _verify(inputs: RunInputs, reads: Reads | None
             unread = fields_unread(read)
             if unread is not None:
                 trust = TrustReport.from_results(trust.run_id, [*trust.results, unread])
+        if advected is not None:    # VER-30: the law and the advisory on the phase fraction
+            from courant.verification.checks import (
+                phase_fraction_bounds,
+                phase_fraction_overshoot,
+            )
+            from courant.verification.grade import TrustReport
+            from courant.verify.reading import ISO_BOUNDING, printed_phase_fraction
+
+            printed = printed_phase_fraction(_solver(inputs, config), pair=pair)
+            overshoot = phase_fraction_overshoot(advected) if ISO_BOUNDING in printed else None
+            judged = [phase_fraction_bounds(advected, printed=printed)]
+            from courant.verify import kinds
+
+            entry = kinds.entry_for(overshoot.check_code, None) if overshoot is not None else None
+            if (checks.enabled(checks.DECIDE_APPLICABILITY, inputs.checks)
+                    or not (entry is not None and entry.advisory_only)):
+                # Under the decision, `applicability.applies` answers an advisory-only entry
+                # first: listed among the advisories, it never decides.
+                judged.append(overshoot)
+            elif not overshoot.passed:
+                # Without the decision, an advisory-only entry still: said, never graded or a
+                # reason (`kinds.Entry.advisory_only`, `applicability.ADVISORY_ONLY`; the review
+                # of 70e0cadd).
+                from courant.verify.applicability import ADVISORY_ONLY, Item
+
+                not_assessed.append(sentences.check_off_in_zone(Item(
+                    overshoot.check_code, None, kinds.PRACTICE,
+                    f"{ADVISORY_ONLY}; it found {overshoot.severity.value}: {overshoot.detail}")))
+            judged = [r for r in judged if r is not None]
+            if judged:
+                trust = TrustReport.from_results(trust.run_id, [*trust.results, *judged])
         # VER-22, behind next: a case directory's own wallHeatFlux output (a log holds none).
         if inputs.case_dir and checks.enabled(ENERGY_WALLHEATFLUX, inputs.checks):
             from courant.verification._heat_reader import read_heat
@@ -642,7 +907,8 @@ def _verify(inputs: RunInputs, reads: Reads | None
                 config=config, solver=_solver(inputs, config), log_text=inputs.log_text,
                 checks=inputs.checks, zero_components=names, laminar=ctx.laminar,
                 residual_set_aside=set_aside, case_dir=inputs.case_dir,
-                envelope_fingerprint=_envelope_fingerprint(inputs, kind()))
+                envelope_fingerprint=_envelope_fingerprint(inputs, kind()),
+                pair_measured=seen.measured, prescribed=prescribed)
             findings = list(decision.findings)
             finding_set = FindingSet(findings)
             trust = TrustReport.from_results(trust.run_id, list(decision.results))
@@ -662,15 +928,32 @@ def _verify(inputs: RunInputs, reads: Reads | None
                                    config=config, solver=_solver(inputs, config),
                                    log_text=inputs.log_text, checks=inputs.checks,
                                    case_dir=inputs.case_dir,
-                                   envelope_fingerprint=_envelope_fingerprint(inputs, kind()))
+                                   envelope_fingerprint=_envelope_fingerprint(inputs, kind()),
+                                   pair_measured=seen.measured, prescribed=prescribed)
+    # VER-5.1's `unrecognised_log` (TRD ADP-3), the lines that say why, or None: a fork whose
+    # log grammar the parser does not read (tier 3: on by default, on its banner alone, asked
+    # before VER-5.2), or, under `log.unrecognised`, a time loop read in a share under the bar
+    # (asked after VER-5.2: a crash the parser read rejects). The fork refusal is D3's tier 3,
+    # asked with `verdict.tier` (1.0.0), so `--checks 0.8.0` judges such a log as 0.8.0 did
+    # (VER-5.1 as amended 3 Dec 2026, T-REL-REVIEW policy-3).
+    fork_unread = _unrecognised_fork(inputs, seen) if tiered else None
+    share_unread = _unrecognised_share(counted, inputs.checks)
     # `findings` and `trust` are already what `decision` says may decide (APL-4).
     verdict, rule = policy.decide(is_recognised, events, findings, trust,
-                                  truncated=exit_code is None)
+                                  truncated=exit_code is None,
+                                  flow_prescribed=prescribed is not None,
+                                  unrecognised=fork_unread is not None,
+                                  under_bar=share_unread is not None)
+    unrecognised = (fork_unread or share_unread) if rule == "VER-5.1" else None
+    if prescribed is not None and not any(policy.is_residual_step(e) for e in events):
+        not_assessed.append(sentences.flow_prescribed(prescribed))
     # Whether there is a grade is the run's own rule's to say, before any specification rule
     # replaces it: a specification can say the case is the wrong problem, not that a run whose
     # end is unknown is over (VER-5.16).
     graded = trust is not None and rule not in _UNGRADED
-    if rule == "VER-5.1":
+    if rule == "VER-5.1" and unrecognised is not None:
+        not_assessed[0:0] = [sentences.UNRECOGNISED_LOG, unrecognised]
+    elif rule == "VER-5.1":
         not_assessed.insert(0, sentences.NO_OUTPUT)
     elif rule == "VER-5.16":
         not_assessed.insert(0, sentences.TRUNCATED_LOG)
@@ -689,7 +972,7 @@ def _verify(inputs: RunInputs, reads: Reads | None
                                         spec_sha256=inputs.spec_sha256 or "",
                                         locked_sha256=inputs.spec_locked_sha256,
                                         checks=inputs.checks, run=run,
-                                        kind=run_kind if inputs.case_dir else None)
+                                        kind=run_kind if inputs.case_dir else None, pair=pair)
         # SPEC-7: whether the specification binds is an input to the policy (VER-5.12), read
         # from the specification's own hashed provenance, not a label added afterwards.
         extracted = extracted_unconfirmed(inputs.spec)
@@ -710,30 +993,59 @@ def _verify(inputs: RunInputs, reads: Reads | None
         not_assessed.append(ended)
     if checks.enabled("version.unsupported", inputs.checks):     # VER-5.10 (on from 0.7.0)
         # VER-5.18 (`version.unread`, behind --checks next): an unread version is not measured.
+        # D3 (`verdict.tier`): a tier 2 or tier 3 pair is not measured either.
         verdict, rule = policy.apply_version(
             verdict, rule, seen.measured,
-            unread=checks.enabled(checks.VERSION_UNREAD, inputs.checks))
+            unread=checks.enabled(checks.VERSION_UNREAD, inputs.checks),
+            tier=seen.tier if tiered else None)
+    # VER-5.20 and VER-5.21 (TRD VER-26, VER-27), VER-15 step 5 after VER-5.10: a collated
+    # decomposition with no rank directory, a case dictionary that exists and could not be read.
+    unread_inputs = _inputs_unread(inputs, config)
+    verdict, rule = policy.apply_input(verdict, rule, **unread_inputs)
+    if rule == "VER-5.20":
+        not_assessed.append(sentences.collated_not_read(unread_inputs["collated"]))
     # The region files no check read: those the run wrote under `<time>/<region>/` less those a
     # judged check read (the energy-flow balance's phi, T and U of an open region), so "not
     # checked" and the reading check's item (e) name the same set (the reviews of 0.8.0: C4,
     # then minor 3).
-    regions_unread = _regions_unread(read, judged_on)
+    regions_unread = _regions_unread(read, judged_on,
+                                     regions_judged=_judged(trust, "bounds.plausibility"))
     if read is not None and regions_unread != read.regions_unread:
         said = sentences.fields_in_regions(read.regions_unread)
         if said in not_assessed:
             not_assessed[not_assessed.index(said)] = sentences.fields_in_regions(regions_unread)
+        # VER-30 (`reader.rm40_gaps`): the regions' files no check that decided judged.
+        said = sentences.region_files_unread(read.regions_unread) if read.regions_unread else None
+        now = sentences.region_files_unread(regions_unread) if regions_unread else None
+        if said is not None and said in not_assessed:
+            if now is not None:
+                not_assessed[not_assessed.index(said)] = now
+            else:
+                not_assessed.remove(said)
+        elif now is not None and getattr(read, "regions", None):
+            not_assessed.append(now)
     # VER-5.17 (APL-7, `reading.check`, on by default from 0.8.0), VER-15 step 5 after VER-5.10:
     # a provisional accept stands only on a complete reading of the run; zone 3 is insufficient.
+    # VER-30: the verdict's one answer of `prescribed_flow`, and the phase fraction read once
+    # (on a flow not prescribed, its frozen steps', None when no step was frozen).
+    phase = {"advected": advected}
     if checks.enabled(checks.READING_CHECK, inputs.checks) and verdict == "TRUSTWORTHY":
         from courant.verify.reading import check_reading
 
-        reading = check_reading(solver=_solver(inputs, config), events=events, config=config,
-                                log_text=inputs.log_text, exit_code=exit_code,
+        reading = check_reading(solver=_solver(inputs, config), pair=pair, events=events,
+                                config=config, log_text=inputs.log_text, exit_code=exit_code,
                                 case_dir=inputs.case_dir, scope=scope, checks=inputs.checks,
-                                regions_unread=regions_unread)
+                                regions_unread=regions_unread, prescribed=prescribed, **phase)
         verdict, rule = policy.apply_reading(verdict, rule, reading)
         if rule == "VER-5.17":
             not_assessed.append(sentences.reading_not_read(reading.missing))
+    # VER-5.19 (APL-3, APL-4 as amended; D5), after VER-5.17: in zone 2 a rule of practice that
+    # would reject inside its measured domain caps a provisional accept (`decision.caps`).
+    verdict, rule = policy.apply_practice(verdict, rule, decision)
+    if rule == "VER-5.19":
+        not_assessed.append(sentences.practice_not_measured(cast("Decision", decision).caps))
+    if checks.enabled(checks.SAY_LIMITS, inputs.checks):
+        not_assessed.extend(_checks_off(decision, seen))               # VER-29
     annotations = None
     if decision is not None and checks.enabled(checks.VERDICT_COVERAGE, inputs.checks):
         # APL-5: what the verdict rests on, stated; it decides nothing. The zone of a verdict
@@ -742,11 +1054,12 @@ def _verify(inputs: RunInputs, reads: Reads | None
         from courant.verify.reading import check_reading
 
         if reading is None:
-            reading = check_reading(solver=_solver(inputs, config), events=events,
+            reading = check_reading(solver=_solver(inputs, config), pair=pair, events=events,
                                     config=config, log_text=inputs.log_text,
                                     exit_code=exit_code, case_dir=inputs.case_dir, scope=scope,
                                     checks=inputs.checks,
-                                    regions_unread=regions_unread)
+                                    regions_unread=regions_unread, prescribed=prescribed,
+                                    **phase)
         annotations = coverage.build(decision, reading, events=events, config=config,
                                      checks=inputs.checks, zero_components=names,
                                      residual_set_aside=set_aside,
@@ -754,11 +1067,15 @@ def _verify(inputs: RunInputs, reads: Reads | None
     if trust is not None:
         not_assessed.extend(f"{r.check_name}: {_skip_detail(r, reynolds_read)}"
                             for r in trust.results if r.skipped and r.detail)
-    not_assessed.extend(limitations(findings, config))
+    not_assessed.extend(limitations(findings, config, inputs.checks))
 
     extracted = conformance is not None and extracted_unconfirmed(inputs.spec)
-    reasons = policy.order_reasons(_reasons(inputs, events, findings, trust)
-                                   + _conformance_reasons(conformance, extracted=extracted))
+    # D3 tier 3, ADP-3: a log not read as solver output (`unrecognised`) gives no reason from
+    # any reader of it, only the specification's (and, in version 2, its one insufficient
+    # reason), so no probable cause is listed from it either.
+    reasons = policy.order_reasons(
+        ([] if unrecognised is not None else _reasons(inputs, events, findings, trust))
+        + _conformance_reasons(conformance, extracted=extracted))
     causes = tuple(_cause(i + 1, code)
                    for i, code in enumerate(_listed_causes(diagnosis, reasons)))
     grade = cast("_TrustReport", trust).grade.value if graded else None   # graded => trust
@@ -771,10 +1088,16 @@ def _verify(inputs: RunInputs, reads: Reads | None
         verdict=cast("VerdictValue", verdict), rule=rule, grade=grade,   # policy's own words
         reasons=reasons, probable_causes=causes,
         not_assessed=_dedupe(not_assessed),
-        next_action=((_conformance_action(conformance, extracted=extracted)
-                      if rule in _SPEC_RULES else None)
-                     or _next_action(verdict, rule, causes, events, inputs.log_name)),
-        stats=_stats(events, findings),
+        # GATE-16 (`say.actions`): one registry sentence per reason; else 0.8.0's next action.
+        next_action=((_said_actions(verdict, rule, reasons, conformance, seen, extracted,
+                                    not_assessed)
+                      if checks.enabled(checks.SAY_ACTIONS, inputs.checks) else None)
+                     or (_conformance_action(conformance, extracted=extracted)
+                         if rule in _SPEC_RULES else None)
+                     or _next_action(verdict, rule, causes, events, inputs.log_name,
+                                     not_assessed)),
+        # D3 tier 3, ADP-3: nor any count a reader of a log not read made of it.
+        stats=_stats((), ()) if unrecognised is not None else _stats(events, findings),
         convergence=convergence,
         conformance=conformance,
     ), seen, decision, annotations)
@@ -829,11 +1152,16 @@ def _envelope_fingerprint(inputs: RunInputs, kind):
 _UNGRADED = frozenset({"VER-5.1", "VER-5.5", "VER-5.15", "VER-5.16"})
 
 
-def limitation(finding, config=None) -> str:
+def limitation(finding, config=None, mode: str = "default") -> str:
     """The not-assessed sentence of a finding that reports Courant's own inability to read an
     input (`policy.READER_LIMITATIONS`), in `courant verify` and `courant preflight` alike. For
     `case.unread_value`, the local sentence that quotes what the case wrote (TRD VER-3b); its
-    finding says it in fixed vocabulary."""
+    finding says it in fixed vocabulary. For `case.unreadable_dict` under `case.unread_dict`
+    (`mode`, TRD VER-27), VER-5.21's line, which names each file and why in plain words."""
+    if finding.id == "case.unreadable_dict" and checks.enabled(checks.CASE_UNREAD_DICT, mode):
+        named = _unread_named(config)
+        if named:
+            return sentences.unread_dictionaries(named)
     if finding.id == "case.unread_value":
         from courant.diagnosis.checkers import unread_values_sentence
 
@@ -1111,28 +1439,44 @@ def _cause(rank: int, code: str) -> ProbableCause:
 _UNMEASURED_ACTION = ("The gate's error rates were not measured on this run's OpenFOAM fork or "
                       "version (see 'Not checked'): review the result by hand, or re-run the case "
                       "on a measured version.")
-#: VER-5.18's next action: the version was not read (the not-checked line says why).
-_UNREAD_ACTION = ("Courant could not read which OpenFOAM fork and version solved this run (see "
-                  "'Not checked'): verify the solver log with the banner the solver printed at "
-                  "its start, or review the result by hand.")
+#: VER-5.18's next action: the version was not read (the not-checked line says why). The text is
+#: also the registry's sentence for its code (`sentences.NEXT_ACTION`, one place).
+_UNREAD_ACTION = sentences.NEXT_ACTION["unread_version"]
+#: VER-5.19's next action (D5): the findings are named in the reason and under 'Not checked'.
+_PRACTICE_ACTION = sentences.NEXT_ACTION["practice_unmeasured"]
+#: VER-5.20's and VER-5.21's (TRD VER-26, VER-27): the directory and the dictionaries are named in
+#: the reason and under 'Not checked'.
+_COLLATED_ACTION = sentences.NEXT_ACTION["collated_decomposition"]
+_DICTIONARY_ACTION = sentences.NEXT_ACTION["dictionary_unread"]
 
 
-def _next_action(verdict: str, rule: str, causes, events, log_name: str) -> str | None:
+def _next_action(verdict: str, rule: str, causes, events, log_name: str,
+                 not_assessed=()) -> str | None:
+    """0.8.0's next action of a non-accept. VER-5.1's follows its code (`sentences.
+    insufficient_for`, read from the not-checked lines as the reason's code is): a log given and
+    not read as solver output (`unrecognised_log`, TRD ADP-3) has its own sentence."""
     if verdict == "TRUSTWORTHY":
         return None
     if rule == "VER-5.10":
         return _UNMEASURED_ACTION
+    if rule == "VER-5.19":
+        return _PRACTICE_ACTION
     if rule == "VER-5.18":
         return _UNREAD_ACTION
+    if rule == "VER-5.20":
+        return _COLLATED_ACTION
+    if rule == "VER-5.21":
+        return _DICTIONARY_ACTION
     if rule == "VER-5.17":
         return ("Courant did not read this run whole (see what was not checked); judge it by "
                 "its own log and fields, or verify a run of a solver Courant reads.")
     if rule == "VER-5.16":
-        return (f"{log_name} stops before the solver's End. If the run is still going, verify it "
-                "once it has finished; if it has finished, verify its whole log.")
+        return f"{log_name} stops before the solver's End. {sentences.NEXT_ACTION['truncated_log']}"
+    if verdict == "NOT_ASSESSABLE" and rule == "VER-5.1" \
+            and sentences.insufficient_for(rule, not_assessed).name == "unrecognised_log":
+        return sentences.NEXT_ACTION["unrecognised_log"]
     if verdict == "NOT_ASSESSABLE":
-        return ("Point Courant at the solver log (log.<solver>) of a completed or "
-                "running case.")
+        return sentences.NEXT_ACTION["no_output"]
     if causes:
         entry = _kb().get(causes[0].code)
         if entry is not None and entry.canonical_fixes:
@@ -1141,6 +1485,57 @@ def _next_action(verdict: str, rule: str, causes, events, log_name: str) -> str 
         return (f"The run did not complete. Read the fatal error in {log_name} and correct "
                 "the setup before re-running.")
     return "Review the reasons above before using this result."
+
+
+def _cited_codes(verdict: str, rule: str, reasons, not_assessed=()) -> list[str]:
+    """The distinct codes a verdict cites, in the order `courant.verdict/2` lists its reasons
+    (`verdict2.to_v2`): the conformance reasons, then an insufficient verdict's one closed code
+    (GATE-4), then the rest."""
+    lead = sum(1 for _ in itertools.takewhile(lambda r: r.kind == "conformance", reasons))
+    cited = [r.code for r in reasons[:lead]]
+    if verdict == "NOT_ASSESSABLE":
+        cited.append(sentences.insufficient_for(rule, not_assessed).code)
+    cited += [r.code for r in reasons[lead:]]
+    return list(dict.fromkeys(cited))
+
+
+def _tier2_conform(conformance) -> str:
+    """The tier 2 answer's count of the specification (D3: "N of N named values conform"), or
+    nothing without one."""
+    if conformance is None:
+        return ""
+    good = sum(1 for i in conformance.items if i.conforms is True)
+    return f"; with the specification, {good} of {len(conformance.items)} named values conform"
+
+
+def _said_actions(verdict: str, rule: str, reasons, conformance,
+                  seen: forks.SolverVersion, extracted: bool = False,
+                  not_assessed=()) -> str | None:
+    """GATE-16 (`say.actions`): a non-accept's next action, one sentence per distinct code it
+    cites, from the one registry (`courant.verify.codes`), each said once, in the reasons'
+    order; None for an accept, or when no code cited has a sentence (the caller then gives
+    0.8.0's next action). `unsupported_version`'s is D3's tier 2 answer, filled with the pair
+    read and the measured set. The only verdict path that reads the registry.
+
+    With `extracted` (a specification a model extracted and nobody confirmed, SPEC-7) a
+    mismatch's `conformance.<item>` sentence is not said: that specification binds nothing, so
+    it never asks the case to change; `spec_extracted_mismatch`'s asks to review and confirm it,
+    as `_conformance_action` does."""
+    if verdict == "TRUSTWORTHY":
+        return None
+    from courant.verify import codes
+
+    values = {"read": seen.label or codes.ACTION_VALUES["read"],
+              "measured": forks.measured_label(), "conform": _tier2_conform(conformance)}
+    said: list[str] = []
+    for code in _cited_codes(verdict, rule, reasons, not_assessed):
+        entry = codes.lookup(code)
+        if extracted and entry is not None and entry.id == "conformance.<item>":
+            continue
+        text = entry.say(**values) if entry is not None else None
+        if text and text not in said:
+            said.append(text)
+    return " ".join(said) or None
 
 
 def _stats(events, findings) -> Stats:

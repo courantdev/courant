@@ -1,0 +1,157 @@
+{
+ "basis": "validity",
+ "convergence": {
+  "binding_monitor": null,
+  "change_after_stop": null,
+  "change_counts": null,
+  "change_fraction": null,
+  "converged_at_step": null,
+  "enters_verdict": false,
+  "messages": [
+   "No engineering monitor was found in this case, so convergence of the answer could not be assessed. Residual behaviour is reported below and is not a substitute. The paths searched were: postProcessing."
+  ],
+  "monitors_assessed": 0,
+  "monitors_found": 0,
+  "regime": "steady",
+  "status": "NOT_ASSESSABLE",
+  "steps_total": null,
+  "wasted_core_hours": null,
+  "wasted_fraction": null,
+  "wasted_steps": null,
+  "wasted_wall_clock_s": null
+ },
+ "grade": "A",
+ "next_action": "Courant did not read this run whole (see what was not checked); judge it by its own log and fields, or verify a run of a solver Courant reads.",
+ "not_assessed": [
+  "Mesh quality metrics were not available: no log.checkMesh was found.",
+  "Discretisation error was not quantified: a single mesh was supplied.",
+  "Accuracy against a reference was not assessed: no reference data was supplied.",
+  "Convergence of the answer was not assessed: no engineering monitor (function-object output under postProcessing/) was found.",
+  "Field values physically plausible: no internal fields",
+  "Flow regime matches turbulence modeling: not implemented (Courant derives no length scale for a Reynolds number from the case)",
+  "Global continuity (mass) balance: no continuity data",
+  "Near-wall y+ compatible with wall treatment: not implemented (Courant reads no y+, neither a yPlus field nor the yPlus function object's output)",
+  "Net boundary mass flux ~ 0: no field flux data",
+  "Not read, so the run is not accepted: the fields the run wrote under its regions, read by no check: 20000/solid/T.gz, 20000/solid/jouleHeatingSource:V.gz, 20000/solid/jouleHeatingSource:sigma.gz, 20000/solid/p.gz.",
+  "Solution fields were not read: the run wrote them under its regions' time directories (20000/solid/T.gz, 20000/solid/jouleHeatingSource:V.gz, 20000/solid/jouleHeatingSource:sigma.gz, 20000/solid/p.gz were read by no check), and the field checks read a time directory's own fields, not a region's.",
+  "This is a multi-region log: each residual was read under the region the log names for it (field@region). Each region's fvSchemes and fvSolution (system/<region>/), its thermophysical model (constant/<region>/thermophysicalProperties) and its start fields (0/<region>/: the boundary conditions, and the fields its solver must read) were read, in place of the top level's; its turbulence dictionary was not.",
+  "Viscosity was not checked against a fluid's range: no viscosity the check reads was found in constant/transportProperties or constant/thermophysicalProperties.",
+  "No specification given: conformance to the task was not assessed."
+ ],
+ "probable_causes": [],
+ "reasons": [
+  {
+   "code": "insufficient.reading_incomplete",
+   "input": "solver log, the solver tables and system/fvSolution",
+   "kind": "insufficient",
+   "log_offset": null,
+   "method": "reading check: the solver, its pressure, velocity and energy residuals, the time loop and its end, the Courant number (APL-7)",
+   "severity": "major",
+   "summary": "Courant's reading of this run is incomplete, so it cannot be accepted on what was read.",
+   "threshold": null,
+   "value": "the fields the run wrote under its regions, read by no check: 20000/solid/T.gz, 20000/solid/jouleHeatingSource:V.gz, 20000/solid/jouleHeatingSource:sigma.gz, 20000/solid/p.gz"
+  }
+ ],
+ "rule": "VER-5.17",
+ "run": {
+  "fork": "esi",
+  "id": "heatTransfer--chtMultiRegionSimpleFoam--jouleHeatingSolid",
+  "inputs": [
+   {
+    "bytes": 399,
+    "path": "0/solid/T.gz",
+    "sha256": "62e89c2fe819845855f3b3ac114901236f928fe401095dbf26c65c92d7e435ad"
+   },
+   {
+    "bytes": 422,
+    "path": "0/solid/jouleHeatingSource:V.gz",
+    "sha256": "7090f0a75b80ed417006c38f4a80f5ff49b54602119998ef90e434f98fa237d9"
+   },
+   {
+    "bytes": 410,
+    "path": "0/solid/jouleHeatingSource:sigma.gz",
+    "sha256": "c22421f3dfc052e2034cf1d6085027774cba65b5183a58c6c0927a5049e38335"
+   },
+   {
+    "bytes": 373,
+    "path": "0/solid/p.gz",
+    "sha256": "58cab4336d63115913b330a7cd790810074562dbc8d36dd23975c961505367af"
+   },
+   {
+    "bytes": 909,
+    "path": "constant/g",
+    "sha256": "6231a2b1a2d8dce58868cfe88f61e0b79a4c9c0fedc9f6dc88bb273ac406173c"
+   },
+   {
+    "bytes": 890,
+    "path": "constant/regionProperties",
+    "sha256": "212647113ed31a14295e4fb7264875407a2448e7f6a83bbc0e70aa44f31fad19"
+   },
+   {
+    "bytes": 1534,
+    "path": "constant/solid/polyMesh/boundary",
+    "sha256": "3e8d64e6429ff8665f3f14911e4883584857bd5ce697568788e82914e17953c2"
+   },
+   {
+    "bytes": 1320,
+    "path": "constant/solid/thermophysicalProperties",
+    "sha256": "f6f66d642ab42552ad39b88efcd2b94c5cbf1df0b342616c93fa248d0167328c"
+   },
+   {
+    "bytes": 146,
+    "path": "log.Allrun.gz",
+    "sha256": "29beecf58421c0c49560f9f1a3e10340980888d6a9aedc3ff5323c7bfa369021"
+   },
+   {
+    "bytes": 991,
+    "path": "log.blockMesh.solid.gz",
+    "sha256": "65538bd59a8c62afcfa574722ddb8dde51318054bdf1a0c364192333aa6b5ecd"
+   },
+   {
+    "bytes": 553384,
+    "path": "log.chtMultiRegionSimpleFoam.gz",
+    "sha256": "8e49bd56c2680e0e76211e181fd168c0b10294d9ec191dff527d3aaf8d1d7895"
+   },
+   {
+    "bytes": 1794,
+    "path": "system/controlDict",
+    "sha256": "e09149288bd10dcaa600c1fc018e4a70c9ef9bc76b602e90c99c5fbf312b82a2"
+   },
+   {
+    "bytes": 847,
+    "path": "system/fvSolution",
+    "sha256": "699e76d1f5b59b9460cf8abacf7a977188fb3395f3a5e030293d5f04aa1fc231"
+   },
+   {
+    "bytes": 1242,
+    "path": "system/solid/fvSchemes",
+    "sha256": "8be252cc7fcd94740c1eb10c96d565c86c453885043e6a08e671b72fdc87c9a3"
+   },
+   {
+    "bytes": 1263,
+    "path": "system/solid/fvSolution",
+    "sha256": "58d7f1a48faf76ed7e8863bf22601bffd54ca18ef87478d4680af806c88c21ae"
+   }
+  ],
+  "solver": "chtMultiRegionSimpleFoam",
+  "solver_version": "v2406",
+  "source": "case_dir"
+ },
+ "schema": "courant.verdict/2",
+ "stats": {
+  "crashes": 0,
+  "divergences": 0,
+  "events": 20000,
+  "findings_by_severity": {
+   "critical": 0,
+   "info": 0,
+   "warn": 0
+  },
+  "residual_steps": 20000
+ },
+ "tool": {
+  "name": "courant",
+  "version": "VERSION"
+ },
+ "verdict": "insufficient"
+}

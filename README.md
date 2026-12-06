@@ -12,11 +12,28 @@ and the method, with the threshold and the value wherever its check has one. Det
 model is in the verdict's path. Courant never edits a case, never runs a solver, and its checks
 never use the network.
 
+Install it on Linux or macOS with no account and no Python:
+`curl -fsSL https://github.com/courantdev/courant/releases/latest/download/install.sh | sh`.
+With Python 3.11 or 3.12, pipx, uvx and pip work too
+([every route](https://github.com/courantdev/courant/blob/main/docs/INSTALL.md)).
+
+<!-- measured:begin -->
+Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2406 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
+<!-- measured:end -->
+([Supported versions](https://github.com/courantdev/courant/blob/main/docs/VERSIONS.md))
+
+What it does not do: it does not judge another solver's output, quantify discretisation error
+from a single mesh, compare a result with an experiment, or accept a run on an OpenFOAM version
+it reads and has not measured, nor one whose version it cannot read. It needs no account and sends nothing.
+
 **[courant.dev](https://courant.dev)** &middot;
+[Documentation](#documentation) &middot;
 [Results](https://github.com/courantdev/courant/blob/main/RESULTS.md) &middot;
-[Getting started](https://github.com/courantdev/courant/blob/main/docs/GETTING-STARTED.md) &middot;
+[Quickstart](https://github.com/courantdev/courant/blob/main/docs/QUICKSTART.md) &middot;
 [PyPI: courant-dev](https://pypi.org/project/courant-dev/) &middot;
 [Releases](https://github.com/courantdev/courant/releases)
+
+## What it catches
 
 ![Two real OpenFOAM runs of the pitzDaily tutorial, their residuals arriving iteration by iteration. Both end with exit 0. Courant accepts run A and rejects run B, with its rule and its first reason.](https://raw.githubusercontent.com/courantdev/courant/main/docs/media/verdicts.gif)
 
@@ -27,8 +44,6 @@ iterations capped at 5 (`maxIter 5`). The solver ends both with
 `End`, exit 0. Their residuals are read by the parser the verdict uses, and the verdicts are
 `courant verify --json` on the same two files: A is accepted (rule VER-5.6); B is rejected
 (rule VER-5.4), first reason `residual.not_converged`.</sub>
-
-## What it catches
 
 Every figure is drawn from real solver output and Courant's own verdicts, and its numbers are
 the published ones, under [Benchmarks](#benchmarks) and in
@@ -58,7 +73,7 @@ full size.
 
 <!-- docs-skip: installs from the package index, which CI does not reach -->
 ```bash
-pip install 'courant-dev[mcp]'      # Python 3.11 or later; the command is `courant`
+pip install 'courant-dev[mcp]'      # Python 3.11 or 3.12; the command is `courant`
 ```
 
 The distribution is named `courant-dev` (PyPI's `courant` is an unrelated project); the import
@@ -81,6 +96,11 @@ Linux with neither, it says that only the checksum was checked and how to check 
 hand; `COURANT_REQUIRE_SIGNATURE=1` makes it refuse instead.
 `courant update` installs nothing unless the signature verifies against the key built into the
 binary.
+
+Every route (the installer, pipx, uvx, pip into a new virtual environment, and one for a machine
+with no network), what each needs on the machine, and the four binaries a release builds:
+[Install](https://github.com/courantdev/courant/blob/main/docs/INSTALL.md). Windows is not
+tested.
 
 ## Try it offline
 
@@ -126,6 +146,12 @@ PROBABLE CAUSES
   1  NUM.CFL_VIOLATION — Courant number too high
   2  NUM.MISSING_ADJUSTABLE_DT — Fixed dt without adjustableRunTime
 
+COVERAGE
+  Rejected (VER-5.3): 7 checks decided and 0 abstained, applicability not assessed: no case directory.
+  - Zone: none, applicability not assessed: no case directory.
+  - Case: read from a stored view with no case directory, so not fingerprinted.
+  - Decided: cfl.max@default, cfl.climbing, stability.divergence, completion.crash, convergence.residual@stability, conservation.continuity, bounds.turbulence.
+
 NOT CHECKED
   - Solution fields were not read: no time directory with fields was found.
   - Discretisation error was not quantified: a single mesh was supplied.
@@ -136,7 +162,7 @@ NOT CHECKED
   - Net boundary mass flux ~ 0: no field flux data
   - No specification given: conformance to the task was not assessed.
 
-NEXT  Suggested, not applied: Reduce deltaT in controlDict
+NEXT  Lower the Courant number: a smaller deltaT, or adjustTimeStep yes with a maxCo the case meets, in system/controlDict, then re-run. Run the case longer (a later endTime) or improve its convergence (relaxation factors, mesh, linear solver settings) until each field meets its bar, then re-verify. Let the time step fall as the flow speeds up (adjustTimeStep yes with a maxCo in system/controlDict), or set a smaller deltaT, then re-run.
 ```
 
 The solver exited normally on this run. The verdict says why it cannot be accepted, and what was
@@ -183,8 +209,9 @@ it:
   file outside it, lists other files than its verdict read, leaves out the sidecar the root holds
   for its log, judges a case directory by its log alone, or carries another specification than
   the one `--spec-sha256` names, is refused.
-- `tests/integration/test_docs_commands.py`: every `bash` block in this README and in Getting
-  started runs, offline, on the demo data, with the exit code it documents.
+- `tests/integration/test_docs_commands.py`: every `bash` block on every page of the
+  documentation, this README included, runs, offline, on the demo data and on a real run of
+  each measured OpenFOAM version, with the exit code it documents.
 
 ## Use it from an agent
 
@@ -202,29 +229,44 @@ For Claude Code that is one command:
 claude mcp add courant -- courant mcp --root ~/runs
 ```
 
-The server offers six read-only tools: `verify_run`, `score_agent_output`, `check_convergence`,
-`explain_code`, `list_failure_modes` and `verifier_certification`. `score_agent_output` is
+The server offers ten read-only tools: `verify_run`, `score_agent_output`, `check_convergence`,
+`preflight`, `spec_check`, `draft_spec`, `explain_code`, `list_failure_modes`,
+`verifier_certification` and `version`. The transport is stdio, and a network transport is not
+offered. `score_agent_output` is
 advice to the agent before it reports, not a certification: given the task specification and
 whether the agent is about to report success, it returns the verdict and whether the run is a
 *silent error* (it executed, the agent would report success, and the gate rejects it).
+`--print-config --client` prints the configuration for Claude Code, Codex or Cursor:
+[MCP](https://github.com/courantdev/courant/blob/main/docs/MCP.md).
 
 ## In CI: the GitHub Action
 
-[`courant-gate`](https://github.com/courantdev/courant/tree/main/.github/actions/courant-gate)
-verifies the runs a repository names, writes one summary row per run and one evidence pack per
-run, and fails the check unless every run is accepted. Its logic is `courant gate`, which runs
-the same way on any CI system.
+The Action verifies the runs a repository names, writes one summary row per run and one
+evidence pack per run, and fails the check unless every run is accepted. Its logic is `courant
+gate`, which runs the same way on any CI system. From 1.0.0 it has a repository of its own, with a
+`v1` tag that moves to each 1.x release:
 
 ```yaml
-- uses: courantdev/courant/.github/actions/courant-gate@v0.8.0
+- uses: courantdev/courant-action@v1
   with:
+    paths: runs/*
+```
+
+It also lives in this repository as
+[`courant-gate`](https://github.com/courantdev/courant/tree/main/.github/actions/courant-gate),
+pinned to a release by its tag and by `courant-version` (whose default there is `latest`):
+
+```yaml
+- uses: courantdev/courant/.github/actions/courant-gate@v1.0.0
+  with:
+    courant-version: 1.0.0
     paths: runs/*.log.gz
     spec: task/spec.json
     spec-sha256: ${{ vars.TASK_SPEC_SHA256 }}
 ```
 
 Without the Action, `courant verify --batch runs/ --junit courant.xml` writes one JUnit test per
-run, which any CI system shows.
+run, which any CI system shows. Inputs, outputs and pinning by commit: [the Action](https://github.com/courantdev/courant/blob/main/docs/ACTION.md).
 
 ## Commands
 
@@ -240,10 +282,34 @@ run, which any CI system shows.
 | `courant precheck <dir>` | One offline archive of a folder's evidence packs and a summary, to send instead of the cases: no log, deck, mesh or field file unless `--include-logs`, run names replaced with `--redact-paths`. `--check` verifies an archive you received |
 | `courant test run --judge …` | The Courant Test: score a judge on real OpenFOAM runs. A model judge (`llm:`) stops with exit 3 and contacts nothing until that model is measured for judging (see NETWORK.md) |
 | `courant mcp` | The same tools for any AI agent over MCP, read-only and confined to the directories named; `score_agent_output` tells an agent, before it reports, whether its run is a silent error |
-| `courant doctor`, `courant update`, `courant version` | Diagnostics and a support bundle you send yourself; a signed update of the binary |
+| `courant report <pack or archive>` | The Verification Report of checked evidence: one HTML file and its Markdown |
+| `courant explain <code>` | What a code in a verdict means, what to change and what is not checked; `courant explain exit` for every exit code |
+| `courant history` | The verdicts recorded with `--record`, and one static page that links them. Local files only |
+| `courant doctor [case]` | What Courant needs on this machine (Python, `PATH`, the install route, the MCP extra, the supported versions) and, given a case, the version, tier and zone it reads there; a support bundle you send yourself |
+| `courant update`, `courant version` | A signed update of the binary; the version |
 
-Start with
-[GETTING-STARTED.md](https://github.com/courantdev/courant/blob/main/docs/GETTING-STARTED.md).
+Start with the [Quickstart](https://github.com/courantdev/courant/blob/main/docs/QUICKSTART.md) on your own case, or
+[GETTING-STARTED.md](https://github.com/courantdev/courant/blob/main/docs/GETTING-STARTED.md) for every command.
+
+## Documentation
+
+| Page | What it says |
+|---|---|
+| [Install](https://github.com/courantdev/courant/blob/main/docs/INSTALL.md) | Every route, what each needs, the offline route, the platforms |
+| [Quickstart](https://github.com/courantdev/courant/blob/main/docs/QUICKSTART.md) | Your own case in the first hour: doctor, preflight, verify with its evidence, the report, a task specification, the pre-check |
+| [Getting started](https://github.com/courantdev/courant/blob/main/docs/GETTING-STARTED.md) | Every command, with its outputs and exit codes |
+| [Supported versions](https://github.com/courantdev/courant/blob/main/docs/VERSIONS.md) | The OpenFOAM forks and versions, their tiers, generated from the package's table |
+| [What is checked](https://github.com/courantdev/courant/blob/main/docs/CHECKS.md) | Laws, contracts and rules of practice; the three zones; what is never checked |
+| [What it can name](https://github.com/courantdev/courant/blob/main/docs/COVERAGE.md) | The failure modes, and which are named on real solver output |
+| [Troubleshooting](https://github.com/courantdev/courant/blob/main/docs/TROUBLESHOOTING.md) | Every exit 4 and what to do; `courant explain` for every code a verdict cites |
+| [The codes](https://github.com/courantdev/courant/blob/main/docs/CODES.md) | Every code a verdict cites: what it means, what to change, what is not checked; the exit codes |
+| [Stability](https://github.com/courantdev/courant/blob/main/docs/STABILITY.md) | What 1.x keeps: the frozen documents, commands and exit codes, and how each may grow |
+| [MCP](https://github.com/courantdev/courant/blob/main/docs/MCP.md) | The agent tools, and each client's configuration |
+| [The Action](https://github.com/courantdev/courant/blob/main/docs/ACTION.md) | Courant in a GitHub workflow: inputs, outputs, pinning |
+| [Configuration](https://github.com/courantdev/courant/blob/main/docs/CONFIG.md) | `courant.toml` and the environment variables |
+| [Network](https://github.com/courantdev/courant/blob/main/docs/NETWORK.md) | The commands that contact something, and what each contacts |
+| [Changelog](https://github.com/courantdev/courant/blob/main/CHANGELOG.md) | What changed, release by release |
+| [A wrong verdict](https://github.com/courantdev/courant/blob/main/docs/WRONG-VERDICT.md) | How to tell us, what to attach, the security route, paid help |
 
 ## Configuration and the network
 
@@ -307,14 +373,20 @@ the rates that ship with each version):
   (their `residualControl` removed), 1,023 of 1,999 iterations (51.2%, pitzDaily) and 547 of
   999 (54.8%, T3A) came after the monitored answer settled.
 - **Reproducible:** evidence packs re-derive byte for byte, 31 of 31.
-- **Beside frontier models:** on the same 420 real runs, given the task's specification, Courant
-  accepted 0 of 264 wrong runs; Claude Opus 5.5 accepted 69 of 264, Claude Sonnet 5.5 76 of 263
-  and Claude Haiku 5.5 52 of 249. Courant rejected 10 of 140 right runs.
-- **At scale:** on 1,827 real runs, 0 of 609 faulted and 0 of 609 wrong-problem runs were
-  accepted with the task's specification.
+- **Healthy shipped tutorials:** on healthy OpenFOAM v2406 tutorials run unmodified, the 1.0.0
+  default rejected 3 of 47 (95% upper bound 17.16%, against a pre-registered bar under 10%:
+  not met) and did not accept 31 of 47.
+- **Beside frontier models** (gate version 2, development commits, not a release): on the same
+  420 real runs, given the task's specification, Courant accepted 0 of 264 wrong runs; Claude
+  Opus 5.5 accepted 69 of 264, Claude Sonnet 5.5 76 of 263 and Claude Haiku 5.5 52 of 249.
+  Courant rejected 10 of 140 right runs.
+- **At scale** (gate version 2, development commits, not a release): on 1,827 real runs, 0 of
+  609 faulted and 0 of 609 wrong-problem runs were accepted with the task's specification.
 
-Every figure, its interval and its pre-registered bar, including the two that missed (faulted
-runs accepted blind, 3 of 609; right runs rejected, 34 of 609), are in
+The figures above from pre-registered studies, each with its interval and its bar, including
+those that missed (faulted runs accepted blind, 3 of 609; right runs rejected, 34 of 609; the
+shipped tutorials Courant was never built on; the 1.0.0 healthy-run bar, 3 of 47 rejected), are
+in
 [RESULTS.md](https://github.com/courantdev/courant/blob/main/RESULTS.md).
 
 "Certified" here means measured against a real solver, with the error rate published. It is not
@@ -344,7 +416,7 @@ certification/     the real OpenFOAM v2406 runs the gate is measured on
 tests/             unit, integration and robustness tests, all offline
 packaging/         the single-file binary, the installer, the hashed release locks
 .github/           the courant-gate Action and the CI and release workflows
-docs/              Getting started, NETWORK.md, COVERAGE.md, and these figures (docs/media/)
+docs/              the user documents (Documentation, above), and these figures (docs/media/)
 ```
 
 ## Development
@@ -366,6 +438,11 @@ repository or by email to hello@courant.dev. A verdict a crafted input can turn 
 command that reads outside the directories it was given or opens a connection that is not its
 purpose, and a release whose signature check can be bypassed all count. See
 [SECURITY.md](https://github.com/courantdev/courant/blob/main/SECURITY.md).
+
+A verdict you believe is wrong: open an issue at https://github.com/courantdev/courant/issues or
+write to hello@courant.dev with the evidence pack (`courant verify <case> --pack DIR`, which holds
+no case file) and the output of `courant version` ([A wrong verdict](https://github.com/courantdev/courant/blob/main/docs/WRONG-VERDICT.md)).
+Paid help on your own cases: write to hello@courant.dev. None of it needs an account.
 
 ## License
 

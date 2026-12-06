@@ -62,6 +62,11 @@ MESH_PARTIAL = ("Mesh quality was read from constant/polyMesh for the cell aspec
                 "checkMesh output was found, so skewness, non-orthogonality and negative volumes "
                 "were not checked.")
 NO_CONFIG = "No readable case configuration was found (system/, constant/)."
+#: Under `decide.applicability` (D5): the next action when a rule of practice not measured on
+#: this kind of case found something in the setup (named under "not checked before the run").
+PRACTICE_ACTION = ("A rule of practice not measured on this kind of case found something in the "
+                   "setup (see what was not checked): review each finding named against this "
+                   "case before spending compute on it.")
 
 
 def needs_the_run(checks: str = "default") -> str:
@@ -115,8 +120,10 @@ def _found(config, mesh, checks: str) -> list:
 
     if config is None:
         return []
+    # Before the solve: no log, so no (fork, version) read (APL-8).
     return list(run_all_checkers(CheckContext(run_id="preflight", events=[], config=config,
-                                              mesh=mesh, log_text="", checks=checks),
+                                              mesh=mesh, log_text="", checks=checks,
+                                              pair=None),
                                  checkers=_checkers()))
 
 
@@ -197,9 +204,9 @@ def _views(run_id: str, config_view: dict | None, mesh_view: dict | None,
     from courant import __version__
     from courant.case.config import CaseConfig
     from courant.case.mesh import MeshQuality
+    from courant.verify import sentences
     from courant.verify.checks import DECIDE_APPLICABILITY, enabled
     from courant.verify.pipeline import _finding_input, _kb, limitations
-    from courant.verify import sentences
     from courant.verify.sentences import (
         fields_not_found,
         is_field,
@@ -219,7 +226,7 @@ def _views(run_id: str, config_view: dict | None, mesh_view: dict | None,
     tool = ToolInfo(version=__version__, checks="next" if checks == "next" else None,
                     foamlib=not_linear(enabled(FOAM_LINEAR, checks)))
     every = _found(config, mesh, checks)
-    unread = limitations(every, config)         # what could not be read, as verify says
+    unread = limitations(every, config, checks)  # what could not be read, as verify says
     if config is None or config.nothing_read():   # PRE-1: no case dictionary was read at all
         return Preflight(tool=tool, run=run, verdict="NOT_ASSESSABLE", reasons=(),
                          probable_causes=(), not_checked=(NO_CONFIG, *unread, needs_the_run(checks)),
@@ -272,6 +279,15 @@ def _views(run_id: str, config_view: dict | None, mesh_view: dict | None,
     verdict: PreflightValue = "SETUP_FAULT" if reasons else "NO_SETUP_FAULT_FOUND"
     if reasons and action is None:
         action = "Correct the setup above before spending compute on this run."
+    # VER-5.19 (APL-3, APL-4 as amended; D5): a setup finding of a rule of practice the envelope
+    # kept from deciding (`decision.caps`) is no setup fault: the verdict stays
+    # NO_SETUP_FAULT_FOUND (NOT_ASSESSABLE means no readable configuration only, PRE-1), and the
+    # finding is named under what was not checked.
+    capped = tuple(c for c in (decision.caps if decision is not None else ())
+                   if c.code in SETUP_FINDINGS)
+    if not reasons and capped:
+        not_checked.append(sentences.practice_not_measured(capped))
+        action = PRACTICE_ACTION
     return Preflight(tool=tool, run=run, verdict=verdict, reasons=reasons,
                      probable_causes=causes, not_checked=tuple(not_checked),
                      next_action=action), decision
@@ -321,10 +337,11 @@ def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str 
         FOAM_LINEAR,
         enabled,
     )
-    from courant.verify.ingest import InputError, read_sidecar
+    from courant.verify.ingest import InputError, read_sidecar, refuse_path
 
     enabled("", checks)                                 # refuse an unknown mode first
 
+    refuse_path(path, checks)                           # VER-25: a Windows path, an archive
     path = Path(path)
     if case_json is not None:
         meta = read_sidecar(case_json)
@@ -353,6 +370,7 @@ def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str 
                 merge_values=enabled(CASE_MERGE_WITH_VALUE, checks),  # DO-2, behind next
                 compressed=enabled("case.zero_compressed", checks),  # VER-3f, behind next
                 patches=enabled("case.boundary_patches", checks),   # VER-3g, behind next
+                pair=None,                      # before the solve: no log, no pair read (APL-8)
             ).model_dump(mode="json")
         except Exception:                               # noqa: BLE001
             config_view = None
@@ -361,7 +379,8 @@ def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str 
         mesh = read_mesh_quality(str(path),
                                  polymesh=enabled("mesh.aspect_ratio.polymesh", checks),
                                  regions=regions,
-                                 by_solver=enabled("case.regions.whole", checks))  # VER-3e
+                                 by_solver=enabled("case.regions.whole", checks),  # VER-3e
+                                 pair=None)
         if enabled(DECIDE_APPLICABILITY, checks):     # APL-3: the case's kind, as it is read
             from courant.case.fingerprint import read_fingerprint
 

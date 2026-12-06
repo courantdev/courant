@@ -15,14 +15,18 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from courant.cli import exits
 from courant.live.engine import CONVERGED, FAILING, FINISHED, RUNNING, LiveEngine, LiveState
 from courant.watcher.exitcode import ends_in_end
 
-#: Either verdict major's answer to its exit code (GATE-1: accept 0, reject 2, insufficient 3).
-EXIT = {"TRUSTWORTHY": 0, "NOT_TRUSTWORTHY": 2, "NOT_ASSESSABLE": 3,
-        "accept": 0, "reject": 2, "insufficient": 3}
-EXIT_IDLE = 3
-EXIT_FAILING = 2
+#: Either verdict major's answer to its exit code (GATE-1: accept 0, reject 2, insufficient 3),
+#: VER-10's table (a) in `courant.cli.exits`; idle without End is 3, FAILING under --exit-on-fail 2.
+EXIT = exits.BY_VERDICT
+EXIT_IDLE = exits.INSUFFICIENT
+EXIT_FAILING = exits.REJECT
+#: `--once` on a run with no End and not FAILING: it returns before any verdict, so insufficient's
+#: code, never accept's (S, 28 Nov 2026; 0.8.0 gave 0; packaging/release-notes/1.0.0.md).
+EXIT_STILL_RUNNING = exits.INSUFFICIENT
 HEAD_BYTES = 20_000
 #: How much of the log's end `End` is looked for in: enough for a parallel run's finalize lines.
 TAIL_BYTES = 4_096
@@ -129,7 +133,10 @@ def run_watch(chunks: Iterable, *, case_dir: Path | None, log_path: Path,
         return WatchOutcome(EXIT_FAILING, st, None, evaluations, eval_cost)
     if not ended and st.state != FAILING:
         if once:
-            return WatchOutcome(0, st, None, evaluations, eval_cost)
+            if not as_json:                     # --json's stream stays one document per line
+                emit(f"  still running at step {st.steps:,}: no End from the solver yet, so no "
+                     f"verdict; verify it once it has finished")
+            return WatchOutcome(EXIT_STILL_RUNNING, st, None, evaluations, eval_cost)
         emit(f"  the log stopped growing at step {st.steps:,} without the solver's End; "
              f"verify it once it has finished")
         return WatchOutcome(EXIT_IDLE, st, None, evaluations, eval_cost)

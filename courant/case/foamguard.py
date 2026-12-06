@@ -3,10 +3,14 @@
 foamlib 1.7.10 hangs on a list cut mid-write, a typo in a list, or a list nested a few dozen deep
 (review of 0.7.0, A6-1; research/notes/invariants-070/FINDINGS.md, INV6-F1). Importing this
 module installs `courant.case.foamlinear`, which, under `case.foam_linear` (`--checks next`,
-0.8.0, GATE-13), changes how foamlib finds its answer and never which answer: a file foamlib
-reads is read as 0.7.0 read it, and one it hung on fails with foamlib's own error, said like any
-file that does not parse (T-FOAMGUARD-2). Under the default foamlib is 1.7.10 as it ships, and
-such a file still hangs, until the minor after 0.8.0. The cost model that stood here behind
+0.8.0, GATE-13), changes how foamlib finds its answer and never which answer but a word's: a
+file foamlib reads is read as 0.7.0 read it, and one it hung on fails with foamlib's own error,
+said like any file that does not parse (T-FOAMGUARD-2); a word is read as OpenFOAM v2406 reads
+one (`foamlinear.openfoam_words`, T-GATE-DEFAULT round 2: `result @@zeroGrad;`). Under 0.8.0's
+default foamlib is 1.7.10 as it ships, and such a file still hangs, until 1.0.0 promotes
+`case.foam_linear` (GATE-17, T-GATE-DEFAULT;
+docs/specs/release-1.0.0.md R-IN-1); a read outside every `guarded` follows the default's
+switch, so the promotion reaches it too (`foamlinear.active`). The cost model that stood here behind
 `case.foam_guard` (VER-3h: refuse a list whose estimated backtracking passed 2^18 paths, a count
 that is not a length past 5,000 numbers, parentheses 20 deep) had open gaps both ways (the
 guard's review, M1 to M5); with the linear reader nothing is left to estimate, and it is retired.

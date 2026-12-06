@@ -14,6 +14,10 @@ field is varied with `dataclasses.replace`. End to end, the real `cavity_blowup`
 sidecar are copied under hostile file names. The fixture is copied to a temporary directory
 before anything runs (TST-4); nothing opens a connection (TST-5); `render_summary` is a pure
 function of the result and is called for real (TST-3).
+
+Written against 0.8.0's default summary (no tier or zone): from 1.0.0 (TRD GATE-17) the default
+states both, so the plain results are judged with 0.8.0's tables (`checks_as_080`, and
+`apply_checks_as_080` for the module's results) and GATE-25's form is `tiered_result`'s.
 """
 
 from __future__ import annotations
@@ -37,6 +41,16 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "gate-repo"
 RUN_PY = ROOT / "courant" / "gate" / "run.py"
 NO_MATCH = "nothing/*.log"
+pytestmark = pytest.mark.usefixtures("checks_as_080")
+
+
+def _as_080(judge):
+    """`judge()` under 0.8.0's tables (a module fixture cannot use the function fixture)."""
+    from tests.conftest import apply_checks_as_080
+
+    with pytest.MonkeyPatch.context() as mp:
+        apply_checks_as_080(mp)
+        return judge()
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +73,7 @@ def _copy_fixture(dest: Path) -> Path:
 def fixture_result(tmp_path_factory) -> GateResult:
     """`run_gate` on a copy of the fixture repository as it is: one reject, one accept."""
     repo = _copy_fixture(tmp_path_factory.mktemp("gate_md_plain") / "repo")
-    return run_gate(repo, load_config(repo / "courant.toml"))
+    return _as_080(lambda: run_gate(repo, load_config(repo / "courant.toml")))
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +84,7 @@ def real_result(tmp_path_factory) -> GateResult:
     repo = _copy_fixture(tmp_path_factory.mktemp("gate_md") / "repo")
     toml = repo / "courant.toml"
     toml.write_text(toml.read_text() + f'\n[[run]]\npaths = ["{NO_MATCH}"]\n')
-    result = run_gate(repo, load_config(toml))
+    result = _as_080(lambda: run_gate(repo, load_config(toml)))
     kinds = sorted((r.kind, r.verdict or "") for r in result.rows)
     assert kinds == [("no-match", ""), ("verdict", "accept"), ("verdict", "reject")], kinds
     assert result.pack_store == "evidence" and result.packs_dir is None
@@ -397,6 +411,86 @@ def test_a_long_run_label_is_cut_inside_its_code_span(real_result, field, c):
     _, (table, listed), _ = _field_spans(real_result, field, s)
     assert table == s[:179] + "…", (field, c, len(table), table[-8:])
     assert listed == s, (field, c, len(listed), listed[-8:])
+
+
+# ------------------------------------------------------------------ GATE-25's form (T-ACT-SUMMARY)
+#
+# Under `verdict.tier` (`--checks next` until GATE-17's promotion) the summary gives each run's
+# tier, zone and every reason: the reasons' codes in the table (code spans) and each reason's
+# sentence in a nested list. R11 holds there too.
+
+
+@pytest.fixture(scope="module")
+def tiered_result(tmp_path_factory) -> GateResult:
+    """`real_result`'s repository judged under `--checks next`: a real reject (three reasons), a
+    real accept and a real `no-match` row, the summary in GATE-25's form."""
+    repo = _copy_fixture(tmp_path_factory.mktemp("gate_md_tiered") / "repo")
+    toml = repo / "courant.toml"
+    toml.write_text(toml.read_text() + f'\n[[run]]\npaths = ["{NO_MATCH}"]\n')
+    result = run_gate(repo, load_config(toml), checks="next")
+    reject = result.rows[_row_index(result, "reject")]
+    assert len(reject.reasons) == len(reject.messages) == 3, reject
+    assert "| Tier | Zone |" in render_summary(result)
+    return result
+
+
+def _on_messages(result: GateResult, s: str) -> GateResult:
+    i = _row_index(result, "reject")
+    rows = list(result.rows)
+    rows[i] = dataclasses.replace(rows[i], messages=(s,) * len(rows[i].messages))
+    return dataclasses.replace(result, rows=rows)
+
+
+def _on_codes(result: GateResult, s: str) -> GateResult:
+    i = _row_index(result, "reject")
+    rows = list(result.rows)
+    rows[i] = dataclasses.replace(rows[i], reasons=(s, *rows[i].reasons[1:]))
+    return dataclasses.replace(result, rows=rows)
+
+
+#: Every string R11 lists that GATE-25's form writes: the first reason's sentence is one of the
+#: reasons' sentences there, so `reject.reason` gives way to `reject.messages`.
+TIERED_FIELDS = {**{k: v for k, v in SUMMARY_FIELDS.items() if k != "reject.reason"},
+                 "reject.messages": _on_messages, "reject.reasons": _on_codes}
+
+
+@pytest.mark.parametrize("payload", SUMMARY_PAYLOADS, ids=repr)
+@pytest.mark.parametrize("field", sorted(TIERED_FIELDS))
+def test_every_tiered_summary_string_is_inert(tiered_result, field, payload):
+    """GATE-15 R11 in GATE-25's form: A1's assertions, with every reason's code and sentence; and
+    no line of the summary (the step's log) can start a workflow command."""
+    put = TIERED_FIELDS[field]
+    plain_md = render_summary(put(tiered_result, PLAIN))
+    assert PLAIN in plain_md, (field, "the field is not written into the summary")
+    md = render_summary(put(tiered_result, payload))
+    _assert_inert_against_plain(field, payload, md, plain_md)
+    assert not any(ln.lstrip().startswith("::") for ln in md.splitlines()), (field, payload)
+
+
+@pytest.mark.parametrize("s", LONG, ids=lambda s: repr(s[0]))
+def test_a_long_reason_is_cut_before_it_is_escaped(tiered_result, s):
+    """Each reason's sentence in GATE-25's list is shown whole up to `run.SENTENCE_LIMIT`
+    characters, then cut as R11 cuts a cell, before its escape: its first 999 characters and `…`,
+    as a CommonMark reader sees it, whatever its characters; a 400-character sentence whole."""
+    from courant.gate.run import SENTENCE_LIMIT
+
+    assert SENTENCE_LIMIT == 1000
+    md = render_summary(_on_messages(tiered_result, s))
+    first = tiered_result.rows[_row_index(tiered_result, "reject")].reasons[0]
+    whole = [t for t in md_parser().parse(md) if t.type == "inline" and t.children
+             and t.children[0].type == "code_inline" and t.children[0].content == first
+             and len(t.children) > 1 and t.children[1].content.startswith(": ")]
+    assert len(whole) == 1, md
+    assert "".join(c.content for c in whole[0].children[1:] if c.type == "text") == ": " + s
+    s = s * 5
+    md = render_summary(_on_messages(tiered_result, s))
+    first = tiered_result.rows[_row_index(tiered_result, "reject")].reasons[0]
+    items = [t for t in md_parser().parse(md) if t.type == "inline" and t.children
+             and t.children[0].type == "code_inline" and t.children[0].content == first
+             and len(t.children) > 1 and t.children[1].content.startswith(": ")]
+    assert len(items) == 1, md
+    shown = "".join(c.content for c in items[0].children[1:] if c.type == "text")
+    assert shown == ": " + s[:999] + "…", (s[0], len(shown), shown[-12:])
 
 
 def test_an_empty_run_label_still_makes_its_code_spans(real_result):

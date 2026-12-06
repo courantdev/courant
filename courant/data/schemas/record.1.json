@@ -103,6 +103,11 @@
       "null"
      ]
     },
+    "log": {
+     "description": "GATE-21: the solver log named with --log, by its path in the case directory; present only then.",
+     "minLength": 1,
+     "type": "string"
+    },
     "name": {
      "type": "string"
     },

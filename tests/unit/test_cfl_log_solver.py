@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from courant.diagnosis.checkers import CheckContext, CourantChecker
-from courant.verify import RunInputs, from_log, verify_inputs
+from courant.verify import RunInputs, from_log, from_path, verify_inputs
 from courant.verify.schema import InputFile
 from courant.watcher import Watcher
 
@@ -148,9 +148,19 @@ def test_without_an_adapted_deltat_whether_it_was_on_is_not_known(tmp_path):
 
 
 def test_the_damBreak_verdicts_causes_and_action_do_not_move(dam_alone):
+    """The causes do not move. The next action is one registry sentence per reason from 1.0.0
+    (`say.actions`, GATE-16, promoted by GATE-17); `--checks 0.8.0` still says 0.8.0's."""
     assert [c.code for c in dam_alone.probable_causes] == [
         "NUM.CFL_VIOLATION", "NUM.MISSING_ADJUSTABLE_DT"]
-    assert dam_alone.next_action == "Suggested, not applied: Reduce deltaT in controlDict"
+    assert dam_alone.next_action == (
+        "Let the time step fall as the flow speeds up (adjustTimeStep yes with a maxCo in "
+        "system/controlDict), or set a smaller deltaT, then re-run. Lower the Courant number: a "
+        "smaller deltaT, or adjustTimeStep yes with a maxCo the case meets, in "
+        "system/controlDict, then re-run.")
+    old = verify_inputs(from_path(DAM, checks="0.8.0"))
+    assert [c.code for c in old.probable_causes] == [
+        "NUM.CFL_VIOLATION", "NUM.MISSING_ADJUSTABLE_DT"]
+    assert old.next_action == "Suggested, not applied: Reduce deltaT in controlDict"
 
 
 # ------------------------------------------------------------------ C3: icoFoam

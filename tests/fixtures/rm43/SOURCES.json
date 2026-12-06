@@ -1,0 +1,65 @@
+{
+ "about": "Excerpts of kept OpenFOAM v2406 solver logs of seen tutorial cases, for the RM-43 runner's tests. Each excerpt is its source log's lines named here, 1-based and inclusive, concatenated in order, each line with its own newline. `member` is the log's name in the study's kept archive of logs and `sha256` the whole log's, as the study's record gives it for that member.",
+ "fixtures": {
+  "rm39-angledDuct.log.rhoPimpleFoam": {
+   "case": "compressible/rhoPimpleFoam/RAS/angledDuct",
+   "excerpt_sha256": "c81d3fcdfb1ecd2399af08e6eb9384cbe1f6acadac7eda41c8cd8c82e19bd989",
+   "lines": [
+    [
+     1,
+     30
+    ],
+    [
+     4495,
+     4531
+    ]
+   ],
+   "member": "logs/compressible--rhoPimpleFoam--RAS--angledDuct/log.rhoPimpleFoam.gz",
+   "sha256": "071bfe0e822eba035ee40513317bc66a6ad2b62f6f3110b4ee8cf889adbbf0f2"
+  },
+  "rm39-bump2D.log.simpleFoam": {
+   "case": "incompressible/simpleFoam/bump2D/setups.orig/common",
+   "excerpt_sha256": "10914793862f33bae15d09f211c261f3fbb3d6fc561f0016959d7089b4b20a34",
+   "lines": [
+    [
+     1,
+     49
+    ]
+   ],
+   "member": "logs/incompressible--simpleFoam--bump2D--setups.orig--common/log.simpleFoam.gz",
+   "sha256": "10914793862f33bae15d09f211c261f3fbb3d6fc561f0016959d7089b4b20a34"
+  },
+  "rm39-rotorDisk.log.simpleFoam": {
+   "case": "incompressible/simpleFoam/rotorDisk",
+   "excerpt_sha256": "8715935a74def41a0ce2734425f4475606d7a6797a6cfde26871f110553220d8",
+   "lines": [
+    [
+     1,
+     40
+    ],
+    [
+     3440,
+     3466
+    ]
+   ],
+   "member": "logs/incompressible--simpleFoam--rotorDisk/log.simpleFoam.gz",
+   "sha256": "b2493413e257cbe99e3ed42180f845f79cbf920d98e958cdf052b029c65d7c29"
+  },
+  "rm39-windAroundBuildings.log.simpleFoam": {
+   "case": "incompressible/simpleFoam/windAroundBuildings",
+   "excerpt_sha256": "65a921c514e409ed374db29e7a1390658cd81c79affcda13cd9c89f79e9cedb8",
+   "lines": [
+    [
+     1,
+     40
+    ],
+    [
+     4780,
+     4813
+    ]
+   ],
+   "member": "logs/incompressible--simpleFoam--windAroundBuildings/log.simpleFoam.gz",
+   "sha256": "92b8e4198e9755752f64c8dfcce0649cbdfab8e3826d77bf30a827953c51055d"
+  }
+ }
+}

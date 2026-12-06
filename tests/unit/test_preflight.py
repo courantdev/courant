@@ -58,6 +58,7 @@ def test_json_is_canonical_and_deterministic():
     assert a == b and json.loads(a)["schema"] == "courant.preflight/1"
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_case_directory_is_read_read_only(tmp_path):
     case = tmp_path / "mini"
     shutil.copytree(MINI, case)
@@ -74,6 +75,7 @@ def test_cli_exit_codes(tmp_path):
     assert r.invoke(app, ["preflight", str(tmp_path / "nope")]).exit_code == 4
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_watch_fails_at_step_zero_on_a_setup_fault(tmp_path):
     from courant.cli.tail import Chunk
     from courant.live.watch import run_watch

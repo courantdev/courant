@@ -10,6 +10,7 @@
     outputs = "solver-output"       # optional: where each run's log and results are
     spec = "specs/task.json"        # optional: the task specification the run was asked to meet
     spec-sha256 = "9f2c..."         # required with `spec`: the hash it was locked at
+    log = "out/slurm-4711.out"      # optional: the solver log of the one run `paths` names
 
 An unknown key is an error that names it and says what is allowed: never a silent default (a
 misspelt `fail-on` that quietly became `not-accept` would be a check that does not say what the
@@ -21,6 +22,10 @@ gate` flags, as one more `[[run]]` group and as overrides of the top-level keys.
 beside it), because repositories rarely commit solver output: it is an artefact of an earlier
 job, an LFS path or a mounted volume. A run with no output there fails the check whatever
 `fail-on` says.
+
+`log` (TRD VER-24) names the solver log, relative to the repository root, of the one case
+directory `paths` names, whatever the log is called and wherever it is (`--log FILE` on
+`courant verify`); a group with `log` that names more or fewer runs than one cannot be judged.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ from pathlib import Path
 from courant.verify.outcome import FAIL_ON
 
 TOP_KEYS = ("fail-on", "pack-store", "courant-version", "rules", "run")
-RUN_KEYS = ("paths", "outputs", "spec", "spec-sha256")
+RUN_KEYS = ("paths", "outputs", "spec", "spec-sha256", "log")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -47,6 +52,7 @@ class RunGroup:
     outputs: tuple[str, ...] = ()
     spec: str | None = None
     spec_sha256: str | None = None
+    log: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,13 +90,16 @@ def _group(table: dict, where: str, source: str) -> RunGroup:
         raise ConfigError(f"{source}: {where}: spec must be a path")
     if sha is not None and not isinstance(sha, str):
         raise ConfigError(f"{source}: {where}: spec-sha256 must be a string")
+    log = table.get("log")
+    if log is not None and not (isinstance(log, str) and log):
+        raise ConfigError(f"{source}: {where}: log must be a path")
     return make_group(_strs(table["paths"], f"{source}: {where}.paths"),
                       _strs(table["outputs"], f"{source}: {where}.outputs") if "outputs" in table else (),
-                      spec, sha, where=f"{source}: {where}")
+                      spec, sha, where=f"{source}: {where}", log=log)
 
 
 def make_group(paths, outputs=(), spec: str | None = None, spec_sha256: str | None = None,
-               *, where: str = "inputs") -> RunGroup:
+               *, where: str = "inputs", log: str | None = None) -> RunGroup:
     if spec and not spec_sha256:
         raise ConfigError(f"{where}: 'spec' needs 'spec-sha256', the hash the specification was "
                           "locked at before the run; without it nothing stops the specification "
@@ -99,8 +108,11 @@ def make_group(paths, outputs=(), spec: str | None = None, spec_sha256: str | No
         raise ConfigError(f"{where}: 'spec-sha256' without 'spec'")
     if spec_sha256 and not _HEX64.match(spec_sha256.strip().lower()):
         raise ConfigError(f"{where}: spec-sha256 must be 64 hexadecimal digits")
+    if log and outputs:
+        raise ConfigError(f"{where}: 'log' names the run's log itself; it does not go with "
+                          "'outputs'")
     return RunGroup(tuple(paths), tuple(outputs), spec,
-                    spec_sha256.strip().lower() if spec_sha256 else None)
+                    spec_sha256.strip().lower() if spec_sha256 else None, log or None)
 
 
 def check_fail_on(value: str, source: str = "fail-on") -> str:

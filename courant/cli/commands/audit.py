@@ -16,6 +16,8 @@ from pathlib import Path
 
 import typer
 
+from courant.cli import exits
+
 
 def audit(
     root: str = typer.Argument(..., help="A directory of runs: case directories with a log, or *.log / *.log.gz files."),
@@ -30,15 +32,18 @@ def audit(
 
     if not Path(root).is_dir():
         print(f"courant audit: not a directory: {root}", file=sys.stderr)
-        raise typer.Exit(4)
+        raise typer.Exit(exits.UNREADABLE)
     doc = run_audit(root, cost)
     if html:
         Path(html).write_text(render_html(doc))
         print(f"audit written: {html}", file=sys.stderr)
     sys.stdout.write(canonical_json(doc) if as_json else render_text(doc))
     t = doc["totals"]
-    # SEC070-12: a directory with no run in it is not a pass.
-    none = not any(t.get(k) for k in ("trustworthy", "not_trustworthy", "not_assessable",
-                                       "unreadable"))
-    raise typer.Exit(2 if t["not_trustworthy"] else 3 if t["not_assessable"]
-                     else 4 if t["unreadable"] or none else 0)
+    # VER-10's worst-of rule over the runs' codes; no run at all is not a pass (SEC070-12).
+    code = exits.worst_of(
+        c for key, c in (("trustworthy", exits.ACCEPT), ("not_trustworthy", exits.REJECT),
+                               ("not_assessable", exits.INSUFFICIENT),
+                               ("unreadable", exits.UNREADABLE)) if t.get(key))
+    if code == exits.UNREADABLE:                        # VER-10: one reason line on stderr
+        print(exits.unjudged_line("audit", t["unreadable"], t["runs"]), file=sys.stderr)
+    raise typer.Exit(code)

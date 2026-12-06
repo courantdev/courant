@@ -16,6 +16,8 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from courant.forks import Pair
+
 #: Boundary conditions that fix a pressure's value on a patch, the solved `p_rgh`'s included
 #: (TRD PRE-5): with a fixed velocity on the same patch the coupling is over-constrained.
 PRESSURE_FIXING = frozenset({"fixedValue", "totalPressure", "prghPressure", "prghTotalPressure"})
@@ -207,13 +209,20 @@ class CaseConfig(BaseModel):
     #: one value of each per case (`n_non_orthogonal_correctors`), which a multi-region case does
     #: not have; `mesh.non_orthogonality` names these.
     region_correctors: dict[str, dict[str, int]] = Field(default_factory=dict)
+    #: TRD APL-8 (amended 27 Nov 2026): the (fork, version) pair the run was read as
+    #: (`courant.forks.pair_of` of ADP-1's `forks.read`), which the solver lookups this
+    #: configuration asks take (`is_steady`); None when unread. Set by `from_foam` from its
+    #: caller's reading, or by a caller holding the reading (`model_copy`), and never from a
+    #: dictionary or a view (`from_dict`, `from_view`): it is not what the case's files say, so no
+    #: dump carries it and every view keeps its bytes.
+    pair: Pair | None = Field(default=None, exclude=True)
 
     @classmethod
     def from_dict(cls, data: dict) -> "CaseConfig":
         """A configuration from a plain dictionary. `ddt_read_whole` is never taken from one: it
         says the case reader read `system/fvSchemes` itself, which a dictionary can only state
         (TRD VER-13a; `read_case_config` sets it on what this returns)."""
-        d = {k: v for k, v in data.items() if k != "ddt_read_whole"}
+        d = {k: v for k, v in data.items() if k not in ("ddt_read_whole", "pair")}
         if "linear_solvers" in d and d["linear_solvers"]:
             d["linear_solvers"] = {
                 k: (v if isinstance(v, LinearSolverSpec)
@@ -233,7 +242,7 @@ class CaseConfig(BaseModel):
         if not view:
             return None
         try:
-            config = cls.model_validate(view)
+            config = cls.model_validate({k: v for k, v in view.items() if k != "pair"})
         except Exception:  # noqa: BLE001 — not a configuration view: none, as with no view
             return None
         if read_here or not config.ddt_read_whole:
@@ -246,7 +255,8 @@ class CaseConfig(BaseModel):
                   regions: bool = False, regions_whole: bool = False,
                   solver: str | None = None,
                   merge_values: bool = False, compressed: bool = False,
-                  patches: bool = False) -> "CaseConfig":  # pragma: no cover - needs a case
+                  patches: bool = False,
+                  pair: Pair | None = None) -> "CaseConfig":  # pragma: no cover - needs a case
         """Parse a real OpenFOAM case with foamlib (live path). `buoyancy=False` leaves out
         `constant/g`, and so the wall faces read from the mesh files (TRD VER-17), as the gate
         does under the default `--checks` (GATE-13). `directives=True` reads a dictionary whose
@@ -268,14 +278,16 @@ class CaseConfig(BaseModel):
         `0/` field file written compressed as OpenFOAM reads it, `T.gz` as the field `T`
         (`case.zero_compressed`, `--checks next`, TRD VER-3f). `patches=True` keys `boundary` by
         the mesh's patches as v2406 resolves `boundaryField` (`case.boundary_patches`, `--checks
-        next`, VER-3g)."""
+        next`, VER-3g). `pair` is the (fork, version) pair the caller read the run as
+        (`forks.pair_of`), which the reader's solver lookups take and the configuration keeps
+        (`CaseConfig.pair`); None, the default, when the caller has no reading (APL-8)."""
         from courant.case._foam_reader import read_case_config
 
         return read_case_config(case_dir, buoyancy=buoyancy, directives=directives,
                                 steady_ddt=steady_ddt, zero_unlisted=zero_unlisted,
                                 regions=regions, regions_whole=regions_whole, solver=solver,
                                 merge_values=merge_values, compressed=compressed,
-                                patches=patches)
+                                patches=patches, pair=pair)
 
     def regions_read_whole(self) -> bool:
         """Whether every region's own dictionaries the reader reads (`system/<region>/fvSchemes`,
@@ -351,7 +363,7 @@ class CaseConfig(BaseModel):
 
         from courant.case.solvers import is_steady as solver_is_steady
 
-        return solver_is_steady(self.solver, checks)
+        return solver_is_steady(self.solver, checks, pair=self.pair)
 
     def is_local_euler(self) -> bool:
         """Whether this case runs local time stepping (LTS), by OpenFOAM's own test

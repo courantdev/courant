@@ -1,0 +1,181 @@
+{
+ "basis": "validity",
+ "convergence": {
+  "binding_monitor": null,
+  "change_after_stop": null,
+  "change_counts": null,
+  "change_fraction": null,
+  "converged_at_step": null,
+  "enters_verdict": false,
+  "messages": [
+   "No engineering monitor was found in this case, so convergence of the answer could not be assessed. Residual behaviour is reported below and is not a substitute. The paths searched were: postProcessing."
+  ],
+  "monitors_assessed": 0,
+  "monitors_found": 0,
+  "regime": "transient",
+  "status": "NOT_ASSESSABLE",
+  "steps_total": null,
+  "wasted_core_hours": null,
+  "wasted_fraction": null,
+  "wasted_steps": null,
+  "wasted_wall_clock_s": null
+ },
+ "grade": "A",
+ "next_action": "Suggested, not applied: Correct nu in transportProperties (units m^2/s)",
+ "not_assessed": [
+  "Mesh quality was read from constant/polyMesh for the cell aspect ratio only: no log.checkMesh was found, so skewness, non-orthogonality and negative volumes were not checked.",
+  "Solution fields were not read: no time directory with fields was found.",
+  "Discretisation error was not quantified: a single mesh was supplied.",
+  "Accuracy against a reference was not assessed: no reference data was supplied.",
+  "Convergence of the answer was not assessed: no engineering monitor (function-object output under postProcessing/) was found.",
+  "Field values physically plausible: no internal fields",
+  "Flow regime matches turbulence modeling: not implemented (Courant derives no length scale for a Reynolds number from the case)",
+  "Global continuity (mass) balance: no continuity data",
+  "Near-wall y+ compatible with wall treatment: not implemented (Courant reads no y+, neither a yPlus field nor the yPlus function object's output)",
+  "Net boundary mass flux ~ 0: no field flux data",
+  "Residuals converged below tolerance: no residual values",
+  "No specification given: conformance to the task was not assessed."
+ ],
+ "probable_causes": [
+  {
+   "code": "PHYS.TRANSPORT_UNITS",
+   "name": "Wrong transport properties / units",
+   "rank": 1
+  }
+ ],
+ "reasons": [
+  {
+   "code": "physics.nu",
+   "input": "constant/transportProperties or constant/thermophysicalProperties",
+   "kind": "finding",
+   "log_offset": null,
+   "method": "checker physics",
+   "severity": "warn",
+   "summary": "Suspicious viscosity value: phase1 nu=0 m^2/s (constant/transportProperties, phase1 by its place in `phases`) is outside typical fluid range [1e-8, 1e-2]; phase2 nu=0 m^2/s (constant/transportProperties, phase2 by its place in `phases`) is outside typical fluid range [1e-8, 1e-2]",
+   "threshold": null,
+   "value": "0.0"
+  }
+ ],
+ "rule": "VER-5.4",
+ "run": {
+  "fork": "esi",
+  "id": "multiphase--interIsoFoam--notchedDiscInSolidBodyRotation",
+  "inputs": [
+   {
+    "bytes": 972,
+    "path": "0/alpha.water.gz",
+    "sha256": "53a692723edfe2a6484f37d9136b21394107bb9b446e82a19df5ff5c672b03f8"
+   },
+   {
+    "bytes": 1057,
+    "path": "0/p_rgh",
+    "sha256": "c41344b3b16b5625ab578d11a8b0626c3c1eb59ba6adfb296ddad3ca02b4f452"
+   },
+   {
+    "bytes": 939,
+    "path": "constant/g",
+    "sha256": "d8ed5c5bd21222c9c2c733663a57ba5fde98ef580ac6b162124ac8c982129ee1"
+   },
+   {
+    "bytes": 415,
+    "path": "constant/polyMesh/boundary.gz",
+    "sha256": "1583479dc924983fb1ce74d81478cbf4d715920423a36ee6f96a31b404785d76"
+   },
+   {
+    "bytes": 291931,
+    "path": "constant/polyMesh/faces.gz",
+    "sha256": "6d28cffe5f99616e786712717d4740576b17887ce47d6241c5f7648cf0c47216"
+   },
+   {
+    "bytes": 30503,
+    "path": "constant/polyMesh/neighbour.gz",
+    "sha256": "f36388907e6888e5dcf750e71c385c2342ca9827145a8624607e61098e53d13f"
+   },
+   {
+    "bytes": 47366,
+    "path": "constant/polyMesh/owner.gz",
+    "sha256": "a3690b89b1159417496caa5a514990fe86c11c75817cc7bdb0c4da9023a135ec"
+   },
+   {
+    "bytes": 47688,
+    "path": "constant/polyMesh/points.gz",
+    "sha256": "4fb1a28baca422dc70d6a336f18e4057acaa8956a6846408793cd2ec5658c6c1"
+   },
+   {
+    "bytes": 1099,
+    "path": "constant/transportProperties",
+    "sha256": "cccb4ab8f86deba89fa48269145a6a54899b1bf95a0a25d675718578b6cded1d"
+   },
+   {
+    "bytes": 899,
+    "path": "constant/turbulenceProperties",
+    "sha256": "d73c9c11c91ceae7b9c84941413b10fc3b95d5796753dde329a08f0f210ea34f"
+   },
+   {
+    "bytes": 110,
+    "path": "log.Allrun.gz",
+    "sha256": "9b3f480b101ef113d81db65e1332822a5c2d99f6074355ce153c97d032df35c1"
+   },
+   {
+    "bytes": 930,
+    "path": "log.blockMesh.gz",
+    "sha256": "ad1b12c93f59dbfdd3e0f3bf2ab8fe66688858aadde4d987240107c50ecf9499"
+   },
+   {
+    "bytes": 60948,
+    "path": "log.interIsoFoam.gz",
+    "sha256": "5456f494ae9205bc9d5fc8b6b05f834679cf6ab1d0557d989471f5c503e11ea9"
+   },
+   {
+    "bytes": 839,
+    "path": "log.interIsoFoam.postProcess.gz",
+    "sha256": "e5fcdefe4cf1828ed99c26e68780c6f4ed2cccbc9f4c7c687d5d7569b25ad2b7"
+   },
+   {
+    "bytes": 602,
+    "path": "log.setAlphaField.gz",
+    "sha256": "aff6074a580316ce92dbe452ab48655818c4e19d214dffb55d6ca1d74fa9a04d"
+   },
+   {
+    "bytes": 643,
+    "path": "log.setFields.gz",
+    "sha256": "d0d0a6657949313069edb22579a1cf154a76135e81911a159de355e847130640"
+   },
+   {
+    "bytes": 1744,
+    "path": "system/controlDict",
+    "sha256": "9ba729062436f1b464f5b7c69c47f81799d39d293c7c1d77fdd18eed2bd054b1"
+   },
+   {
+    "bytes": 1238,
+    "path": "system/fvSchemes",
+    "sha256": "5f21e3b97a367f0746ded01ac66ab5cb141ae7fc8251ae7a6f66fe58d29f67a2"
+   },
+   {
+    "bytes": 1352,
+    "path": "system/fvSolution",
+    "sha256": "1f0a4d1b6484bae5515c032127fd8cc8924ff774e7facda01cf7bdf98b8655e2"
+   }
+  ],
+  "solver": "interIsoFoam",
+  "solver_version": "v2406",
+  "source": "case_dir"
+ },
+ "schema": "courant.verdict/2",
+ "stats": {
+  "crashes": 0,
+  "divergences": 0,
+  "events": 2001,
+  "findings_by_severity": {
+   "critical": 0,
+   "info": 1,
+   "warn": 1
+  },
+  "residual_steps": 2001
+ },
+ "tool": {
+  "name": "courant",
+  "version": "VERSION"
+ },
+ "verdict": "reject"
+}

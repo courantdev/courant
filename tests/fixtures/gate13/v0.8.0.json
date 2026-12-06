@@ -1,0 +1,366 @@
+{
+ "checks": "default",
+ "documents": {
+  "preflight.1/case/cavity_extreme_aspect_ratio": {
+   "sha256": "259945399fe3687b29918eae5c3b8d7bfa201ae3756b61e89e31fb40ea09a52d",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/case/hotRoom_laminar_044": {
+   "sha256": "5697f37741b3f9a47b7e7877391a0e497f21533fba0916966111845f59a1fe45",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/case/pitzDaily_fixed_budget": {
+   "sha256": "c44c407bfef0b62bc8a2e447b3a1c0c5ae2ddca884c3d3e421b5f1667dd9ce3f",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/case/simpleFoam_T3A__fixed_budget": {
+   "sha256": "5d1a834b7e11206d7a7a179e418f3a196eb37d28969182a312333f4b718a5b4b",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/case/simpleFoam_airFoil2D__shipped": {
+   "sha256": "8bb56e48b06e774bdeb8afddafae928f868bca64ed432ef8e6730a38676e1ec6",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/case/simpleFoam_pitzDailyExptInlet__fixed_budget": {
+   "sha256": "5a6aa2b9018b1d727551df9fe4f5cfebf819bb47d7811c8009f2a3d8da13d05d",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/case/simpleFoam_pitzDaily__fixed_budget": {
+   "sha256": "f9debd663def702615697cb003747ab2ec34e8f1e1440accf1ba2c27e8f3f577",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/case/simpleFoam_pitzDaily__over_relaxation": {
+   "sha256": "8c764bc04916d5b458107401e57e279c73a348062497f0517f9754d7cc7ce19f",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/case/simpleFoam_pitzDaily__shipped": {
+   "sha256": "48bad39022a73c0652084163d966e2175e53e74d334f3747aedc70420bc19222",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/buoyantPimpleFoam_hotRoom__cfl_blowup": {
+   "sha256": "a7b71a624579984d6ce390550001323beeabc44148d63c5502dd11cfb40fe336",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/buoyantPimpleFoam_hotRoom__healthy": {
+   "sha256": "1a67ee9685413c669b407df7ef276bf38c9a8a649e47522cee1d649f26cd5b57",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/buoyantPimpleFoam_hotRoom__laminar_on_turbulent": {
+   "sha256": "48e2e4992674b0ae7053fc5473b8c987077e5f5a64e595ffff8e1c9ee303ed46",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/icoFoam_cavity__bad_initial_field": {
+   "sha256": "27b2c592f45d5297a87c4cecb2b2c9fb834ea5ceef6af1451aab92095524f62f",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/icoFoam_cavity__cfl_blowup": {
+   "sha256": "d6f451e7d8ce529756f302b80b365bda91ca9f39f79b64e348952fa2189a3adb",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/icoFoam_cavity__extreme_aspect_ratio": {
+   "sha256": "ee75de7d388d33adaab913d64dd65228ed4e6cf77d28bf1ecc05b33eeefff044",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/icoFoam_cavity__healthy": {
+   "sha256": "95b2939b3fff80064871e6094e009e364fe3d01b525adddde92119f685724b08",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/icoFoam_cavity__high_skewness": {
+   "sha256": "ea3278956457e68db011176e2b3cb064db348f9ceead0e3ec860ef24575b8226",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/icoFoam_cavity__missing_dict": {
+   "sha256": "7808c8004d3c21f14066e383460c4d1799d4102535d70c0d758e144fad3d97ab",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/icoFoam_cavity__transport_units": {
+   "sha256": "39a0eafa3effe2d45e6722f36868f48c8100092c2800b5d744225234490d727f",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/interFoam_damBreak__cfl_blowup": {
+   "sha256": "6fd1728a8261ec8383b47806c8ad3d54350f0a14c733e4b1ac809fdc06d24494",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/interFoam_damBreak__fixed_dt_on_adaptive_solver": {
+   "sha256": "d45c2a73cb3f775f4b86f180be55e8c7ca27b130827a7d0e38505bb0f388b54f",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/interFoam_damBreak__healthy": {
+   "sha256": "7794f052a3f678408c4bd60adc84201147b69d5746333a3d2b7e58c5ce8bfd58",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pimpleFoam_planarContraction__cfl_blowup": {
+   "sha256": "ae7e8c7000a44671bcc9008a449d92541449a32591c93c869201e1aec242db7d",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pimpleFoam_planarContraction__fixed_dt_on_adaptive_solver": {
+   "sha256": "a6d43b8198508122eccce88cc0e5b7632e77847358111ef05e9ba76846e6b6f1",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pimpleFoam_planarContraction__healthy": {
+   "sha256": "eedea149493e4cf661d5f47274b08ad5375fe9775f57b72543c141337196fe3d",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pisoFoam_RAS_cavity__cfl_blowup": {
+   "sha256": "3f7005722d788cf8a4ca1f4a9c410c638201570b397936519b496f8f00876a5f",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pisoFoam_RAS_cavity__healthy": {
+   "sha256": "23e9e36977f13e5ad07d2f7f738decec682562f3ec82e709f9e5b635ef2e3866",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pisoFoam_RAS_cavity__laminar_on_turbulent": {
+   "sha256": "33f7b6463b558327e1435e0e042c078f8f55f2cc5a7381719a776fc48567e5b0",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/pisoFoam_RAS_cavity__loose_solver_tolerance": {
+   "sha256": "f5a12ee47ca399fcc389f3d6aca3fead4cd16f2990b2b3f832fe76eb3cfe1eb0",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/pisoFoam_RAS_cavity__wrong_turbulence_model": {
+   "sha256": "8c32a5b7e09304b0ad172a3b8ca4da7ea69b3a1bcc48bbcc5ba6c7d8029132bd",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/rhoPimpleFoam_RAS_cavity__cfl_blowup": {
+   "sha256": "743c193472f29d41c9f8f56cc8017dc1485c8da340c46e2da6339408658f99d6",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/rhoPimpleFoam_RAS_cavity__healthy": {
+   "sha256": "8872d57e088f36ac9f06f6a4f2d4d4aca9d42ef54d1eef51eb89cc4456095daa",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/rhoPimpleFoam_RAS_cavity__missing_dict": {
+   "sha256": "992e18dfe0b047c2c3ce4815892acf8a8a22bfdb3018b57f28496076f11f19fc",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__healthy": {
+   "sha256": "f5f6ee9dad4624b7a1e7744f8ce0eb9882858d6470ee5882005bc3c8d167800c",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__mass_imbalance": {
+   "sha256": "db0e5b3c64b05c54ebfa186b29bbf6bfc9018a970b603fc8817ef842fb763ce6",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__oscillation": {
+   "sha256": "eadcd354b425923918aad485571897f041b7e47b2056427a2bf2adfe56ad81c2",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__over_relaxation": {
+   "sha256": "6071777b8f4a69fac8d30a61970e87b8d91de1472518b6c4e1534874734e6f67",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__overconstrained_pu": {
+   "sha256": "556b98f07320957f81efd0a8046dfe02680fd1dfeb54b70227a6788b40caf943",
+   "verdict": "SETUP_FAULT"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__residual_plateau": {
+   "sha256": "f27bbae995d6f05e182362ba88097f86cd8d8d6286937564628abced92a94b8c",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "preflight.1/corpus/simpleFoam_pitzDaily__unbounded_scheme": {
+   "sha256": "cc204560fc6b99eb3fe920369310ec82495b8c942fd84933d30bcf2008a27064",
+   "verdict": "NO_SETUP_FAULT_FOUND"
+  },
+  "verdict.2/case/cavity_extreme_aspect_ratio": {
+   "rule": "VER-5.4",
+   "sha256": "918bc874c967fd933686906414076afdb1ba820d67ad8fc0bbe0b0e193c5e132",
+   "verdict": "reject"
+  },
+  "verdict.2/case/hotRoom_laminar_044": {
+   "rule": "VER-5.6",
+   "sha256": "838475cbc7a532023f4ae0968df45544035aa00e50c1a22909a6bca3f230a7fa",
+   "verdict": "accept"
+  },
+  "verdict.2/case/pitzDaily_fixed_budget": {
+   "rule": "VER-5.6",
+   "sha256": "67c88fe92412357c468a05381bf5f8f81c8f92924f1fe905c3e9d16c5b1671a2",
+   "verdict": "accept"
+  },
+  "verdict.2/case/simpleFoam_T3A__fixed_budget": {
+   "rule": "VER-5.6",
+   "sha256": "71316231f545e5bf8ef19f8b5027c1dcd04fbe9ad16d57a349b845a6ee2f2ac0",
+   "verdict": "accept"
+  },
+  "verdict.2/case/simpleFoam_airFoil2D__shipped": {
+   "rule": "VER-5.4",
+   "sha256": "a9e95c82d3fec4e2ec2a99ae8b2ce056af4c5cec96925c4d84323fc993d13287",
+   "verdict": "reject"
+  },
+  "verdict.2/case/simpleFoam_pitzDailyExptInlet__fixed_budget": {
+   "rule": "VER-5.6",
+   "sha256": "961d12977eadad74872d7f2a5906a83be73906eb02aed366c55c3c7068e7518b",
+   "verdict": "accept"
+  },
+  "verdict.2/case/simpleFoam_pitzDaily__fixed_budget": {
+   "rule": "VER-5.6",
+   "sha256": "b0dd8b7544d6abf180a9df1b133aa975bf54a0b9c3999c4cf6b52ccd855adfce",
+   "verdict": "accept"
+  },
+  "verdict.2/case/simpleFoam_pitzDaily__over_relaxation": {
+   "rule": "VER-5.2",
+   "sha256": "302086a25776f5f2367d0553e8d0b852c492450224c3f375882c0435375a7825",
+   "verdict": "reject"
+  },
+  "verdict.2/case/simpleFoam_pitzDaily__shipped": {
+   "rule": "VER-5.6",
+   "sha256": "acd849e1293764756f32d22aa4e299b864f6b0c011c0607e35e727733fd5ae25",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/buoyantPimpleFoam_hotRoom__cfl_blowup": {
+   "rule": "VER-5.2",
+   "sha256": "ef93fd87a9e78a096be413b6eda712b8993256c8b823903fedef2f633226273d",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/buoyantPimpleFoam_hotRoom__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "efcbb08e8f1b806383aac4776d14780dfd4b3b7f4cbd8ad05ac675067df1e805",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/buoyantPimpleFoam_hotRoom__laminar_on_turbulent": {
+   "rule": "VER-5.4",
+   "sha256": "3cf6fde94f5f59d7e36b1901c43fca7fb5021fa100bf777f083a9e7cff2b638c",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/icoFoam_cavity__bad_initial_field": {
+   "rule": "VER-5.2",
+   "sha256": "512d544b00c49eb2729371ea5d008104aece44a2fc51ec9bd520e3ba4436ad65",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/icoFoam_cavity__cfl_blowup": {
+   "rule": "VER-5.3",
+   "sha256": "b916f0a5158b7391798dc58c47ff68732aabaf165d914cdf3ae534922951f8b3",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/icoFoam_cavity__extreme_aspect_ratio": {
+   "rule": "VER-5.2",
+   "sha256": "9ad350948ea69687c91f4d5e77285d52b8fd61c9659070bcc5c9282fc15f1b21",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/icoFoam_cavity__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "0eefd404b2aa6fc2bf149f34656313585ae8da0f44ec8ad7d6b26ec8f7c05bc6",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/icoFoam_cavity__high_skewness": {
+   "rule": "VER-5.2",
+   "sha256": "9c192bd046eaba2110dcb8b41cb627e942d70aafb80946e2f06341e5e3bcd88c",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/icoFoam_cavity__missing_dict": {
+   "rule": "VER-5.2",
+   "sha256": "98296a9657a1eed9b567a5c40d57b1ec67cb199012931ad4a9b9831d4cff22bd",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/icoFoam_cavity__transport_units": {
+   "rule": "VER-5.4",
+   "sha256": "ea05a03d685731e6eb00e45830ee1b0c9d3bdb2f4b8e871d95925191f089ab5e",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/interFoam_damBreak__cfl_blowup": {
+   "rule": "VER-5.6",
+   "sha256": "4d5f70db3969491f72db00225f14f5a49f1902c1e4c68c8a0ecc0b7ae5947705",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/interFoam_damBreak__fixed_dt_on_adaptive_solver": {
+   "rule": "VER-5.3",
+   "sha256": "b72436c2f4393fd063ed0dcc952cf53364078542c68dacff1a3458021c97e0dc",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/interFoam_damBreak__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "491d146d1d9647e967e906d614f0d3508e01862263d018c09122bdcb56590af9",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/pimpleFoam_planarContraction__cfl_blowup": {
+   "rule": "VER-5.3",
+   "sha256": "0b14d6511f85a29fa6b212703d53bfc8bd1f10c5f7f56e1cd6c92c25d1491baa",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/pimpleFoam_planarContraction__fixed_dt_on_adaptive_solver": {
+   "rule": "VER-5.3",
+   "sha256": "1038b543b6d49962309ae0bdd0da0a328b13872f9b0bbad711edc040ab507a37",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/pimpleFoam_planarContraction__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "89dc42a1682b979d646733293d055e0b7ce5d73326e99b6ee774cd7089ecde9f",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/pisoFoam_RAS_cavity__cfl_blowup": {
+   "rule": "VER-5.3",
+   "sha256": "ca2a7d6319afda8c2359c0ba4e75006dd4a10abb1647db8d16fc2936d4841fa8",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/pisoFoam_RAS_cavity__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "c70e515929b7aae52de75c775a3bbd4aad72f1e8c370d4c6800d3587e0ebc38c",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/pisoFoam_RAS_cavity__laminar_on_turbulent": {
+   "rule": "VER-5.2",
+   "sha256": "4f83b0bab2e6e9dd892e12ac8f5e99eb01f8a810e138984c8dff2baf84e33592",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/pisoFoam_RAS_cavity__loose_solver_tolerance": {
+   "rule": "VER-5.4",
+   "sha256": "7e2c820bb1c928b53d2ce48fd56af728f2a268358f127f8d29c7422233cecee3",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/pisoFoam_RAS_cavity__wrong_turbulence_model": {
+   "rule": "VER-5.2",
+   "sha256": "cbd9d01f7ac47fde24cb512f894a393a0b770a9e85a3fb0e693d0e901e21e92d",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/rhoPimpleFoam_RAS_cavity__cfl_blowup": {
+   "rule": "VER-5.2",
+   "sha256": "8f4854a97e232e4944ce88a8bfe50ea9c1e0afdd6bd7165d02dc892219c56ab4",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/rhoPimpleFoam_RAS_cavity__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "74de3acbb6d8ef5ebb3f337d94cc91968fa88f28018eac30f085402a424f4826",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/rhoPimpleFoam_RAS_cavity__missing_dict": {
+   "rule": "VER-5.2",
+   "sha256": "7e803c0eb1aeefefdf9bf6a81abebf3e2f37b8e0d4ccf8fa5a7c7c994f9f3ac2",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__healthy": {
+   "rule": "VER-5.6",
+   "sha256": "6fae22c1f904a57fe8998b065b3f47f9f370c373fb9c0bc6b1d8dadadb80558d",
+   "verdict": "accept"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__mass_imbalance": {
+   "rule": "VER-5.4",
+   "sha256": "4b44d3c62de68bdb3e9e51b1915d5b3934560e7825397023e227cfc0c06da5c5",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__oscillation": {
+   "rule": "VER-5.2",
+   "sha256": "4cd4d2141d1ca05bc49d0b3dc3d05a00938686f0e5be893e659ab0ca92c5570b",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__over_relaxation": {
+   "rule": "VER-5.2",
+   "sha256": "bce5a64e8a866b710da7c53de3576486d4fef94b367402079fa91e46d1475854",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__overconstrained_pu": {
+   "rule": "VER-5.4",
+   "sha256": "156b220668ec34cbe30edee8dda45767736e271c724b6e9e0e7e77f970d265c2",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__residual_plateau": {
+   "rule": "VER-5.4",
+   "sha256": "19ca11260bcc0fc9373bf8b1a0a35742bdc0dc42a6ccc3b6157d59780f1dcc34",
+   "verdict": "reject"
+  },
+  "verdict.2/corpus/simpleFoam_pitzDaily__unbounded_scheme": {
+   "rule": "VER-5.3",
+   "sha256": "a3ea83aa3f86f6b4e24b289febc79009e93bf6f9df176a5a6130d6a7143b4822",
+   "verdict": "reject"
+  }
+ },
+ "label": "v0.8.0 at 714a79f5 (courant 0.8.0), its default"
+}

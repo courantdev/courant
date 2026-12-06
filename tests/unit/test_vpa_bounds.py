@@ -232,6 +232,7 @@ def test_simplec_with_p_field_factor_one_is_not_a_relaxation_finding(tmp_path):
 @pytest.mark.xfail(strict=True, reason="VPA-CHK-3: scheme.relaxation flattens fields and "
                    "equations, so `equations { p 1; }` overwrites `fields { p 0.3; }`, and "
                    "pressure is never equation-relaxed")
+@pytest.mark.usefixtures("checks_as_080")
 def test_equations_p_does_not_overwrite_fields_p(tmp_path):
     case = _copy("converged", tmp_path, DUCT)
     _set_relaxation(case, "    fields { p 0.3; }\n    equations { U 0.7; h 0.7; p 1; }")

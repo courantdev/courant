@@ -118,7 +118,32 @@ def _courant_limit(config) -> tuple[float, str, bool]:
                    f"allow that)")
             return COURANT_STABILITY * COURANT_ADAPTIVE_SLACK, why, False
         return declared * COURANT_ADAPTIVE_SLACK, f"its own maxCo of {declared:g}", True
-    return COURANT_STABILITY, f"the stability limit of {COURANT_STABILITY:g}", False
+    unwritten = _unwritten_max_co(config) if adaptive and declared is None else ""
+    return COURANT_STABILITY, f"the stability limit of {COURANT_STABILITY:g}{unwritten}", False
+
+
+def _unwritten_max_co(config) -> str:
+    """TRD VER-21 (amended 27 Nov 2026): what the run's own version reads an unwritten `maxCo`
+    as, from its defaults table (`solvers.defaults`, asked with the run's pair), when that is not
+    the stability limit the run is then held to: "" where it is (v2406 reads 1,
+    readTimeControls.H:39, and every pair reads v2406's table under the default), else the
+    default and its source (Foundation 12's vGreat, which bounds nothing), or that it was not read
+    (a pair with no table, under `solvers.by_pair`). The limit stays the stability limit: a
+    default that bounds nothing, or one not read, never raises it."""
+    from courant import forks
+    from courant.case import solvers
+
+    pair = getattr(config, "pair", None)
+    table = solvers.defaults(pair=pair)
+    entry = table.get("controlDict.maxCo") if table is not None else None
+    if entry is not None and entry[0] == COURANT_STABILITY:
+        return ""
+    version = forks.pair_label(pair) or "the run's version, which was not read,"
+    if entry is None:
+        return f" (maxCo is not written, and the default {version} reads it with was not read)"
+    value, source = entry
+    shown = "vGreat, which bounds nothing" if value == solvers.UNBOUNDED else f"{value}"
+    return f" (maxCo is not written, and {version} reads it with the default {shown}: {source})"
 
 #: Volume-fraction fields. Their initial residual measures how far the
 #: *interface moved* since the previous step, not how far the solution is from
@@ -227,9 +252,10 @@ def residual_names(events: list[Event]) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
-def residual_scope(events: list[Event], solver: str | None, *, phases=None, species=None,
+def residual_scope(events: list[Event], solver: str | None, *, pair, phases=None, species=None,
                    region_families=()) -> ResidualScope:
-    """`ResidualScope` of `events` for `solver` (the one that ran, as the verdict names it).
+    """`ResidualScope` of `events` for `solver` (the one that ran, as the verdict names it), of
+    the (fork, version) `pair` the run was read as, or None (APL-8).
     `phases` and `species` are the case's own names when read (`CaseConfig.phases`); a
     multi-region key (`h@heater`, `courant.watcher.parser.REGION_SEPARATOR`) is placed by its
     field. One placement, `solvers.is_flow_residual`, and `solvers.residual_kind` for the family
@@ -242,17 +268,18 @@ def residual_scope(events: list[Event], solver: str | None, *, phases=None, spec
     unplaced: list[str] = []
     for name in residual_names(events):
         field = name.split(REGION_SEPARATOR, 1)[0]
-        placed = is_flow_residual(solver, field, phases=phases, species=species,
+        placed = is_flow_residual(solver, field, pair=pair, phases=phases, species=species,
                                   region_families=region_families)
         if placed is True:
             flow.append(name)
         elif placed is False:
-            apart.append((name, residual_kind(solver, field, phases=phases, species=species,
-                                              region_families=region_families)))
+            apart.append((name, residual_kind(solver, field, pair=pair, phases=phases,
+                                              species=species, region_families=region_families)))
         else:
             unplaced.append(name)
     return ResidualScope(solver=solver, flow=tuple(flow), apart=tuple(apart),
-                         unplaced=tuple(unplaced), read=solved_fields(solver) is not None)
+                         unplaced=tuple(unplaced),
+                         read=solved_fields(solver, pair=pair) is not None)
 
 
 def read_by_the_residual_checks(events: list[Event]) -> frozenset[str]:
@@ -315,25 +342,56 @@ def _first(keys: list[str], name: str) -> tuple[int | None, tuple[int, ...]]:
                               pattern=lambda key: key[1:-1] if _is_pattern(key) else None)
 
 
-def _control(config) -> dict[str, float]:
-    """The `residualControl` this case's solver reads as its run criterion, or {}."""
+def _control(config, loop: str | None = None) -> dict[str, float]:
+    """The `residualControl` this case's solver reads as its run criterion, or {}. With `loop`,
+    the one that `fvSolution` dictionary writes, whichever the solver reads (`_unattributed`)."""
     if config is None:
         return {}
+    controls = getattr(config, "residual_control", None) or {}
+    if loop is not None:
+        return dict(controls.get(loop) or {})
     from courant.case.solvers import residual_control_loop
 
-    loop = residual_control_loop(getattr(config, "solver", None))
-    controls = getattr(config, "residual_control", None) or {}
+    loop = residual_control_loop(getattr(config, "solver", None),
+                                 pair=getattr(config, "pair", None))
     return dict(controls.get(loop) or {}) if loop else {}
 
 
-def _control_lookup(config, field: str
+def _unattributed(config) -> tuple[str, ...]:
+    """TRD APL-8 (T-VER-TABLES criterion 2), under `solvers.by_pair` only: the `fvSolution`
+    dictionaries that write a `residualControl` with a finite tolerance, in the case's order,
+    when which dictionary the run's solver reads its run criterion from is not known for the
+    run's (fork, version) pair (`solvers.residual_control_loops` is None). () otherwise: always
+    under the default, and for every pair with a table.
+
+    Such a tolerance is attributed to nothing: it neither sets a bar nor is taken as absent
+    where that would decide. `judge_residuals` judges each field on the flat bar, as with no
+    residualControl, and a field that a tolerance written in one of these dictionaries would
+    judge otherwise (within where the flat bar finds it over, or over where it finds it within)
+    is not assessed (`ResidualJudgement.undetermined`): an unknown table may only lower a verdict
+    to `insufficient` or leave a check not assessed, never raise one to reject (release spec D3:
+    tier 2 rejects only on a law or a nonconformance)."""
+    if config is None:
+        return ()
+    from courant.case.solvers import residual_control_loops
+
+    if residual_control_loops(getattr(config, "solver", None),
+                              pair=getattr(config, "pair", None)) is not None:
+        return ()
+    controls = getattr(config, "residual_control", None) or {}
+    return tuple(loop for loop, entries in controls.items()
+                 if any(tol is not None and math.isfinite(tol)
+                        for tol in (entries or {}).values()))
+
+
+def _control_lookup(config, field: str, loop: str | None = None
                     ) -> tuple[list[tuple[str, float]], int | None, tuple[int, ...]]:
     """The one `residualControl` lookup of `field`: (the entries with a finite tolerance, in
     declaration order; the index of the first that names the field, or None; the indices of the
     keywords before it the matcher did not evaluate). `_candidates` and `keywords_not_evaluated`
-    read it."""
+    read it. With `loop`, in that dictionary's entries (`_control`)."""
     name = _openfoam_name(field)
-    entries = [(key, float(tol)) for key, tol in _control(config).items()
+    entries = [(key, float(tol)) for key, tol in _control(config, loop).items()
                if tol is not None and math.isfinite(tol)]
     hit, unsure = _first([key for key, _ in entries], name)
     return entries, hit, unsure
@@ -349,14 +407,16 @@ def control_entry(config, field: str) -> tuple[str, str, float] | None:
         return None
     from courant.case.solvers import residual_control_loop
 
-    loop = residual_control_loop(getattr(config, "solver", None))
+    loop = residual_control_loop(getattr(config, "solver", None),
+                                 pair=getattr(config, "pair", None))
     if loop is None:
         return None
     key, tolerance = entries[hit]
     return loop, key, tolerance
 
 
-def _candidates(config, field: str) -> tuple[tuple[float, ...], bool] | None:
+def _candidates(config, field: str, loop: str | None = None
+                ) -> tuple[tuple[float, ...], bool] | None:
     """(every `residualControl` tolerance OpenFOAM may apply to `field`, the matching entry's
     last when one matches; whether one certainly applies), or None if none can.
 
@@ -369,8 +429,9 @@ def _candidates(config, field: str) -> tuple[tuple[float, ...], bool] | None:
     `"(?=U)U" 1e-6; ".*" 1e-2;` held U to 1e-2). With no entry certain to match, one applies
     only if such a keyword names the field: not certain (the review of the 0.6.0
     hard-proofing, 22 Oct 2026, found the flat bar then said to be the case's tolerance).
+    With `loop`, from that dictionary's entries (`_unattributed`).
     """
-    entries, hit, unsure = _control_lookup(config, field)
+    entries, hit, unsure = _control_lookup(config, field, loop)
     if hit is None and not unsure:
         return None
     may_be = [entries[i][1] for i in unsure]
@@ -530,13 +591,15 @@ def _in_region(config, field: str) -> tuple[str, list]:
     return field, eqn
 
 
-def keywords_not_evaluated(config, field: str, *, relaxation: bool = False) -> tuple[str, ...]:
+def keywords_not_evaluated(config, field: str, *, relaxation: bool = False,
+                           loop: str | None = None) -> tuple[str, ...]:
     """The keywords the matcher did not evaluate that may decide `field`'s `residualControl`
     tolerance (`_control_lookup`), or with `relaxation` its equation relaxation factor
     (`_relaxation_lookup`): the lookups `judge_residuals` and the stall detector make, so each
     is held to the strictest value any of them may give. Each as 'residualControl "<keyword>"'
     or 'relaxationFactors "<keyword>"', the case's own text: for local use, never a sentence
-    (`sentences.keywords_not_evaluated` counts them). Empty when nothing is in doubt."""
+    (`sentences.keywords_not_evaluated` counts them). Empty when nothing is in doubt. With
+    `loop`, the `residualControl` lookup is in that dictionary's entries (`_unattributed`)."""
     if config is None:
         return ()
     if relaxation:
@@ -546,7 +609,7 @@ def keywords_not_evaluated(config, field: str, *, relaxation: bool = False) -> t
         keys = [eqn[i][0] for i in unsure]
         prefix = "relaxationFactors"
     else:
-        entries, _, unsure = _control_lookup(config, field)
+        entries, _, unsure = _control_lookup(config, field, loop)
         keys = [entries[i][0] for i in unsure]
         prefix = "residualControl"
     return tuple(f"{prefix} {key}" for key in dict.fromkeys(keys))
@@ -769,6 +832,17 @@ class ResidualJudgement:
     #: a capped one is still `named` (`declared`) and is Courant's bar. Read by the deciding
     #: function alone.
     own: frozenset[str] = frozenset()
+    #: TRD APL-8 (T-VER-TABLES criterion 2), under `solvers.by_pair` only: the `fvSolution`
+    #: dictionaries whose `residualControl` could not be attributed, because which one the
+    #: solver reads is not known for the run's pair (`_unattributed`); () otherwise. Reported
+    #: (`sentences.control_unattributed`), never judged.
+    unattributed: tuple[str, ...] = ()
+    #: The fields a tolerance written in one of those dictionaries would judge otherwise than
+    #: the flat bar (over where it is within, or within where it is over, its stall included), in
+    #: name order: not assessed, so never in `over` and never MAJOR on their own. Such a run is
+    #: not accepted: its pair has no table, which VER-5.10 or VER-5.18 and VER-5.17's reading of
+    #: the solver already make `insufficient`.
+    undetermined: tuple[str, ...] = ()
 
     @property
     def converged(self) -> bool:
@@ -991,6 +1065,16 @@ def judge_residuals(events: list[Event], config,
     candidates = {name: _candidates(config, name) for name in last} if steady else {}
     floor = enabled("residual.control.floor", checks)       # VER-16c: a tighter one is a note
     every_first = reads_first_solve(config, checks, events=events)
+    # APL-8 (T-VER-TABLES criterion 2), under `solvers.by_pair` only: dictionaries written whose
+    # reading by the solver is not known for this pair. Each field is judged on the flat bar
+    # (`candidates` are None: `_control` attributes nothing), and against each such dictionary's
+    # tolerances as if the solver read it; where the two disagree the field is not assessed.
+    unattributed = _unattributed(config) if steady else ()
+    undetermined: set[str] = set()
+    written_for: set[str] = set()           # fields a tolerance there may name
+    # per such dictionary, every field's (final, bar) as the judgement decides it if the solver
+    # read that dictionary: the bars the stall is asked on under that reading
+    as_read: list[tuple[dict[str, float], dict[str, float]]] = [({}, {}) for _ in unattributed]
     nearer: Callable[[tuple[float, float, bool]], Any] = cmp_to_key(
         lambda a, b: _further_over(a[:2], b[:2]))
     final: dict[str, float] = {}
@@ -1011,6 +1095,30 @@ def judge_residuals(events: list[Event], config,
                         if not at_flat] or [(at_first, *_clamp(min(found[0]), checks))]
         final[name], bars[name], strict[name] = decided = max(
             [r for r in readings if not _within(*r)] or readings, key=nearer)
+        alternatives = []
+        for (read_final, read_bars), loop in zip(as_read, unattributed):
+            f = _candidates(config, name, loop)
+            rs = [flat] if f is None else _readings(f, at_first, flat, checks)
+            read_final[name], read_bars[name], _ = max(
+                [r for r in rs if not _within(*r)] or rs, key=nearer)
+            if f is not None:
+                alternatives.append(rs)
+        if alternatives:
+            written_for.add(name)
+            # (rejects, its largest residual) on the flat bar and on each dictionary's reading,
+            # as the judgement below takes them: over when a reading is, MAJOR past LOOSE, the
+            # flat solve counted under VER-16c on a run whose flat bar reads another solve
+            held = [(not _within(*flat), flat[0])] + [
+                (any(not _within(*r) for r in rs),
+                 max([r[0] for r in rs] + ([flat[0]] if floor and not every_first else [])))
+                for rs in alternatives]
+            outcomes = {over or top > RESIDUAL_LOOSE for over, top in held}
+            if len(outcomes) > 1:
+                undetermined.add(name)
+            if len(outcomes) > 1 or outcomes == {True}:
+                # never graded worse than the most lenient reading: not because of a dictionary
+                worst = max(worst, min(top for _, top in held))
+                continue
         worst = max(worst, *(r[0] for r in readings))
         if found is None:
             continue
@@ -1041,33 +1149,56 @@ def judge_residuals(events: list[Event], config,
             unmet.append(UnmetTolerance(field=name, residual=at_first, tolerance=tightest,
                                         certain=found[1] and found[0][-1] == tightest))
     over = tuple(sorted(name for name, v in final.items()
-                        if not _within(v, bars[name], strict[name])))
-    field = max(sorted(final), key=cmp_to_key(
+                        if name not in undetermined and not _within(v, bars[name], strict[name])))
+    field = max(sorted(set(final) - undetermined) or sorted(final), key=cmp_to_key(
         lambda a, b: _further_over((final[a], bars[a]), (final[b], bars[b]))))
     ask_stall = not over and enabled("residual.stalled", checks)
+    # APL-8: the stall is asked on the flat bar (`bars`, nothing attributed). With a field not
+    # assessed, only of the fields no dictionary not attributed names: their bar is the flat bar
+    # whichever the solver reads, and under every reading the run is then rejected, on that
+    # field's bar or on the stall. Otherwise of every field, and it is held only when the stall
+    # is found again under each dictionary's reading, on the bars that reading gives
+    # (`as_read`): a tolerance VER-16c floors to the target leaves the stall bar the flat bar,
+    # and does not clear it. A field one reading stalls and another does not is not assessed.
+    stall_fields = ({name for name in final if name not in written_for} if undetermined
+                    else set(final)) if ask_stall else set()
+    stall = (stalled(events, config, {name: final[name] for name in stall_fields}, bars, checks)
+             if stall_fields else None)
+    if stall is not None and not undetermined and written_for:
+        per_reading = [stalled(events, config, read_final, read_bars, checks)
+                       for read_final, read_bars in as_read]
+        if not all(per_reading):
+            undetermined.update(s.field for s in (stall, *per_reading) if s is not None)
+            stall = None
     return ResidualJudgement(final=final, bars=bars, over=over, field=field,
                              residual=final[field], bar=bars[field],
                              worst=worst, declared=bool(named),
                              field_declared=field in named,
-                             stall=stalled(events, config, final, bars, checks) if ask_stall
-                             else None,
+                             stall=stall,
                              unsure=bool(unsure), field_unsure=field in unsure,
                              unmet=tuple(unmet), own=frozenset(held_own),
-                             unevaluated=_unevaluated(config, final, steady, ask_stall and (
-                                 config is not None and config.is_steady(checks))))
+                             unevaluated=_unevaluated(config, final, steady, stall_fields if (
+                                 config is not None and config.is_steady(checks)) else (),
+                                 loops=unattributed),
+                             unattributed=unattributed if written_for else (),
+                             undetermined=tuple(sorted(undetermined)))
 
 
-def _unevaluated(config, fields, control: bool, relaxation: bool
-                 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
+def _unevaluated(config, fields, control: bool, relaxation: Collection[str],
+                 loops: tuple[str, ...] = ()) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """`ResidualJudgement.unevaluated`: for each of `fields`, the keywords not evaluated of the
     lookups the judgement made, `residualControl` where it read the tolerances (`control`) and
-    the relaxation where it asked the stall (`relaxation`, the detector's own steady test)."""
+    the relaxation of each field it asked the stall of (`relaxation`: none where the detector's
+    own steady test does not hold). With
+    `loops` (`_unattributed`, APL-8), the `residualControl` lookups are in each of those
+    dictionaries, every one the judgement weighed."""
     found: dict[str, dict[str, None]] = {}            # an ordered set per field
     for name in sorted(fields):
         listed = found.setdefault(_openfoam_name(name), {})
         if control:
-            listed.update(dict.fromkeys(keywords_not_evaluated(config, name)))
-        if relaxation:
+            for loop in loops or (None,):
+                listed.update(dict.fromkeys(keywords_not_evaluated(config, name, loop=loop)))
+        if name in relaxation:
             listed.update(dict.fromkeys(keywords_not_evaluated(config, name, relaxation=True)))
     return tuple((name, tuple(keywords)) for name, keywords in found.items() if keywords)
 

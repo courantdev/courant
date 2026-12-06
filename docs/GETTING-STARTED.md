@@ -10,20 +10,22 @@ checks never use the network; the few commands whose purpose is a network call (
 update`, `courant doctor --models`, and a language model you name) say what they contact first. [NETWORK.md](NETWORK.md)
 lists them.
 
-Version 0.8.0. Measured on OpenFOAM v2406. Every figure quoted below carries its denominator;
+Version 1.0.0. Measured on OpenFOAM v2406. Every figure quoted below carries its denominator;
 `courant verify --about` prints the error rates measured for this version.
 
 <!-- Every bash block below is run by tests/integration/test_docs_commands.py on the demo data
-that ships inside Courant. A command exits 0 unless a "# exit N" note after it says otherwise. A
-block marked docs-skip cannot run in CI, and says why. -->
+that ships inside Courant and on a real run of each measured OpenFOAM version. A command exits
+0 unless a "# exit N" note after it says otherwise. A block marked docs-skip cannot run in CI,
+and says why. -->
 
 ## 1. Install
 
-Either of these works. Neither needs root.
+Either of these works. Neither needs root. Every route (pipx, uvx, pip into a new virtual
+environment, and one for a machine with no network) is on [INSTALL.md](INSTALL.md).
 
 <!-- docs-skip: installs from the package index, which CI does not reach -->
 ```bash
-pip install 'courant-dev[mcp]'      # Python 3.11 or later; the command is `courant`
+pip install 'courant-dev[mcp]'      # Python 3.11 or 3.12; the command is `courant`
 ```
 
 The single-file binary needs no Python. It is attached, signed, to every release of
@@ -115,8 +117,7 @@ solver's, so a utility's `End` written ahead of a cut solver's output in the sam
 verdict `insufficient`.
 
 The previous verdict names (`TRUSTWORTHY`, `NOT_TRUSTWORTHY`, `NOT_ASSESSABLE`,
-`courant.verdict/1`) are available for one more minor release with `--schema 1`; the decision
-is the same.
+`courant.verdict/1`) are kept through 1.x with `--schema 1`; the decision is the same.
 
 Other outputs:
 
@@ -225,6 +226,10 @@ courant convergence ./my_case
 
 (Illustrative output; your numbers come from your run.)
 
+It exits 0 when the answer converged and 2 when it did not reach a fixed point. A case with
+no monitor under `postProcessing/` is `NOT_ASSESSABLE` and exits 3: its residuals are reported,
+and they are not a substitute.
+
 What it reads and how it judges:
 - **What it reads.** Monitors under `postProcessing/`: `forceCoeffs`, `forces`,
   `surfaceFieldValue`, `volFieldValue` and `probes`. Restarts across start-time folders are
@@ -284,7 +289,7 @@ Each total has its denominator, and the cost is shown only at your rate.
 ```bash
 courant precheck ./runs --redact-paths -o precheck.zip
 courant precheck --check precheck.zip      # what the receiver runs
-courant report precheck.zip -o report.html   # the Validation Report, from the archive alone
+courant report precheck.zip -o report.html   # the Verification Report, from the archive alone
 ```
 
 `precheck` judges every run under `./runs` and writes one archive on your machine (without
@@ -320,13 +325,21 @@ otherwise 4 if any is unreadable.
 courant mcp --root ~/runs
 ```
 
-The server offers six read-only tools, confined to the directories you name:
+The server offers ten read-only tools, confined to the directories you name:
 - `verify_run`;
 - `score_agent_output`;
 - `check_convergence`;
+- `preflight`;
+- `spec_check`;
+- `draft_spec` (returns the draft and its hash; writes nothing);
 - `explain_code`;
 - `list_failure_modes`;
-- `verifier_certification`.
+- `verifier_certification`;
+- `version`.
+
+A tool that cannot do its work answers with an MCP error result saying why, in the words the CLI
+prints. The transport is stdio: the agent's host starts the server as its own process, and a
+network transport is not offered.
 
 A case that holds a link leaving those directories is refused like a path outside them, whether
 or not anything exists where the link leads and whether or not a tool would read it, and so is a
@@ -347,6 +360,9 @@ To configure your client, print the settings for the directories you want it to 
 courant mcp --print-config --root ~/runs
 ```
 
+`--client claude-code`, `--client codex` or `--client cursor` prints one client's configuration
+([MCP.md](MCP.md)).
+
 For Claude Code that is a single command:
 
 <!-- docs-skip: needs the claude CLI, which CI does not have -->
@@ -362,13 +378,20 @@ An agent that runs a simulation can then check its own result before it reports 
   known, or after the run had already failed.
 - It does not quantify discretisation error from a single mesh, or compare against
   experiments. Both appear under "not checked".
-- It does not yet verify Fluent, STAR-CCM+ or OpenFOAM Foundation v10. They are planned, not
-  measured.
-- It does not edit a case. Anything it suggests is labelled "Suggested, not applied".
+- It does not verify Fluent, STAR-CCM+ or any solver but OpenFOAM. It does not accept a run on an
+  OpenFOAM version it reads and has not measured, nor one whose version it cannot read: any
+  such version, ESI or Foundation, is judged and its accept
+  withheld ([VERSIONS.md](VERSIONS.md)).
+- It does not edit a case. Its `NEXT` line says what you could do (one sentence per reason);
+  it applies nothing.
 
 ## 8. When something looks wrong
 
-Write a support bundle and send us that. It holds the versions, the platform, the command line
+`courant doctor` first; then [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for every exit 4, and
+`courant explain CODE` for every code a verdict cites. A verdict you believe is wrong: send us the
+evidence pack and the output of `courant version` ([WRONG-VERDICT.md](WRONG-VERDICT.md)).
+
+Or write a support bundle and send us that. It holds the versions, the platform, the command line
 and, if you name one, a verdict. It contains file names, hashes and check values. It does not
 contain your mesh, geometry or field data, and Courant never sends anything by itself. If the
 run id, patch names or file names are your own words, add `--pseudonymise`: they become `run1`,

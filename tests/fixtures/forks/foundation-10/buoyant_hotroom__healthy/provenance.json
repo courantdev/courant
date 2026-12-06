@@ -1,0 +1,81 @@
+{
+ "cap_s": 900,
+ "case": "buoyant_hotroom",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-10-buoyant-hotroom--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "-lc",
+  "source /opt/openfoam10/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/heatTransfer/buoyantFoam/hotRoom\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry writeInterval -set 200 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && buoyantFoam > log.buoyantFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:25:27+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "361a767a6ef186b36affe7f99b0238ddd0f459e962da6c518ff5f07d32382c22",
+  "log.blockMesh.gz": "281efc713aaab89d18aca834e954f80c69eae459fc48987bd3ae4f2a3a25652c",
+  "log.buoyantFoam.gz": "386fe4945383a2a82bab106168f4374264b6668be149af251307f0ac71987c55",
+  "log.setFields.gz": "f67bf30e7bc1f8b03f0cd754d085d12b3bec98a26035df81bafdb5027098e336"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "id": "sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "kind": "digest",
+  "labels": {
+   "openfoam.version": "10",
+   "openfoam.version.release-date": "2022-07-12",
+   "vendor": "The OpenFOAM Foundation Ltd"
+  },
+  "lock_name": "openfoam-foundation-10",
+  "os": "linux",
+  "reference": "openfoam/openfoam10-paraview510:10",
+  "repo_digests": [
+   "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "setFields"
+ ],
+ "run": "buoyant_hotroom__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "buoyantFoam",
+ "solver_version": "10",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 13.5,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "heatTransfer/buoyantFoam/hotRoom",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-10"
+}

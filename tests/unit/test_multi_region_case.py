@@ -39,6 +39,7 @@ from pathlib import Path
 
 import pytest
 
+from courant.forks import V2406
 from courant.verify import verify_path
 from courant.verify.preflight import preflight_path
 from tests.unit.test_mass_flux import _unpack_fixture
@@ -214,7 +215,7 @@ def test_a_loose_tolerance_in_the_solid_region_is_rejected_under_next(cht, tmp_p
     assert verify_path(case).verdict == "accept"
 
 
-@pytest.mark.usefixtures("checks_as_070")
+@pytest.mark.usefixtures("checks_as_070", "without_rm40_gaps")
 def test_the_stale_top_level_is_not_read_under_next(cht, tmp_path):
     """The heat sink's shape: a top-level `0/` and `fvSolution` left from a single-region case.
     The default reads them (0.6.0: a stale over-constrained patch rejects a run that never read
@@ -318,8 +319,8 @@ def test_a_stray_region_properties_beside_a_single_region_solver_is_not_read(tmp
     assert config.regions == [] and "constant/regionProperties" not in config.unreadable
     from courant.case._foam_reader import multi_region
 
-    assert not multi_region(case, "buoyantSimpleFoam")
-    assert multi_region(case, "chtMultiRegionSimpleFoam")
+    assert not multi_region(case, "buoyantSimpleFoam", pair=V2406)
+    assert multi_region(case, "chtMultiRegionSimpleFoam", pair=V2406)
 
 
 @pytest.mark.usefixtures("checks_as_060")
@@ -453,7 +454,8 @@ def test_a_region_name_does_not_cross_in_the_configuration(cht, tmp_path):
     assert find_leaks(clean, ["plate"]) == []
     # ... and the finding that reaches the Evidence Bundle names it by place (the review, B3)
     v = verify_path(case, checks="next")
-    reason = [s for s in v.not_assessed if s.startswith("Case dictionary could not be parsed")]
+    reason = [s for s in v.not_assessed   # VER-27's line under next (`case.unread_dict`)
+              if s.startswith("Case dictionaries that exist and could not be read")]
     assert reason and "system/region2/fvSchemes" in reason[0] and "plate" not in reason[0]
 
 
@@ -463,6 +465,7 @@ _root_reads_everything = pytest.mark.skipif(
 
 
 @_root_reads_everything
+@pytest.mark.usefixtures("without_rm40_gaps")
 @pytest.mark.parametrize("rel,mode", [("0/air", 0o000), ("0/air", 0o644), ("0", 0o000)],
                          ids=["air-000", "air-644", "zero-000"])
 def test_a_regions_zero_that_cannot_be_read_is_said_under_next(cht, tmp_path, rel, mode):
@@ -474,7 +477,9 @@ def test_a_regions_zero_that_cannot_be_read_is_said_under_next(cht, tmp_path, re
         v = verify_path(case, checks="next")
     assert "0/air/" in config.unreadable
     said = " ".join(v.not_assessed)
-    assert "0/region1/: PermissionError: Permission denied" in said and "0/air/" not in said
+    # VER-27 (`case.unread_dict`, under next): said in plain words, no exception name
+    assert "0/region1/ (could not be opened: Permission denied)" in said and "0/air/" not in said
+    assert "PermissionError" not in said
     from courant.verify import sentences
 
     assert sentences.MULTI_REGION_KEYED_THERMO_PART in v.not_assessed      # T-MULTI-REGION-2

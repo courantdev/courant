@@ -136,6 +136,7 @@ def test_the_policy_produces_only_mapped_rules():
     assert set(re.findall(r'"(VER-5\.\d+)"', src)) == {r for _, r in RULES}
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_every_real_run_maps_exactly_and_round_trips():
     """Over the 31 corpus logs: version 2 is the same decision, and `to_v1()` is byte for byte
     what the version 1 pipeline writes."""
@@ -196,6 +197,7 @@ def test_an_extracted_unconfirmed_specification_is_its_own_basis():
     assert v2.basis == "validity+extracted-spec"
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_the_run_states_its_fork_and_version_fields():
     """§32: `run.fork` and `run.solver_version` are always present: what ADP-1 read from the
     log's banner (`tests/unit/test_forks.py`), null where it read nothing."""
@@ -207,6 +209,7 @@ def test_the_run_states_its_fork_and_version_fields():
 
 
 # ------------------------------------------------------------------ ARC-16: both majors
+@pytest.mark.usefixtures("checks_as_080")
 def test_load_verdict_reads_both_majors():
     v2 = verify_path(*corpus("icoFoam_cavity__cfl_blowup"))
     v1_json = v2.to_v1().to_json()
@@ -251,6 +254,7 @@ def test_schema_1_is_version_1_byte_for_byte(fmt, demo):
 
 
 # ------------------------------------------------------------------ GATE-3: every surface
+@pytest.mark.usefixtures("checks_as_080")
 def test_every_surface_writes_version_2(tmp_path, demo):
     log, cj = corpus("icoFoam_cavity__cfl_blowup")
     js = json.loads(_cli(str(log), "--case-json", str(cj), "--json").output)

@@ -86,6 +86,7 @@ def test_a_case_directory_pack_round_trips(tmp_path):
     assert ok, msg
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_batch_finds_case_directories_and_logs_and_counts_with_denominators(tmp_path):
     for sid in ("icoFoam_cavity__healthy", "icoFoam_cavity__cfl_blowup"):
         _copy(tmp_path, sid)
@@ -408,7 +409,10 @@ def test_editing_each_file_changes_the_manifest_only_if_it_was_read(tmp_path, wi
     assert [e["path"] for e in manifest] == sorted(e["path"] for e in manifest)
     # The oracle is the observer, so first check it saw what this case is built around.
     assert {"0/U", "0.5/U", "log.checkMesh"} <= read, sorted(read)
-    assert not {"system/decomposeParDict", "Allrun"} & read, sorted(read)
+    assert "system/decomposeParDict" not in read, sorted(read)
+    # Under --checks next every file of the case root is read for a banner (VER-24,
+    # `log.by_content`), so listed and covered by the edits below; by default it is not.
+    assert ("Allrun" in read) == (mode == "next"), sorted(read)
     # The case reader's under --checks next (VER-17), conformance's when the spec names it.
     assert ("constant/g" in read) == (mode == "next" or with_spec), sorted(read)
 
@@ -784,6 +788,7 @@ def test_a_case_json_and_a_specification_are_named_by_file_name(tmp_path):
     assert not ok and "../spec.json" in msg and "file name" in msg, msg
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_the_manifest_lines_must_be_the_verdicts_inputs(tmp_path):
     """A line dropped (the file is no longer re-hashed) or one added (a file the verdict never
     read) is a pack that does not say what decided it, as `admit` holds for a record."""
@@ -861,6 +866,7 @@ def test_a_log_pack_is_checked_with_the_sidecar_the_root_holds(tmp_path):
     assert ok, msg
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_log_pack_does_not_re_verify_a_case_directory(tmp_path):
     """Scenario 2: a case directory `courant verify R` rejects on its setup (mini_case sets nu
     5.0 m^2/s) and an honest pack of its log alone, which accepts. A log pack checks under a case
@@ -1075,6 +1081,7 @@ def test_an_unreadable_sidecar_is_an_input_error_naming_it(tmp_path):
 
 
 @_root_reads_everything
+@pytest.mark.usefixtures("checks_as_080")
 def test_an_unreadable_log_is_not_noted_as_read(tmp_path):
     """`reading` notes a file whose read raised anything but `OSError`; the `InputError` is made
     outside it, so a log that could not be opened is never in a recording (T-MANIFEST-2's rule)."""
@@ -1089,6 +1096,7 @@ def test_an_unreadable_log_is_not_noted_as_read(tmp_path):
     assert "log.icoFoam" not in outer.paths(), outer.paths()
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_log_gone_between_finding_and_reading_is_an_input_error(tmp_path, monkeypatch):
     """An Allrun that removes `log.*` while a batch runs: the log `find_log` chose is gone when it
     is read. An input error naming it, never `internal error (FileNotFoundError)`."""
@@ -1102,6 +1110,7 @@ def test_a_log_gone_between_finding_and_reading_is_an_input_error(tmp_path, monk
 
 
 @_root_reads_everything
+@pytest.mark.usefixtures("checks_as_080")
 def test_an_unreadable_utility_log_is_a_utility_s_log(tmp_path):
     """`find_log` goes by the name of a log it cannot read: `log.checkMesh` is a utility's, as
     `utility_logs` says, so a case with no solver log says so; and an unreadable newer
@@ -1160,6 +1169,7 @@ def test_a_sidecar_that_is_not_a_json_object_is_an_input_error(tmp_path, body):
 
 
 @_root_reads_everything
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_pack_is_not_checked_under_a_case_directory_whose_log_cannot_be_read(tmp_path):
     """`_case_reads` took an unreadable solver log for "no solver log here", so a log pack under
     a case directory skipped the guard that a case directory is judged as one."""
@@ -1181,9 +1191,11 @@ def test_the_mcp_convergence_tool_says_an_unreadable_log_as_data(tmp_path):
     from courant.mcp import tools
 
     case = _case(tmp_path)
-    with _unreadable(case / "log.icoFoam"):
-        out = tools.check_convergence(str(case), confine=tools.Confinement([tmp_path]))
-    assert out == {"error": "log.icoFoam could not be read: PermissionError: Permission denied"}
+    # MCP-8 (T-MCP-TOOLS): refused in the same words, which the server answers as an MCP error
+    # result, where before 1.0.0 it returned them as {"error": ...}.
+    with _unreadable(case / "log.icoFoam"), pytest.raises(tools.Refused) as refused:
+        tools.check_convergence(str(case), confine=tools.Confinement([tmp_path]))
+    assert str(refused.value) == "log.icoFoam could not be read: PermissionError: Permission denied"
 
 
 def test_a_batch_and_an_audit_with_one_corrupt_log_report_every_run(tmp_path):

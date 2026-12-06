@@ -34,6 +34,7 @@ import typer
 from rich.console import Console
 
 from courant import DISTRIBUTION, RELEASE_REPO, __version__, release
+from courant.cli import exits
 from courant.release import SUMS, SUMS_SIG, ReleaseError, check_version, verify_asset
 
 console = Console()
@@ -89,7 +90,7 @@ def update(
             f"  [cyan]{PIP_UPGRADE}[/cyan]\n"
             "  [dim]Nothing was contacted.[/dim]\n"
         )
-        raise typer.Exit(0)
+        raise typer.Exit(exits.OK)
 
     triple = target_triple()
     if triple is None:
@@ -99,14 +100,14 @@ def update(
             f"  [cyan]{PIP_UPGRADE}[/cyan]\n"
             "  [dim]Nothing was contacted.[/dim]\n"
         )
-        raise typer.Exit(1)
+        raise typer.Exit(exits.FAILED)
 
     if version != "latest":
         try:
             check_version(version.lstrip("v"), version.lstrip("v"), __version__, allow_downgrade)
         except ReleaseError as exc:
             console.print(f"\n[red]Refusing:[/red] {exc}. [dim]Nothing was contacted.[/dim]\n")
-            raise typer.Exit(1) from None
+            raise typer.Exit(exits.FAILED) from None
 
     base = (f"{RELEASES}/latest/download" if version == "latest"
             else f"{RELEASES}/download/v{version.lstrip('v')}")
@@ -115,7 +116,7 @@ def update(
     if check:
         console.print(f"Would download [cyan]{base}/{asset}[/cyan] from {CONTACTS}. "
                       "[dim]Nothing was contacted.[/dim]")
-        raise typer.Exit(0)
+        raise typer.Exit(exits.OK)
 
     destination = Path(sys.executable).resolve()
     console.print(f"  [dim]contacting {CONTACTS}: downloading {asset}, the release's "
@@ -130,13 +131,13 @@ def update(
             f"\n[red]Could not download the update from {CONTACTS}:[/red] {exc}\n"
             f"  [dim]{RELEASES}[/dim]\n"
         )
-        raise typer.Exit(1) from None
+        raise typer.Exit(exits.FAILED) from None
 
     # OPS-7: the signature is verified before anything is replaced, against the release key
     # pinned in this build, never the key the signature file names.
     if sums is None or signature is None:
         console.print(f"\n[red]The release has no signed {SUMS} — refusing to install.[/red]\n")
-        raise typer.Exit(1)
+        raise typer.Exit(exits.FAILED)
     try:
         verify_asset(asset, payload, sums, json.loads(signature.decode()),
                      public_key=release.RELEASE_PUBLIC_KEY,
@@ -147,7 +148,7 @@ def update(
             f"\n[red]The release signature does not check — refusing to install:[/red] {exc}\n"
             f"  [dim]Please report this: https://github.com/{REPO}/issues[/dim]\n"
         )
-        raise typer.Exit(1) from None
+        raise typer.Exit(exits.FAILED) from None
 
     try:
         _replace(destination, payload)
@@ -158,10 +159,10 @@ def update(
             "or reinstall to your home directory:[/dim]\n"
             "  [cyan]curl -fsSL https://github.com/courantdev/courant/releases/latest/download/install.sh | sh[/cyan]\n"
         )
-        raise typer.Exit(1) from None
+        raise typer.Exit(exits.FAILED) from None
     except Exception as exc:  # noqa: BLE001
         console.print(f"\n[red]Could not replace the binary:[/red] {exc}\n")
-        raise typer.Exit(1) from None
+        raise typer.Exit(exits.FAILED) from None
 
     console.print(f"\n[green]Updated.[/green] [dim]{destination}[/dim]")
     console.print("  [dim]courant version[/dim]")

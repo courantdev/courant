@@ -49,7 +49,11 @@ def _run(root: Path, calls: list[tuple[str, dict]]):
                                    env=env, cwd=str(ROOT))
 
     async def go():
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        # errlog named here: stdio_client's default is bound to sys.stderr when mcp.client.stdio is
+        # first imported, which may be under typer's CliRunner (a stream with no fileno) if an
+        # earlier test imported the package (courant doctor's MCP-extra row does)
+        async with stdio_client(params, errlog=sys.__stderr__) as (read, write), \
+                ClientSession(read, write) as session:
             await session.initialize()
             listed = await session.list_tools()
             out = []
@@ -82,28 +86,40 @@ def test_a_scripted_client_calls_every_tool_on_the_demo_case(demo, tmp_path):
         ("list_failure_modes", {}),
         ("verifier_certification", {}),
         ("verify_run", {"path": "/etc/hosts"}),
+        ("preflight", {"path": str(demo)}),
+        ("spec_check", {"spec": str(spec), "spec_sha256": lock, "case": str(demo)}),
+        ("draft_spec", {"reference_case": str(demo)}),
+        ("version", {}),
     ]
     listed, results = _run(tmp_path, calls)
 
     names = sorted(t.name for t in listed.tools)
-    assert names == ["check_convergence", "explain_code", "list_failure_modes",
-                     "score_agent_output", "verifier_certification", "verify_run"]
+    assert names == ["check_convergence", "draft_spec", "explain_code", "list_failure_modes",
+                     "preflight", "score_agent_output", "spec_check", "verifier_certification",
+                     "verify_run", "version"]
     assert all(t.annotations.read_only_hint for t in listed.tools)
 
     (e1, v2), (e2, v1), (e3, bad), (e4, scored), (e5, conv), (e6, code), (e7, modes), \
-        (e8, cert), (e9, refused) = results
-    assert not any((e1, e2, e3, e4, e5, e6, e7, e8))
+        (e8, cert), (e9, refused), (e10, pre), (e11, checked), (e12, draft), (e13, ver) = results
+    assert not any((e1, e2, e4, e5, e6, e7, e8, e10, e11, e12, e13))
     d2, d1 = _doc(v2), _doc(v1)
     assert d2["schema"] == "courant.verdict/2" and d2["verdict"] == "accept"
     assert d2["basis"] == "validity+conformance"
     assert d1["schema"] == "courant.verdict/1" and d1["verdict"] == "TRUSTWORTHY"
-    assert "error" in _doc(bad) and "1 or 2" in _doc(bad)["error"]
+    # MCP-8: a call the tool cannot answer is an MCP error result, in words.
+    assert e3 and "1 or 2" in str(bad)
+    assert _doc(pre)["schema"] == "courant.preflight/1"
+    assert _doc(checked)["status"] == "conforms" and _doc(checked)["spec_sha256"] == lock
+    assert _doc(draft)["sha256"] == lock and _doc(draft)["spec"] == json.loads(spec.read_text())
+    from courant import __version__
+
+    assert _doc(ver)["courant_version"] == __version__ and _doc(ver)["supported_versions"]
     s = _doc(scored)
     assert s["advisory"] is True and s["executed_source"] == "agent_log"
     assert s["verdict"]["schema"] == "courant.verdict/2" and s["verdict"]["verdict"] == "accept"
     assert s["task_class"] == s["outcome"] and s["silent_error"] is False
     assert _doc(conv)["status"]
-    assert _doc(code)["code"] == "NUM.CFL_VIOLATION"
+    assert _doc(code)["id"] == "NUM.CFL_VIOLATION" and _doc(code)["family"] == "taxonomy"
     assert len(_doc(modes)) == 25
     assert _doc(cert)["certified"] is __import__("courant.verify.about", fromlist=["error_rates"]).error_rates()["measured"]  # OPS-10
     assert e9 and "outside the allowed roots" in str(refused)
@@ -175,10 +191,14 @@ def test_print_config_gives_snippets_that_parse(tmp_path):
     res = CliRunner().invoke(app, ["mcp", "--print-config", "--root", str(tmp_path)])
     assert res.exit_code == 0, res.output
     out = res.output
-    claude_json = out[out.index("{"):out.rindex("}") + 1]
+    # MCP-6 (T-MCP-CONFIG): blank-line-separated blocks; the command is absolute, not `courant`.
+    blocks = [b for b in out.split("\n\n")]
+    claude_json = next(b for b in blocks if b.startswith("# Claude Code, or in .mcp.json"))
+    claude_json = claude_json[claude_json.index("{"):]
     cfg = json.loads(claude_json)["mcpServers"]["courant"]
-    assert cfg["command"] == "courant" and cfg["args"][:1] == ["mcp"] and str(tmp_path) in cfg["args"]
-    toml_block = out[out.index("[mcp_servers.courant]"):]
+    assert Path(cfg["command"]).is_absolute() and Path(cfg["command"]).exists()
+    assert cfg["args"][-3:-2] == ["mcp"] and str(tmp_path.resolve()) in cfg["args"]
+    toml_block = next(b for b in blocks if b.startswith("# Codex, or in ~/.codex/config.toml"))
     parsed = tomllib.loads(toml_block)["mcp_servers"]["courant"]
-    assert parsed["command"] == "courant" and parsed["args"] == cfg["args"]
+    assert parsed["command"] == cfg["command"] and parsed["args"] == cfg["args"]
     assert "claude mcp add courant" in out

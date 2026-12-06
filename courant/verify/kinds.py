@@ -84,6 +84,11 @@ RM38 = "RRD RM-38"                                 # VER-22's wall heat balance
 RM39 = "RRD RM-39"                                 # 40 unseen tutorials (not a domain)
 #: The studies above, by id.
 STUDIES = (RM35, RM37, RM38, RM39)
+#: B3's runs (R-VER-14): what a rule of practice rests on, besides its own matrix, on a pair
+#: other than ESI v2406, cited in the envelope only for a pair whose block the study's
+#: committed record holds (T-VER-ENVELOPE holds each citation to that record). Not in STUDIES
+#: until that record is committed.
+RM21 = "RRD RM-21 v2"
 #: The pre-run scan of the shipped tutorial decks, RM-40's held-out decks left out (the counts
 #: are spec-applicability.md §1's).
 SCAN = "research/notes/tutorial-coverage/scan.json"
@@ -120,6 +125,13 @@ class Entry:
     #: Whether a result of it can be a verdict reason today. False for a check that is always
     #: INFO, or that no verdict path calls.
     enters_reasons: bool = True
+    #: An advisory only: it is listed and never decides (TRD VER-30; the review of 70e0cadd).
+    #: `applicability.applies` honours it before anything else (before the entry's own condition,
+    #: the envelope, an envelope not read and its kind), so a result of it never rejects, caps
+    #: no verdict (`applicability.capped`), marks no grade and is no reason, in zone 1, in zone 2,
+    #: with the envelope unreadable and, in the pipeline, without the applicability decision. Its
+    #: why is `applicability.ADVISORY_ONLY`. True only for an entry with no measured rule.
+    advisory_only: bool = False
     note: str | None = None
     #: APL-3, attached by T-APPLIES-1: fingerprint -> (applies, why). None until then.
     applies: Callable[[object], tuple[bool, str]] | None = field(
@@ -211,6 +223,40 @@ REGISTRY: tuple[Entry, ...] = (
          "and T are not negative.", CHECK,
          "every run that wrote these fields; T in kelvin; under next a minimum within round-off "
          "of the field's range is not negative (VPA-CHK-2)"),
+    _law("bounds.phase_fraction", "No number a prescribed flow's log prints of the phase "
+         "fraction it advects is NaN or infinite (MAJOR otherwise).", CHECK,
+         "a run whose flow is prescribed, so the advection is its whole solve (TRD VER-30, "
+         "`reading.prescribed_flow`: the solver's own loop skips its momentum and pressure "
+         "solve on a switch the case writes on, read from the generated solver tables, and no "
+         "step of the log solves its pressure or velocity), and the steps of any other run of "
+         "such a solver whose log shows them frozen (no residual of its pressure or velocity, "
+         "whatever the switch reads at the end: `reading.frozen_phase_fraction`), behind "
+         "reader.rm40_gaps. A phase "
+         "fraction is a volume share, finite by its definition: every number on the lines the "
+         "generated table for the run's pair says the solver prints "
+         "(`solvers.phase_fraction_printed`: the "
+         "Phase-1 line's domain fraction, Min and Max; isoAdvection's bounding line's min and "
+         "max; each such line of every step, one per subcycle where the advection "
+         "subcycles, but a Phase-1 line the log shows to be an implicit predictor's print, "
+         "whose nearest earlier line is a linear solver's residual of the field it names: "
+         "`reading.phase_fraction`), "
+         "each read by a strict reader (a number it does not read is not read, never "
+         "finite: the reading check owes its line). Nothing else is this law's: a printed "
+         "value outside [0, 1] is judged by no measured rule, so the reading check owes it "
+         "(`reading.phase_fraction_out_of_bounds`: never an accept, never a reject; a "
+         "law-based reject on a clipped run waits for a measurement)"),
+    _practice("bounds.phase_fraction_overshoot", "The phase fraction isoAdvection advects on a "
+              "prescribed flow strays outside [0, 1] before any clipping (its bounding line, "
+              "isoAdvectionTemplates.C:457) by more than 1e-2 (MINOR at most: an advisory).",
+              CHECK, measured=(), advisory_only=True,
+              note=("an advisory, not a measurement: one hundredth of the range, chosen above "
+                    "the largest overshoot of RRD RM-40's four healthy frozen-flow "
+                    "disc-advection tutorials (3.88e-3), four runs of one kind of case. It "
+                    "names no measured domain and is graded MINOR at most, so it never rejects "
+                    "and caps no verdict, in zone 1, in zone 2, without the applicability "
+                    "decision, and with the envelope unreadable (where every other check "
+                    "decides): it is advisory_only (applicability.ADVISORY_ONLY), so it is "
+                    "listed and marks no grade; behind reader.rm40_gaps")),
     _law("mesh.negative_volume", "checkMesh found cells of negative volume.", FINDING,
          "every mesh: a finite-volume cell has positive volume"),
     # ---- balances --------------------------------------------------------------------------
@@ -306,6 +352,16 @@ REGISTRY: tuple[Entry, ...] = (
                     "stability limit, which implicit transient runs exceed on purpose; a first "
                     "step above COURANT_ABSURD is a peak above it, which "
                     "convergence.residual@absurd carries on a time-accurate run")),
+    _practice("initial_field.bound", "On a run that adjusts its time step, the largest |U| of "
+              "the starting field the solver read is above 10 times the largest speed the case "
+              "imposes on its boundary (its fixed and freestream velocities, the speed its fixed "
+              "pressures can drive); CRITICAL past 100 times. Behind --checks next (TRD VER-31).",
+              "courant/verification/initial_field.py", measured=(),
+              note=("not measured: the multiple is set from the committed case directories (none "
+                    "of 21 raises it, the 15 judged at 1 or below; T-GATE-INITFIELD's "
+                    "work order), so it decides on no kind of case: an advisory in zone "
+                    "1, a cap on a provisional accept in zone 2 (D5); a run that adapts its step "
+                    "is the gap cfl.absurd_at_start leaves (P-INITIAL-FIELD-BOUND)")),
     # ---- practice: residuals -----------------------------------------------------------------
     _practice("convergence.residual@default", "Every field's final residual is within the flat "
               "target of 1e-3; MAJOR past 1e-2.", CHECK,

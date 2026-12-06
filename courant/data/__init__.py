@@ -8,8 +8,9 @@
 - `demo/` holds the runs `courant demo` verifies: two corpus logs, and one monitored steady
   case as a deterministic tarball, with the mesh its solver read (`constant/polyMesh`).
 - `schemas/` holds the JSON Schemas (draft 2020-12) of what the gate writes and reads: the
-  verdicts, the task specification, preflight, convergence, the audit, the batch cache, the
-  record, the support bundle, the error rates and the release signature.
+  verdicts and the case's fingerprint their coverage refers to, the task specification,
+  preflight, convergence, the audit, the batch cache, the record, the support bundle, the error
+  rates, the release signature, the gate's document and the pre-check summary.
 
 `scripts/package_data.py` writes all of it, and `--check` fails if any packaged file differs
 from what its source would produce. A packaged number cannot drift from the measured one.

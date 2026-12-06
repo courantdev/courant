@@ -23,9 +23,14 @@ What version 2 adds:
   the log's banner or the header of a file the run wrote, `null` where it read nothing (and
   where only `system/controlDict`'s header, an input, names one).
 - With no specification, the not-checked list ends with `sentences.NO_SPEC` (GATE-2).
+- Under `verdict.tier` (`--checks next` until GATE-17's promotion; §32, ARC-15 as amended 27 Nov
+  2026): `run.tier` (`forks.SolverVersion.tier`: 1 a measured pair, 2 read and not measured, 3
+  not supported; absent where the fork or the version was not read) and `zone` beside `coverage` (APL-7, the
+  value `coverage.zone` gives, absent where applicability was not assessed). Both are absent
+  from a default verdict, so its bytes do not change, and `to_v1()` drops both.
 
 Readers accept both majors (`load_verdict`). Every surface writes version 2 by default and
-version 1 behind `--schema 1` for one minor release.
+version 1 behind `--schema 1`, kept through 1.x (ARC-23).
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from courant.cli import exits
 from courant.verify import sentences
 from courant.verify.schema import (
     SCHEMA as SCHEMA_V1,
@@ -57,20 +63,26 @@ from courant.verify.schema import (
 )
 
 SCHEMA_V2 = "courant.verdict/2"
-#: The schema majors a writer can emit (ARC-16): 2 by default, 1 for one minor release.
+#: The schema majors a writer can emit (ARC-16): 2 by default, 1 kept through 1.x (ARC-23).
 SCHEMAS = {1: SCHEMA_V1, 2: SCHEMA_V2}
 
 Decision = Literal["accept", "reject", "insufficient"]
 Basis = Literal["validity", "validity+conformance", "validity+unlocked-spec",
                 "validity+extracted-spec"]
+#: D3's tiers (§32 `run.tier`): 1 measured, 2 read and not measured, 3 not supported.
+Tier = Literal[1, 2, 3]
+#: APL-7's zones (`courant.verify.coverage.ZONE_*`): 1 a measured kind, 2 the reading complete
+#: and the kind not measured, 3 the reading incomplete.
+Zone = Literal[1, 2, 3]
 
 #: GATE-1: the version 1 answer to the version 2 answer. A bijection; `TO_V1` is its inverse.
 FROM_V1: dict[str, str] = {"TRUSTWORTHY": "accept", "NOT_TRUSTWORTHY": "reject",
                            "NOT_ASSESSABLE": "insufficient"}
 TO_V1: dict[str, str] = {v2: v1 for v1, v2 in FROM_V1.items()}
 
-#: The exit code of each answer (GATE-1): 0, 2 and 3; 4 is an unreadable input (GATE-10).
-EXIT: dict[str, int] = {"accept": 0, "reject": 2, "insufficient": 3}
+#: The exit code of each answer (GATE-1): 0, 2 and 3; 4 is an unreadable input (GATE-10). VER-10's
+#: table (a), kept in `courant.cli.exits` and named here.
+EXIT: dict[str, int] = exits.VERDICT_V2
 
 
 class RunInfoV2(BaseModel):
@@ -83,6 +95,9 @@ class RunInfoV2(BaseModel):
     fork: str | None = None
     solver_version: str | None = None
     inputs: tuple[InputFile, ...]
+    #: §32 (T-GATE-SCHEMA), under `verdict.tier` only: absent, never null, from a default
+    #: verdict and where the fork or the version was not read (`forks.SolverVersion.tier`).
+    tier: Tier | None = None
 
 
 class Advisory(BaseModel):
@@ -164,12 +179,17 @@ class CoverageBlock(BaseModel):
     abstained: tuple[AbstainedItem, ...]
     not_assessed: str | None
     reading: ReadingBlock
+    #: VER-5.19 (APL-4 as amended, D5; T-APL-ZONE2): the rules of practice that capped a zone 2
+    #: accept at insufficient (`Decision.caps`), by code and bar, apart from the advisories, which
+    #: also hold results that cap nothing. Absent, never null or empty, where nothing capped.
+    caps: tuple[CoverageItem, ...] | None = None
 
 
 class VerdictV2(BaseModel):
     """The verdict, version 2 (§32). Field for field version 1, plus `basis`, `run.fork` and
     `run.solver_version`, with `verdict` in version 2's words; under `verdict.coverage`
-    (`--checks next`, TRD APL-5) also `advisories` and `coverage`, absent otherwise."""
+    (`--checks next`, TRD APL-5) also `advisories` and `coverage`, and under `verdict.tier` (§32)
+    `run.tier` and `zone`, each absent otherwise."""
 
     model_config = ConfigDict(frozen=True, populate_by_name=True)
 
@@ -191,6 +211,10 @@ class VerdictV2(BaseModel):
     #: its bytes do not change (GATE-13).
     advisories: tuple[Advisory, ...] | None = None
     coverage: CoverageBlock | None = None
+    #: §32 (T-GATE-SCHEMA), under `verdict.tier` only: the zone stated outside `coverage`, so a
+    #: consumer reads it without the block; `coverage.zone`'s value, never recomputed. Absent,
+    #: never null, from a default verdict and where applicability was not assessed.
+    zone: Zone | None = None
 
     @property
     def accepted(self) -> bool:
@@ -202,17 +226,22 @@ class VerdictV2(BaseModel):
 
     def to_json(self) -> str:
         """Canonical JSON (VER-9). An absent convergence or conformance block is left out, as in
-        version 1, and so are absent advisories and coverage (APL-5)."""
+        version 1, and so are absent advisories and coverage (APL-5), and an absent tier and
+        zone (§32)."""
         data = self.model_dump(mode="json", by_alias=True)
-        for key in ("convergence", "conformance", "advisories", "coverage"):
+        for key in ("convergence", "conformance", "advisories", "coverage", "zone"):
             if data.get(key) is None:
                 data.pop(key, None)
+        if "coverage" in data and data["coverage"].get("caps") is None:
+            data["coverage"].pop("caps", None)          # VER-5.19: absent where nothing capped
+        if data["run"].get("tier") is None:
+            data["run"].pop("tier", None)
         return canonical_json(data)
 
     def to_v1(self) -> Verdict:
         """The same decision as `courant.verdict/1`, byte for byte what version 1 wrote: version
-        2's own fields (the insufficient reason, and APL-5's advisories, coverage and each
-        reason's bar and criterion) are not carried."""
+        2's own fields (the insufficient reason, APL-5's advisories, coverage and each reason's
+        bar and criterion, and §32's tier and zone) are not carried."""
         not_assessed = self.not_assessed
         if self.basis == "validity" and not_assessed and not_assessed[-1] == sentences.NO_SPEC:
             not_assessed = not_assessed[:-1]
@@ -260,13 +289,15 @@ TRUNCATED_LOG_VALUE = "exit code unknown, inferred: the log does not end in End"
 
 def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, *,
                         fork: str | None = None, solver_version: str | None = None,
-                        not_read: str | None = None) -> Reason:
+                        not_read: str | None = None, not_assessed=()) -> Reason:
     """GATE-4. The one reason an `insufficient` verdict carries: a code from the closed table
-    in `sentences.INSUFFICIENT`, its fixed sentence, and (where the evidence is in the verdict)
-    the hashes, the items or the version it rests on. A rule outside the table raises."""
+    in `sentences.INSUFFICIENT` (a rule's second code where `not_assessed`, the verdict's
+    not-checked lines, marks it: `sentences.insufficient_for`), its fixed sentence, and (where
+    the evidence is in the verdict) the hashes, the items or the version it rests on. A rule
+    outside the table raises."""
     from courant import forks
 
-    entry = sentences.insufficient_for(rule)
+    entry = sentences.insufficient_for(rule, not_assessed)
     threshold = value = None
     if entry.name == "truncated_log":
         value = TRUNCATED_LOG_VALUE
@@ -277,16 +308,22 @@ def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, 
     elif entry.name in ("unsupported_version", "unread_version"):
         # VER-5.10 and VER-5.18: what was read (None, or half of it, when unread), against the set
         threshold, value = forks.measured_label(), forks.label(fork, solver_version)
-    elif entry.name == "reading_incomplete":           # VER-5.17: what was not read (APL-7)
+    elif entry.name in ("reading_incomplete", "practice_unmeasured", "collated_decomposition",
+                        "dictionary_unread"):
+        # VER-5.17: what was not read (APL-7); VER-5.19: each rule of practice that capped the
+        # accept, its value and its bar (APL-4 as amended, D5); VER-5.20: the collated directory;
+        # VER-5.21: each dictionary not read and why, in plain words (VER-26, VER-27)
         value = not_read
     return Reason(code=entry.code, kind="insufficient", severity="major", summary=entry.sentence,
                   input=entry.input, method=entry.method, threshold=threshold, value=value)
 
 
 def to_v2(v1: Verdict, *, extracted: bool = False, fork: str | None = None,
-          solver_version: str | None = None) -> VerdictV2:
+          solver_version: str | None = None, tier: Tier | None = None,
+          zone: Zone | None = None) -> VerdictV2:
     """GATE-1. The version 1 verdict in version 2: the one mapping. An `insufficient` verdict
-    gains the closed-vocabulary reason of GATE-4 first; `to_v1()` takes it off again."""
+    gains the closed-vocabulary reason of GATE-4 first; `to_v1()` takes it off again. `tier` and
+    `zone` are §32's, given by the pipeline under `verdict.tier` only."""
     basis = basis_of(v1.conformance, extracted=extracted)
     not_assessed = v1.not_assessed
     if basis == "validity":
@@ -298,16 +335,17 @@ def to_v2(v1: Verdict, *, extracted: bool = False, fork: str | None = None,
         reasons = (*reasons[:lead], insufficient_reason(
             v1.rule, v1.conformance, fork=fork, solver_version=solver_version,
             not_read=sentences.reading_missing_in(v1.not_assessed)
-            if v1.rule == "VER-5.17" else None),
-                   *reasons[lead:])
+            if v1.rule == "VER-5.17" else sentences.practice_found_in(v1.not_assessed)
+            if v1.rule == "VER-5.19" else sentences.input_unread_in(v1.rule, v1.not_assessed),
+            not_assessed=v1.not_assessed), *reasons[lead:])
     return VerdictV2(
         tool=v1.tool,
         run=RunInfoV2(id=v1.run.id, source=v1.run.source, solver=v1.run.solver, fork=fork,
-                      solver_version=solver_version, inputs=v1.run.inputs),
+                      solver_version=solver_version, inputs=v1.run.inputs, tier=tier),
         verdict=cast(Decision, FROM_V1[v1.verdict]), basis=basis, rule=v1.rule, grade=v1.grade,
         reasons=reasons, probable_causes=v1.probable_causes, not_assessed=not_assessed,
         next_action=v1.next_action, stats=v1.stats, convergence=v1.convergence,
-        conformance=v1.conformance)
+        conformance=v1.conformance, zone=zone)
 
 
 def as_v1(v: AnyVerdict) -> Verdict:
@@ -343,6 +381,6 @@ VerdictV1 = Verdict
 
 __all__ = ["EXIT", "FROM_V1", "SCHEMAS", "SCHEMA_V1", "SCHEMA_V2", "TO_V1", "AbstainedItem",
            "Advisory", "AnyVerdict", "ApartField", "Basis", "CoverageBlock", "CoverageItem",
-           "Decision", "ReadingBlock", "RunInfoV2", "VerdictV1", "VerdictV2", "VerdictValue",
-           "as_v1", "as_v2", "basis_of", "extracted_unconfirmed", "in_schema", "load_verdict",
-           "to_v2"]
+           "Decision", "ReadingBlock", "RunInfoV2", "Tier", "VerdictV1", "VerdictV2",
+           "VerdictValue", "Zone", "as_v1", "as_v2", "basis_of", "extracted_unconfirmed",
+           "in_schema", "load_verdict", "to_v2"]

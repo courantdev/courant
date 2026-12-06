@@ -640,14 +640,14 @@ def buoyancy_alone(case_dir: str | Path | None, config, run,
         return False
 
 
-def _roots_and_meshes(case: Path, run, start: str):
+def _roots_and_meshes(case: Path, run, start: str, *, pair):
     """(the roots the solver read its mesh and fields from, their meshes, each mesh's
     {patch: the groups it may be in}), or None."""
     from courant.case import polymesh
     from courant.case.mesh import POLYMESH_MAX_BYTES, POLYMESH_MAX_FACES, solver_mesh
     from courant.case.reads import refuse_outside
 
-    found = solver_mesh(case, run.log_text, start=float(start))
+    found = solver_mesh(case, run.log_text, start=float(start), pair=pair)
     if found.why or not found.dirs:
         return None
     roots = [d.parent.parent for d in found.dirs]
@@ -943,10 +943,10 @@ def _reynolds(case: Path, config, run) -> Reynolds | None:
     fixing = {"fixedValue", "uniformFixedValue"}
     if not any(fields.get("U") in fixing for fields in (config.boundary or {}).values()):
         return None
-    start, _ = AsRun(case, run).start
+    start, _ = AsRun(case, run, pair=getattr(config, "pair", None)).start
     if start is None:
         return None
-    got = _roots_and_meshes(case, run, start)
+    got = _roots_and_meshes(case, run, start, pair=getattr(config, "pair", None))
     if got is None:
         return None
     roots, meshes, groups = got
@@ -1106,10 +1106,10 @@ def _buoyancy_alone(case: Path, config, run, temperatures) -> bool:
     t_cold, t_hot = (float(t) for t in temperatures)
     if not t_cold <= t_hot:
         return False
-    start, _ = AsRun(case, run).start
+    start, _ = AsRun(case, run, pair=getattr(config, "pair", None)).start
     if start is None:
         return False
-    got = _roots_and_meshes(case, run, start)
+    got = _roots_and_meshes(case, run, start, pair=getattr(config, "pair", None))
     if got is None:
         return False
     roots, meshes, groups = got

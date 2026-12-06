@@ -37,8 +37,12 @@ class InputFile(BaseModel):
     @classmethod
     def of(cls, path: Path, name: str) -> InputFile:
         refuse_outside(path)            # MCP-3: hashed only inside the roots
-        data = path.read_bytes()
-        return cls(path=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        digest, size = hashlib.sha256(), 0
+        with open(path, "rb") as fh:    # in pieces: a large file is never held whole (VER-24)
+            while chunk := fh.read(1 << 20):
+                digest.update(chunk)
+                size += len(chunk)
+        return cls(path=name, bytes=size, sha256=digest.hexdigest())
 
     @classmethod
     def of_text(cls, text: str, name: str) -> InputFile:
@@ -97,8 +101,13 @@ class RunInputs(BaseModel):
     spec: dict | None = Field(default=None, exclude=True)
     spec_sha256: str | None = Field(default=None, exclude=True)
     spec_locked_sha256: str | None = Field(default=None, exclude=True)
-    #: "next" also runs the checks behind `--checks next` (GATE-13); the verdict says so.
-    checks: Literal["default", "next"] = Field(default="default", exclude=True)
+    #: "next" also runs the checks behind `--checks next` (GATE-13); the verdict says so. "0.8.0"
+    #: runs 0.8.0's default (GATE-17); its verdict carries no mark, as 0.8.0's did.
+    checks: Literal["default", "next", "0.8.0"] = Field(default="default", exclude=True)
+    #: TRD VER-24 (`log.by_content`): what the ingest says of the log it chose, for "not
+    #: assessed": the solver logs passed over, the solver's section of a scheduler file. Empty
+    #: otherwise, so the default's verdicts keep their bytes.
+    log_notes: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class Criterion(BaseModel):

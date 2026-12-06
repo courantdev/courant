@@ -3,6 +3,13 @@
 #
 #     curl -fsSL https://github.com/courantdev/courant/releases/latest/download/install.sh | sh
 #
+#     sh install.sh --routes        every way to install Courant: what each needs, and the one
+#                                   command that provides it (installs nothing)
+#     COURANT_FROM=DIR sh install.sh
+#                                   offline: install from a folder holding courant-<target>,
+#                                   THIRD-PARTY-LICENSES-<target>.txt, SHA256SUMS and
+#                                   SHA256SUMS.sig.json copied from one release
+#
 # POSIX sh, not bash: this has to run on HPC login nodes, minimal containers,
 # and whatever the customer's cluster considers /bin/sh. No arrays, no [[ ]], no
 # `local` outside functions.
@@ -37,7 +44,12 @@ RELEASE_PUBLIC_KEY="0493639167582138b1e28f188354301ff23c6c881cd064c778a2db5d5c82
 RELEASE_PUBLIC_KEY_SPKI="MCowBQYDK2VwAyEABJNjkWdYITix4o8Yg1QwH/I8bIgc0GTHeKLbXVyCEZI="
 VERSION="${COURANT_VERSION:-latest}"
 INSTALL_DIR="${COURANT_INSTALL_DIR:-$HOME/.local/bin}"
+FROM="${COURANT_FROM:-}"
 BINARY="courant"
+# The binaries the release builds, one per target of its matrix (the release workflow's build
+# job), each run through packaging/test_binary.sh before it is published (PKG-14).
+TARGETS="linux-x86_64 linux-arm64 darwin-arm64 darwin-x86_64"
+LATEST_INSTALLER="https://github.com/$REPO/releases/latest/download/install.sh"
 
 red()  { printf '\033[31m%s\033[0m\n' "$1" >&2; }
 bold() { printf '\033[1m%s\033[0m\n' "$1"; }
@@ -61,24 +73,78 @@ detect_target() {
     case "$os" in
         Linux)  os="linux" ;;
         Darwin) os="darwin" ;;
-        *)
-            die "Courant does not ship a binary for $os yet.
-Supported today: Linux (x86_64, arm64) and macOS (arm64).
-Write to hello@courant.dev and say what you are running."
-            ;;
     esac
-
     case "$arch" in
         x86_64 | amd64)  arch="x86_64" ;;
         arm64 | aarch64) arch="arm64" ;;
+    esac
+
+    case " $TARGETS " in
+        *" $os-$arch "*) ;;
         *)
-            die "Courant does not ship a binary for $arch yet.
-Supported today: Linux (x86_64, arm64) and macOS (arm64).
+            die "Courant ships no binary for $os-$arch.
+The release builds one for each of: $TARGETS.
+Every other way to install it, and what each needs:
+  curl -fsSL $LATEST_INSTALLER | sh -s -- --routes
 Write to hello@courant.dev and say what you are running."
             ;;
     esac
 
     printf '%s-%s' "$os" "$arch"
+}
+
+# --- the routes (PKG-14) -------------------------------------------------------
+# Each route installs Courant into an environment of its own; none installs into one the user
+# already has (the foamlib pin in pyproject.toml is exact). The commands are the ones
+# scripts/install_smoke.py measures, and each "provides" command is the one its base-container
+# mode runs, as root and as printed less sudo, to bootstrap the route (install_smoke.PROVIDES).
+
+routes() {
+    cat <<EOF
+Courant installs four ways, and a fifth for a machine with no network. Each route installs it
+into an environment of its own, with the foamlib it reads with, so an environment you already
+use keeps its own packages. "needs" is what must already be on the machine; "provides" is the
+one command that provides it, as measured as root in a base Ubuntu 24.04 container that holds
+curl (where there is no sudo, as in a container, run it without sudo).
+
+Courant 1.0.0 runs on Python 3.11 or 3.12 only. On a Python newer than 3.12, pip and pipx do
+not fail: they install 0.8.0, which took any Python from 3.11, and say nothing (uvx can run 0.8.0
+the same way). There, use the installer's binary, which carries its own Python, or name a Python
+3.11 or 3.12 as route 2's "or:" line does. \`courant --version\` says which you have.
+
+1. The installer: a single-file binary. No Python needed.
+   needs:    curl (or wget)
+   provides: sudo apt-get update && sudo apt-get install -y curl ca-certificates      (Ubuntu; macOS has curl)
+   install:  curl -fsSL $LATEST_INSTALLER | sh
+   binaries: $TARGETS
+
+2. pipx, if you have it. Courant needs Python 3.11 or 3.12; pipx installs into its own Python.
+   needs:    pipx, and Python 3.11 or 3.12
+   provides: sudo apt-get update && sudo apt-get install -y pipx      (Ubuntu 24.04, with its Python 3.12)
+   install:  pipx install courant-dev
+   or:       pipx install --python python3.12 courant-dev      (where pipx runs on another Python: name a 3.11 or 3.12 you have)
+   note:     on a Python newer than 3.12, "pipx install courant-dev" installs 0.8.0, not 1.0.0
+
+3. uvx, if you have uv.
+   needs:    uv, and curl for uv's installer
+   provides: curl -LsSf https://astral.sh/uv/install.sh | sh
+   install:  uvx --from courant-dev courant demo
+
+4. pip, into a new virtual environment, never into one you already use.
+   needs:    Python 3.11 or 3.12, with venv (python3 newer than 3.12: pip installs 0.8.0)
+   provides: sudo apt-get update && sudo apt-get install -y python3-venv      (Ubuntu 24.04, Python 3.12)
+   install:  python3 -m venv ~/courant-venv && ~/courant-venv/bin/python -m pip install 'courant-dev[mcp]'
+   then:     ~/courant-venv/bin/courant demo
+
+Offline: a machine with no network.
+   On a machine with network, download these five files from one release
+   (https://github.com/$REPO/releases): courant-<target> (one of the binaries above),
+   THIRD-PARTY-LICENSES-<target>.txt (the licences it carries, for the same target),
+   SHA256SUMS, SHA256SUMS.sig.json and install.sh. Copy them into one folder on the
+   offline machine, and in that folder run:
+   install:  COURANT_FROM=. sh install.sh
+   It checks the signature and the checksum as the online route does, and downloads nothing.
+EOF
 }
 
 download() {
@@ -356,14 +422,37 @@ Set COURANT_REQUIRE_SIGNATURE=0 to install after the checksum alone."
 
 # --- install ----------------------------------------------------------------
 
+fetch() {
+    # name="$1" dest="$2": from the release, or, offline, from the folder COURANT_FROM names
+    if [ -n "$FROM" ]; then
+        [ -f "$base/$1" ] && cp "$base/$1" "$2"
+    else
+        download "$base/$1" "$2"
+    fi
+}
+
 main() {
+    case "${1:-}" in
+        "") ;;
+        --routes | --help | -h)
+            routes
+            return 0
+            ;;
+        *) die "Unknown argument '$1'. Usage: sh install.sh [--routes]" ;;
+    esac
+
     need uname
     need mktemp
 
     target="$(detect_target)"
     bold "Installing Courant for $target"
 
-    if [ "$VERSION" = "latest" ]; then
+    get="download"
+    if [ -n "$FROM" ]; then
+        [ -d "$FROM" ] || die "COURANT_FROM=$FROM is not a folder: name the folder that holds courant-$target, THIRD-PARTY-LICENSES-$target.txt, SHA256SUMS and SHA256SUMS.sig.json."
+        base="$(cd "$FROM" && pwd)"
+        get="find"
+    elif [ "$VERSION" = "latest" ]; then
         base="https://github.com/$REPO/releases/latest/download"
     else
         base="https://github.com/$REPO/releases/download/v${VERSION#v}"
@@ -374,15 +463,19 @@ main() {
     # shellcheck disable=SC2064 — expand $tmp now, not at trap time
     trap "rm -rf '$tmp'" EXIT INT TERM
 
-    dim "  downloading $asset"
-    download "$base/$asset" "$tmp/$BINARY" \
-        || die "Could not download $base/$asset
+    if [ -n "$FROM" ]; then
+        dim "  reading $asset from $base (offline)"
+    else
+        dim "  downloading $asset"
+    fi
+    fetch "$asset" "$tmp/$BINARY" \
+        || die "Could not $get $base/$asset
 If this is a new platform or a version that does not exist, check:
   https://github.com/$REPO/releases"
 
     dim "  verifying the release's signed checksums"
-    download "$base/SHA256SUMS" "$tmp/SHA256SUMS" \
-        && download "$base/SHA256SUMS.sig.json" "$tmp/SHA256SUMS.sig.json" \
+    fetch SHA256SUMS "$tmp/SHA256SUMS" \
+        && fetch SHA256SUMS.sig.json "$tmp/SHA256SUMS.sig.json" \
         || die "This release has no signed checksums (SHA256SUMS, SHA256SUMS.sig.json).
 Refusing to install an unverified binary."
     verify_release "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig.json"
@@ -401,9 +494,9 @@ Refusing to install."
     licences="THIRD-PARTY-LICENSES-$target.txt"
     lic_expected="$(awk -v a="$licences" '$2 == a { print $1 }' "$tmp/SHA256SUMS")"
     if [ -n "$lic_expected" ]; then
-        dim "  downloading $licences"
-        download "$base/$licences" "$tmp/$licences" \
-            || die "Could not download $base/$licences, which the signed SHA256SUMS lists."
+        dim "  reading $licences"
+        fetch "$licences" "$tmp/$licences" \
+            || die "Could not $get $base/$licences, which the signed SHA256SUMS lists."
         verify_checksum "$tmp/$licences" "$lic_expected"
     fi
 

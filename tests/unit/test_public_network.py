@@ -2,7 +2,10 @@
 
 1. `courant verify` on the demo runs that ship inside the package opens no socket of any kind and
    starts no process: each of its outputs (JSON, HTML, Markdown, an evidence pack and its
-   re-check, a record, a batch, the published error rates) and the Python call behind it.
+   re-check, a record, a batch, the published error rates) and the Python call behind it. The one
+   process it starts is its own reading child, which the time limit ends (GATE-10): forked with
+   the guard in place, so the reading is held to the same refusals, and the guard keeps its
+   records in files (`Records`), so what the child tries fails the test here.
 2. No other visible command opens a network connection unless that is its documented purpose,
    the user asked for it, and it names what it contacts. Every visible command, every `spec`
    subcommand and every MCP tool runs here on the demo data with network connections refused,
@@ -23,10 +26,12 @@ import concurrent.futures
 import errno
 import multiprocessing
 import os
+import pickle
 import re
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,17 +54,58 @@ REFUSED = "network blocked by tests/unit/test_public_network.py"
 
 
 # ------------------------------------------------------------------ the guard
+class Records:
+    """A list of what the guard saw, kept in a file. A forked process (the reading child the
+    time limit ends, GATE-10) has its own copy of every list, so a record kept in a list alone
+    would be lost with it, and an attempt there could never fail a test here; the file is one."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.write_bytes(b"")
+
+    def append(self, item: object) -> None:
+        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND)
+        try:
+            os.write(fd, pickle.dumps(item))        # one write, whichever process makes it
+        finally:
+            os.close(fd)
+
+    def _items(self) -> list:
+        items = []
+        with open(self.path, "rb") as f:
+            while True:
+                try:
+                    items.append(pickle.load(f))
+                except EOFError:
+                    return items
+
+    def __iter__(self):
+        return iter(self._items())
+
+    def __len__(self) -> int:
+        return len(self._items())
+
+    def __eq__(self, other: object) -> bool:
+        return self._items() == list(other) if isinstance(other, (list, Records)) else NotImplemented
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __repr__(self) -> str:
+        return repr(self._items())
+
+
 class Watch:
     """What the guard saw. `connections`: every attempt to reach an internet address (a connect,
     a name lookup), refused as an offline machine would. `sockets`: the family of every socket
     made, of any kind. Local Unix-domain sockets (the local Docker daemon, asyncio's self-pipe)
     are not the network and stay usable, but are listed here, so a test can require none at all.
     (An internet socket cannot be made at all here, so nothing can be sent on one; but a library
-    may probe for IPv6 when it is imported, so only `courant verify` is held to making none.)"""
+    may probe for IPv6 when it is imported, so only `courant verify` is held to making none.)
+    Both are `Records`, so what the reading child tries is seen too."""
 
-    def __init__(self) -> None:
-        self.connections: list[tuple[str, object]] = []
-        self.sockets: list[int] = []
+    def __init__(self, where: Path) -> None:
+        self.connections = Records(where / "connections.pickle")
+        self.sockets = Records(where / "sockets.pickle")
 
     @property
     def internet_sockets(self) -> list[int]:
@@ -69,7 +115,9 @@ class Watch:
 @pytest.fixture
 def watch(monkeypatch, tmp_path):
     """Network connections refused and every socket recorded."""
-    seen = Watch()
+    guard = tmp_path / "guard"
+    guard.mkdir(exist_ok=True)
+    seen = Watch(guard)
     real_init, real_connect = socket.socket.__init__, socket.socket.connect
     real_connect_ex = socket.socket.connect_ex
 
@@ -127,9 +175,11 @@ def watch(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def no_processes(monkeypatch):
-    """Every way to start a process, recorded and refused."""
-    started: list[str] = []
+def no_processes(monkeypatch, tmp_path):
+    """Every way to start a process, recorded (in a file: `Records`) and refused."""
+    guard = tmp_path / "guard"
+    guard.mkdir(exist_ok=True)
+    started = Records(guard / "processes.pickle")
 
     def refuse(name):
         def refused(*a, **k):
@@ -137,12 +187,31 @@ def no_processes(monkeypatch):
             raise OSError(errno.EPERM, f"{name} refused by tests/unit/test_public_network.py")
         return refused
 
+    real_fork, in_reading_child = os.fork, [False]
+
+    def fork():
+        """GATE-10: the one process a verdict starts is the reading child the time limit ends
+        (`courant.verify.limit.run_limited`), forked with this guard in place, so whatever it
+        reads is held to the same refusals. Any other fork, and any fork in that child, is
+        refused."""
+        frame = sys._getframe(1)
+        while frame is not None and not (frame.f_code.co_name == "run_limited" and
+                                         frame.f_globals.get("__name__") == "courant.verify.limit"):
+            frame = frame.f_back
+        if frame is None or in_reading_child[0]:
+            return refuse("os.fork")()
+        pid = real_fork()
+        if pid == 0:
+            in_reading_child[0] = True
+        return pid
+
     monkeypatch.setattr(subprocess.Popen, "__init__", refuse("subprocess.Popen"))
     monkeypatch.setattr(multiprocessing.Process, "start", refuse("multiprocessing.Process"))
     monkeypatch.setattr(concurrent.futures.ProcessPoolExecutor, "__init__",
                         refuse("ProcessPoolExecutor"))
-    for name in ("system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp"):
+    for name in ("system", "popen", "forkpty", "posix_spawn", "posix_spawnp"):
         monkeypatch.setattr(os, name, refuse(f"os.{name}"), raising=False)
+    monkeypatch.setattr(os, "fork", fork)
     return started
 
 
@@ -170,10 +239,37 @@ def test_the_guard_can_fail(watch, no_processes):
     assert watch.internet_sockets == [socket.AF_INET]
     for start in (lambda: subprocess.run(["true"], check=False), lambda: os.system("true"),
                   lambda: os.popen("true"), lambda: multiprocessing.Process(target=int).start(),
-                  lambda: concurrent.futures.ProcessPoolExecutor(1)):
+                  lambda: concurrent.futures.ProcessPoolExecutor(1), os.fork,
+                  lambda: multiprocessing.get_context("fork").Process(target=int).start()):
         with pytest.raises(OSError):
             start()
-    assert len(no_processes) == 5, no_processes
+    assert len(no_processes) == 7, no_processes
+
+
+def _a_reader_that_swallows_each_refusal() -> str:
+    """What a reader on the verdict path must never do, each refusal caught as a reader that
+    falls back would catch it: a local socket, a process, a connection."""
+    socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close()
+    for attempt in (lambda: subprocess.run(["true"], check=False),
+                    lambda: socket.create_connection(("example.invalid", 80))):
+        try:
+            attempt()
+        except OSError:
+            pass
+    return "read"
+
+
+@pytest.mark.skipif(os.name != "posix" or "fork" not in multiprocessing.get_all_start_methods(),
+                    reason="the reading child is forked only where the system can fork")
+def test_the_guard_sees_into_the_reading_child(watch, no_processes, tmp_path):
+    """GATE-10: `courant verify` reads in a forked child, which has its own copy of every list.
+    What the child tries is seen here all the same, or the tests above could not fail."""
+    from courant.verify import limit
+
+    assert limit.run_limited(_a_reader_that_swallows_each_refusal, (), 30, root=tmp_path) == "read"
+    assert watch.sockets == [socket.AF_UNIX], watch.sockets
+    assert [k for k, _ in watch.connections] == ["create_connection"], watch.connections
+    assert no_processes == ["subprocess.Popen"], no_processes
 
 
 # ------------------------------------------------------------------ the inputs
@@ -278,11 +374,14 @@ def _offline_invocations(w: dict) -> dict[str, list[list[str]]]:
                  ["run", "--judge", "constant:NOT_ASSESSABLE", "--split", "held-out"]],
         "demo": [["--keep", str(tmp / "demo-out")]],
         "mcp": [["--print-config", "--root", runs]],
-        "doctor": [[], ["--bundle", str(tmp / "bundle.json")]],
+        "doctor": [[], [case], [case, "--checks", "next"],
+                   ["--bundle", str(tmp / "bundle.json")]],
         "version": [[]],
         "update": [[], ["--check"]],
         "precheck": [[runs, "-o", str(tmp / "p.zip")], ["--check", str(tmp / "p.zip")]],
         "report": [[str(tmp / "p.zip"), "-o", str(tmp / "r.html")]],
+        "explain": [["cfl.max"], ["VER-5.10", "--json"], ["nope"]],
+        "history": [[str(tmp)], [str(tmp), "--html", str(tmp / "history.html")]],
     }
 
 

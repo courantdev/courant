@@ -1,8 +1,10 @@
 """foamlib with `courant.case.foamlinear` installed, against foamlib 1.7.10 as it ships (TRD VER-23,
 H-LICENSE; research/notes/foamlinear-cleanroom/SPEC.md).
 
-Three modes, each in its own child: **pristine** (foamlib alone, Courant never imported),
-**off** (installed, `linear` off) and **on** (installed, `linear` on). Each child reads the same
+Four modes, each in its own child: **pristine** (foamlib alone, Courant never imported),
+**words** (foamlib alone but its `_parse_token`, which reads OpenFOAM v2406's words:
+`foamlinear.openfoam_words`, nothing installed), **off** (installed, `linear` off) and **on**
+(installed, `linear` on). Each child reads the same
 seeded, generated OpenFOAM snippets (lists, nested lists, dictionaries, keyword entries with and
 without `;`, numbers with `inf` and `nan`, comments, mutations and cuts), each as `bytes` and as
 `bytearray`, calling `_parse_keyword_entry`, `_parse_data` and `_parse_data_entry` at 0, 2 and
@@ -12,11 +14,15 @@ result's repr, or the exception's type, `.pos`, `._expected`, `str` and `__conte
 `simplefilter("always")`.
 
 - pristine and off agree exactly, warnings and chains included.
-- pristine and on agree in every result and every exception's type, position, expectation and
+- words and on agree in every result and every exception's type, position, expectation and
   text. Two differences are allowed, and asserted to be the only ones (the module docstring of
   `foamlinear`): the number of warnings (under `linear` an entry is parsed once per outermost
   call, so a duplicate key warns as often as it is parsed), and the `__context__` chain of a
   failure re-raised from memory (a fresh `ParseError`, raised in its caller's handler).
+- words and pristine agree exactly on every input that holds none of the bytes OpenFOAM's words
+  add (`foamlinear.added_bytes`), and on every input pristine reads whole (`parse_located`).
+  So `linear` is held to 1.7.10 as before, and changes a word only (T-GATE-DEFAULT round 2,
+  1 Dec 2026: `result d@@dt2;`); the generator writes such words and bytes.
 
 **The nesting sweep.** Closed (`x ((...));`) and unclosed (`x ((... 1`) lists, 1 to 30 deep, each
 under several `sys.setrecursionlimit(k)` set in the child. pristine and off give the same outcome
@@ -56,6 +62,12 @@ CHILD = textwrap.dedent(r'''
     if mode == "pristine":
         assert "courant" not in sys.modules
         assert fp._parse_data_entry.__module__.startswith("foamlib")
+        linear = contextlib.nullcontext
+    elif mode == "words":
+        from courant.case import foamlinear
+        assert foamlinear.__file__.startswith(job["root"]), foamlinear.__file__
+        assert fp._parse_data_entry.__module__.startswith("foamlib")    # nothing installed
+        fp._parse_token = foamlinear.openfoam_words(fp, fp._parse_token)
         linear = contextlib.nullcontext
     else:
         from courant.case import foamlinear
@@ -126,7 +138,10 @@ NUMBERS = ["0", "1", "-1", "+2", "3.5", "-0.25", "1e-5", "2.5E+3", "-7e2", "1.",
            "-inf", "Inf", "infinity", "-Infinity", "nan", "NaN", "-nan", "1e", "--1", "1.2.3"]
 WORDS = ["a", "x", "nu", "uniform", "nonuniform", "on", "off", "true", "false", "yes", "none",
          "$var", "#include", '"file"', "List<scalar>", "List<vector>", "fixedValue", "U", "p",
-         "inlet", "type", "value", "div(phi,U)", "Gauss linear"]
+         "inlet", "type", "value", "div(phi,U)", "Gauss linear",
+         # OpenFOAM's words foamlib 1.7.10 refuses (`foamlinear.openfoam_words`): v2406's
+         # pisoFoam RAS cavity's two, and one of each other added byte
+         "d@@dt2", "@@zeroGrad", "a,b", "~t", "!n", "q?", "<x>", "s\\t", "`b`", "%p", "f(a@ b)"]
 COMMENTS = ["// c\n", "// 1 2 )\n", "/* c */", "/* 1 ( */", "//\n"]
 SPACE = [" ", " ", " ", "\n", "\t", "  "]
 
@@ -219,7 +234,7 @@ def _mutate(r: random.Random, s: str) -> str:
     if k == 3:
         return s[:i] + s[i + 1:]
     if k == 4:
-        return s[:i] + r.choice("(){};[]/ \n1e-") + s[i:]
+        return s[:i] + r.choice("(){};[]/ \n1e-@,") + s[i:]
     j = r.randrange(i, len(s) + 1)
     return s[:j] + s[i:j] + s[j:]
 
@@ -252,27 +267,49 @@ def _run(mode: str, job: dict, timeout: float) -> dict:
 
 def _all(job: dict, timeout: float) -> dict[str, dict]:
     return {mode: _run(mode, {**job, "root": str(ROOT)}, timeout)
-            for mode in ("pristine", "off", "on")}
+            for mode in ("pristine", "words", "off", "on")}
 
 
 EXACT = ("ok", "exc", "pos", "expected", "str")
 
 
+def _added() -> frozenset[int]:
+    from foamlib._files._parsing import _parser as fp
+
+    from courant.case import foamlinear
+
+    start, more = foamlinear.added_bytes(fp)
+    return start | more
+
+
 def _compare(runs: dict[str, dict], texts: list[bytes]) -> dict[str, int]:
-    """Asserts the three modes agree as the module docstring says; the count of each allowed
-    difference between pristine and on."""
-    pristine, off, on = (runs[m]["calls"] for m in ("pristine", "off", "on"))
-    assert len(pristine) == len(off) == len(on) == 2 * len(texts)
-    seen = {"calls": 0, "warnings": 0, "fewer warnings": 0, "more warnings": 0, "chain": 0}
-    for i, (p_row, f_row, n_row) in enumerate(zip(pristine, off, on, strict=True)):
+    """Asserts the four modes agree as the module docstring says; the count of each allowed
+    difference between words and on, and of the inputs OpenFOAM's words read otherwise."""
+    pristine, words, off, on = (runs[m]["calls"] for m in ("pristine", "words", "off", "on"))
+    assert len(pristine) == len(words) == len(off) == len(on) == 2 * len(texts)
+    seen = {"calls": 0, "warnings": 0, "fewer warnings": 0, "more warnings": 0, "chain": 0,
+            "holding": 0, "read otherwise": 0, "read whole otherwise": 0}
+    added = _added()
+    for i, (p_row, w_row, f_row, n_row) in enumerate(zip(pristine, words, off, on, strict=True)):
         text = texts[i // 2]
-        for j, (p, f, n) in enumerate(zip(p_row, f_row, n_row, strict=True)):
+        holding = bool(added & set(text))
+        seen["holding"] += holding
+        if w_row != p_row:
+            assert holding, f"OpenFOAM's words changed {text!r}, which holds none of their bytes"
+            seen["read otherwise"] += 1
+        # a file foamlib 1.7.10 reads whole is read the same with OpenFOAM's words
+        if "ok" in p_row[9] and w_row[9] != p_row[9]:
+            seen["read whole otherwise"] += 1
+        for j, (p, f) in enumerate(zip(p_row, f_row, strict=True)):
             where = f"input {text!r} ({'bytes' if i % 2 == 0 else 'bytearray'}), call {j}"
             assert f == p, f"installed and off differs from foamlib 1.7.10 on {where}: {f} {p}"
+        p_row = w_row                                   # on is held to 1.7.10 with OpenFOAM's words
+        for j, (p, n) in enumerate(zip(p_row, n_row, strict=True)):
+            where = f"input {text!r} ({'bytes' if i % 2 == 0 else 'bytearray'}), call {j}"
             seen["calls"] += 1
             for key in EXACT:
                 assert n.get(key) == p.get(key), \
-                    f"linear differs from foamlib 1.7.10 in {key} on {where}: {n} {p}"
+                    f"linear differs from 1.7.10 with OpenFOAM's words in {key} on {where}: {n} {p}"
             differs = {key for key in set(p) | set(n) if p.get(key) != n.get(key)}
             assert differs <= {"warnings", "chain"}, (where, differs)
             for key in differs:
@@ -315,6 +352,7 @@ def test_generated_inputs_read_as_1_7_10_fast_subset():
     seen = _compare(runs, texts)
     assert seen["calls"] == 150 * 2 * 10
     assert seen["fewer warnings"] and seen["more warnings"] and seen["chain"], seen
+    assert seen["read otherwise"] and seen["read whole otherwise"] == 0, seen
     _compare_sweep(runs)
 
 
@@ -325,6 +363,7 @@ def test_generated_inputs_read_as_1_7_10():
                  "budget": BUDGET}, timeout=1800)
     seen = _compare(runs, texts)
     assert seen["calls"] == 3000 * 2 * 10
+    assert seen["read otherwise"] and seen["read whole otherwise"] == 0, seen
 
 
 @pytest.mark.slow

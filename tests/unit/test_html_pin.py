@@ -1,5 +1,5 @@
 """A lock on today's HTML report (T-VREPORT-1, §6): `html.render_html`'s bytes for three pages
-stay as they were at 221b535 while the Validation Report reuses its sections. Kept out of
+stay as they were at 221b535 while the Verification Report reuses its sections. Kept out of
 test_vreport.py, whose tests fail until `courant report` exists: this one passes before and must
 pass after (S, 17 Nov 2026). Run with the node's gate G-UNIT-VREPORT. A version bump or a new
 certification.json changes these hashes through `about.footer()`; then record them again."""
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "certification" / "corpus"
@@ -28,16 +30,33 @@ BLOWUP = CORPUS / "icoFoam_cavity__cfl_blowup"
 #: `courant/data/certification.json`, so `about.footer()` states them where it said none were
 #: measured for 0.8.0 (the hashes before were 0050ec40…, 18e12a08… and f19ea830…); html.py did
 #: not change, and the one line that differs on each page is the footer's.
-RENDER_HTML_AT_0_8_0 = {
+#: Recorded again on 28 Nov 2026 by T-BUMP-DEV-081, main 0.8.1.dev0 after 0.8.0 (0.8.0's hashes
+#: were 43812971…, 5e1b8522… and 415da0a4…): on each page exactly two lines differ from 0.8.0's,
+#: the verdict's `tool.version` line and `about.footer()`, which says no rates are measured for
+#: the development version and names 0.8.0's as the last measured release's. html.py did not
+#: change.
+#: Recorded again on 28 Nov 2026 by T-ABOUT-REACH (PUB-7): `about.footer()` now ends with the
+#: ways to reach Courant with no account (`about.reach_sentences()`); the hashes before were
+#: 966ee4f8…, a0083856… and 3eedf7c9…. On each page exactly one line differs, the footer's;
+#: html.py did not change.
+#: Recorded again on 29 Nov 2026 by T-ABOUT-REACH's review fixes: the footer's wrong-verdict line
+#: names each file a pack holds, spec.json included (the hashes before were 366a655a…, 377cdf72…
+#: and 93c98cc4…). Only the footer's line differs; html.py did not change.
+#: Recorded again on 4 Dec 2026 for 1.0.0 (f2de0ca0's bump; RM-01 v13 in certification.json,
+#: 0e96ed80): the hashes before were f46da0af…, 4a893346… and 0966e955…. On each page exactly
+#: two lines differ, the verdict's `tool.version` line and `about.footer()`, which now states
+#: 1.0.0's measured error rates; html.py did not change.
+RENDER_HTML_AT_1_0_0 = {
     "demo case with its inputs":
-        "43812971db8e34dc215f911b92b683757ea59f9da328c54020b7ae2aed51b334",
+        "4cd64bc3626879fedddd3e30658d73532c0484f8640c8605257dc6a4db8dac06",
     "cfl_blowup corpus log with its inputs":
-        "5e1b85220a5b5df53884c8354b7b752253fd4ab63d9dcb56a96666c8242ad710",
+        "97e48543e72dceab300af21322190bdb768c92604491c0bffbef53e290a2e474",
     "demo case with a non-matching spec":
-        "415da0a4f3a67bbb4fd883a113e191a4e04dab90701ed9b372de3ae3d6e9884c",
+        "6f34e55161377ee067f35b11a6e81ba6ef4f74653fdb5ea8520103377c7e9713",
 }
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_render_html_is_unchanged_by_the_refactor(tmp_path):
     from courant.data import extract_demo_case
     from courant.spec import draft_spec
@@ -61,4 +80,4 @@ def test_render_html_is_unchanged_by_the_refactor(tmp_path):
     pages["demo case with a non-matching spec"] = report_html.render_html(
         verify_path(demo, spec=spec))
     got = {k: hashlib.sha256(p.encode()).hexdigest() for k, p in pages.items()}
-    assert got == RENDER_HTML_AT_0_8_0
+    assert got == RENDER_HTML_AT_1_0_0

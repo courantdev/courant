@@ -470,6 +470,21 @@
      "title": "Abstained",
      "type": "array"
     },
+    "caps": {
+     "anyOf": [
+      {
+       "items": {
+        "$ref": "#/$defs/CoverageItem"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Caps"
+    },
     "decided": {
      "items": {
       "$ref": "#/$defs/CoverageItem"
@@ -899,6 +914,23 @@
      ],
      "title": "Source",
      "type": "string"
+    },
+    "tier": {
+     "anyOf": [
+      {
+       "enum": [
+        1,
+        2,
+        3
+       ],
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Tier"
     }
    },
    "required": [
@@ -995,7 +1027,7 @@
  "$id": "urn:courant:verdict:2",
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
- "description": "The verdict, version 2 (\u00a732). Field for field version 1, plus `basis`, `run.fork` and\n`run.solver_version`, with `verdict` in version 2's words; under `verdict.coverage`\n(`--checks next`, TRD APL-5) also `advisories` and `coverage`, absent otherwise.",
+ "description": "The verdict, version 2 (\u00a732). Field for field version 1, plus `basis`, `run.fork` and\n`run.solver_version`, with `verdict` in version 2's words; under `verdict.coverage`\n(`--checks next`, TRD APL-5) also `advisories` and `coverage`, and under `verdict.tier` (\u00a732)\n`run.tier` and `zone`, each absent otherwise.",
  "properties": {
   "advisories": {
    "anyOf": [
@@ -1128,6 +1160,23 @@
    ],
    "title": "Verdict",
    "type": "string"
+  },
+  "zone": {
+   "anyOf": [
+    {
+     "enum": [
+      1,
+      2,
+      3
+     ],
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Zone"
   }
  },
  "required": [

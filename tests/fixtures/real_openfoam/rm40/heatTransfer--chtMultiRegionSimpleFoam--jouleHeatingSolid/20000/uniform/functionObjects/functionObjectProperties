@@ -1,0 +1,73 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       dictionary;
+    location    "20000/uniform/functionObjects";
+    object      functionObjectProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+cdf7e925f5746741c316f5fbcf39ad0dfca90775
+{
+    sample1
+    {
+        scalar
+        {
+            average(centreLine,T) 613.2957348350261;
+            min(centreLine,T) 500;
+            max(centreLine,T) 678.8859666143404;
+            average(T)      613.2957348350261;
+            min(T)          500;
+            max(T)          678.8859666143404;
+            average(centreLine,jouleHeatingSource:V) 0.7499999999999359;
+            min(centreLine,jouleHeatingSource:V) 2.664535259100523e-16;
+            max(centreLine,jouleHeatingSource:V) 1.5;
+            average(jouleHeatingSource:V) 0.7499999999999359;
+            min(jouleHeatingSource:V) 2.664535259100523e-16;
+            max(jouleHeatingSource:V) 1.5;
+            average(centreLine,jouleHeatingSource:sigma) 127599.8469;
+            min(centreLine,jouleHeatingSource:sigma) 127599.8469;
+            max(centreLine,jouleHeatingSource:sigma) 127599.8469;
+            average(jouleHeatingSource:sigma) 127599.8469;
+            min(jouleHeatingSource:sigma) 127599.8469;
+            max(jouleHeatingSource:sigma) 127599.8469;
+        }
+        label
+        {
+            size(centreLine,T) 20;
+            size(T)         20;
+            size(centreLine,jouleHeatingSource:V) 20;
+            size(jouleHeatingSource:V) 20;
+            size(centreLine,jouleHeatingSource:sigma) 20;
+            size(jouleHeatingSource:sigma) 20;
+        }
+    }
+}
+
+sample1
+{
+    T
+    {
+        file            "<case>/postProcessing/sample1/solid/20000/centreLine_T_jouleHeatingSource:V_jouleHeatingSource:sigma.xy";
+    }
+    jouleHeatingSource:V
+    {
+        file            "<case>/postProcessing/sample1/solid/20000/centreLine_T_jouleHeatingSource:V_jouleHeatingSource:sigma.xy";
+    }
+    jouleHeatingSource:sigma
+    {
+        file            "<case>/postProcessing/sample1/solid/20000/centreLine_T_jouleHeatingSource:V_jouleHeatingSource:sigma.xy";
+    }
+}
+
+
+// ************************************************************************* //

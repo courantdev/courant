@@ -97,6 +97,7 @@ def test_next_differs_from_the_default_only_through_next_names_at_scale(monkeypa
     _run(N_LOG_SLOW, len(gen.CASE_DIRS), monkeypatch)
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_attribution_of_every_verdict_next_moves(monkeypatch, capsys):
     """Each fixture case whose verdict `next` moves, and the NEXT names that move it alone."""
     _, moved = _run(0, len(gen.CASE_DIRS), monkeypatch)

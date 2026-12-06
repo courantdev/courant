@@ -2,7 +2,7 @@
   "schema": "courant.fork-fixtures/1",
   "about": "TRD ADP-2 (T-FORK-FIX): the runs whose logs become tests/fixtures/forks/<version>/<run>/, per fork and version, healthy and faulted. scripts/fork_fixtures.py reads this file and nothing else to decide what to run. Every path, file name, key and log form here was read from the version's own sources on the date below (the `sources` of each version); none is assumed from another version. Faults are the certification fault catalog's, by id; where a Foundation version keeps the same entry in a renamed file (transportProperties is physicalProperties, turbulenceProperties is momentumTransport, read from each version's tutorial), `remap` names the file and `set` the value in that file's own form.",
   "read_on": "2026-11-23",
-  "in_scope_because": "TRD ADP-2: ESI v2406 (measured) and v2606 (current ESI release, 26 Jun 2026); the Foundation version FoamBench pins (10: 'We use OpenFOAM v10 for all experiments', CFDLLMBench, arXiv 2509.20374v2, section 4.1; Foam-Agent's README: 'Foundation v10 by default') and the Foundation's current release (14: github.com/OpenFOAM/OpenFOAM-14 exists, OpenFOAM-dev's next).",
+  "in_scope_because": "TRD ADP-2: ESI v2406 (measured), v2412 and v2512 (tier 1 pairs, ADP-2 as amended 27 Nov 2026; T-FORK-FIX-2) and v2606 (current ESI release, 26 Jun 2026); the Foundation version FoamBench pins (10: 'We use OpenFOAM v10 for all experiments', CFDLLMBench, arXiv 2509.20374v2, section 4.1; Foam-Agent's README: 'Foundation v10 by default') and the Foundation's current release (14: github.com/OpenFOAM/OpenFOAM-14 exists, OpenFOAM-dev's next).",
   "runs": [
     {"id": "laminar_cavity__healthy", "case": "laminar_cavity", "fault": null, "expect_end": true},
     {"id": "laminar_cavity__cfl_blowup", "case": "laminar_cavity", "fault": "cfl_blowup", "expect_end": null},
@@ -33,6 +33,60 @@
       "sources": [
         "the certification harness's environment script and certification/corpus/ (the committed v2406 runs); the time line read_in: the first `Time = ` line of each solver's healthy corpus log (certification/corpus/<matrix_case>__healthy.log.gz), bare for all six",
         "hub.docker.com/v2/repositories/opencfd/openfoam-default/tags (2406, read 2026-11-23)"
+      ],
+      "cases": {
+        "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},
+        "ras_cavity": {"matrix_case": "pisoFoam_RAS_cavity", "tutorial": "incompressible/pisoFoam/RAS/cavity", "pre": ["blockMesh", "topoSet"], "solver": "pisoFoam", "end_time": "0.5", "write_interval": "100"},
+        "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
+        "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": "100"},
+        "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"}
+      },
+      "faults": {}
+    },
+    "esi-v2412": {
+      "fork": "esi",
+      "solver_version": "v2412",
+      "image": {
+        "reference": "opencfd/openfoam-default:2412",
+        "lock_name": "openfoam-esi-2412",
+        "how": "pulled on the box by tag, then pinned by the digest docker reports (fork_fixtures.py lock-entry), which is the index digest Docker Hub lists for the tag; the default image ships the tutorials and the sources",
+        "compressed_bytes": {"linux/amd64": 469227484, "linux/arm64": 377189808}
+      },
+      "bashrc": "/usr/lib/openfoam/openfoam2412/etc/bashrc",
+      "tutorials": {"in_image": true},
+      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam"]},
+      "sources": [
+        "the image's own sources (opencfd/openfoam-default:2412 as pulled on the box, under /usr/lib/openfoam/openfoam2412, read 2026-11-30): applications/solvers/incompressible/icoFoam/icoFoam.C:97 'Info<< \"Time = \" << runTime.timeName()'; the same `Info<< \"Time = \" << runTime.timeName()` in incompressible/pisoFoam/pisoFoam.C:105, incompressible/simpleFoam/simpleFoam.C:100, compressible/rhoPimpleFoam/rhoPimpleFoam.C:124, multiphase/interFoam/interFoam.C:107 and heatTransfer/buoyantPimpleFoam/buoyantPimpleFoam.C:122; src/OpenFOAM/global/argList/argList.C:1268 'Build  : '; META-INFO/api-info 'api=2412' and META-INFO/build-info 'build=_45e7c4a0-20241224'; the bashrc at the path below",
+        "the same image: the six tutorial directories below listed under its tutorials/, each as the v2406 matrix names it, with ESI's constant/ file names (transportProperties, turbulenceProperties, thermophysicalProperties) as in v2406",
+        "hub.docker.com/v2/repositories/opencfd/openfoam-default/tags (2412, last updated 2025-01-08; read 2026-11-30)"
+      ],
+      "cases": {
+        "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},
+        "ras_cavity": {"matrix_case": "pisoFoam_RAS_cavity", "tutorial": "incompressible/pisoFoam/RAS/cavity", "pre": ["blockMesh", "topoSet"], "solver": "pisoFoam", "end_time": "0.5", "write_interval": "100"},
+        "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
+        "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": "100"},
+        "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"}
+      },
+      "faults": {}
+    },
+    "esi-v2512": {
+      "fork": "esi",
+      "solver_version": "v2512",
+      "image": {
+        "reference": "opencfd/openfoam-default:2512",
+        "lock_name": "openfoam-esi-2512",
+        "how": "pulled on the box by tag, then pinned by the digest docker reports (fork_fixtures.py lock-entry), which is the index digest Docker Hub lists for the tag; the default image ships the tutorials and the sources",
+        "compressed_bytes": {"linux/amd64": 477919718, "linux/arm64": 385508038}
+      },
+      "bashrc": "/usr/lib/openfoam/openfoam2512/etc/bashrc",
+      "tutorials": {"in_image": true},
+      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam"]},
+      "sources": [
+        "the image's own sources (opencfd/openfoam-default:2512 as pulled on the box, under /usr/lib/openfoam/openfoam2512, read 2026-11-30): applications/solvers/incompressible/icoFoam/icoFoam.C:97 'Info<< \"Time = \" << runTime.timeName()'; the same `Info<< \"Time = \" << runTime.timeName()` in incompressible/pisoFoam/pisoFoam.C:105, incompressible/simpleFoam/simpleFoam.C:100, compressible/rhoPimpleFoam/rhoPimpleFoam.C:124, multiphase/interFoam/interFoam.C:107 and heatTransfer/buoyantPimpleFoam/buoyantPimpleFoam.C:122; src/OpenFOAM/global/argList/argList.C:1330 'Build  : '; META-INFO/api-info 'api=2512' and META-INFO/build-info 'build=_87ed40d2-20251219'; the bashrc at the path below",
+        "the same image: the six tutorial directories below listed under its tutorials/, each as the v2406 matrix names it, with ESI's constant/ file names (transportProperties, turbulenceProperties, thermophysicalProperties) as in v2406",
+        "hub.docker.com/v2/repositories/opencfd/openfoam-default/tags (2512, last updated 2026-01-23; read 2026-11-30)"
       ],
       "cases": {
         "laminar_cavity": {"matrix_case": "icoFoam_cavity", "tutorial": "incompressible/icoFoam/cavity/cavity", "pre": ["blockMesh"], "solver": "icoFoam", "end_time": null, "write_interval": null},

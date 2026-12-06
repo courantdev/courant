@@ -1,0 +1,24 @@
+{
+  "schema": "courant.solver-defaults/1",
+  "pair": [
+    "foundation",
+    "12"
+  ],
+  "note": "TRD VER-21 (amended 27 Nov 2026, spec R-VER-4): only the defaults read from OpenFOAM-12's own sources, to hold the run's-own-version rule on a value that differs from v2406's (V2406_DEFAULTS[\"controlDict.maxCo\"] = 1, readTimeControls.H:39). The full Foundation tables are T-FORK-TABLES-F's. Format as tests/fixtures/solvers/v2406.json's defaults.values: default null and required false is a default that is a name, never a number (solvers.UNBOUNDED).",
+  "source": {
+    "repository": "github.com/OpenFOAM/OpenFOAM-12 (OpenFOAM Foundation)",
+    "read": "28 Nov 2026, by the orchestrator through the GitHub API at the commit below",
+    "commit": "0b487fc98b88d3e8dc3c3ead4662e7632dd5e7dd",
+    "path": "applications/modules/fluidSolver/fluidSolver.C",
+    "line": 56
+  },
+  "values": {
+    "controlDict.maxCo": {
+      "default": null,
+      "required": false,
+      "name": "vGreat",
+      "expression": "runTime.controlDict().lookupOrDefault<scalar>(\"maxCo\", vGreat)",
+      "source": "applications/modules/fluidSolver/fluidSolver.C:56 (OpenFOAM-12 0b487fc9)"
+    }
+  }
+}

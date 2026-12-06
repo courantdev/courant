@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from courant.forks import V2406
 from courant.verify import verify_path
 from courant.verify.preflight import preflight_path
 from tests.unit.test_case_inputs_robust import _Mode
@@ -39,6 +40,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HOT_BOX = ROOT / "tests" / "fixtures" / "real_openfoam" / "hot_box" / "converged"
 NO_CONFIG = "The case configuration could not be read; setup rules that need it were not run."
 ZERO_UNREAD = "0/: PermissionError: Permission denied"
+#: The same under `--checks next`, where `case.unread_dict` says it in plain words (TRD VER-27).
+ZERO_UNREAD_NEXT = "0/ (could not be opened: Permission denied)"
 
 pytestmark = pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
                                 reason="root reads a mode-000 directory")
@@ -120,7 +123,7 @@ def test_next_records_zero_as_unreadable_and_rejects_as_the_readable_copy(hot_bo
     assert (got.verdict, got.rule) == (readable.verdict, readable.rule) == ("reject", "VER-5.4")
     assert _codes(got) == _codes(readable)
     assert NO_CONFIG not in got.not_assessed
-    said = [s for s in got.not_assessed if ZERO_UNREAD in s]
+    said = [s for s in got.not_assessed if ZERO_UNREAD_NEXT in s]
     assert len(said) == 1 and str(tmp_path) not in said[0]
     # What was not read is not listed (VER-14): no file under 0/ is an input.
     assert not any(f.path.startswith("0/") for f in got.run.inputs)
@@ -138,7 +141,7 @@ def test_next_says_zero_was_not_read_when_it_lists_and_cannot_be_searched(hot_bo
     assert (default.verdict, default.rule) == ("reject", "VER-5.4")
     assert not any(ZERO_UNREAD in s for s in default.not_assessed)
     assert (nxt.verdict, nxt.rule) == ("reject", "VER-5.4")
-    assert any(ZERO_UNREAD in s for s in nxt.not_assessed)
+    assert any(ZERO_UNREAD_NEXT in s for s in nxt.not_assessed)
 
 
 @pytest.mark.usefixtures("checks_as_070")
@@ -149,7 +152,7 @@ def test_preflight_under_next_reads_the_rest_and_names_zero(hot_box, tmp_path):
         default = preflight_path(case)
         nxt = preflight_path(case, checks="next")
     assert not any(ZERO_UNREAD in s for s in default.not_checked)
-    assert any(ZERO_UNREAD in s for s in nxt.not_checked)
+    assert any(ZERO_UNREAD_NEXT in s for s in nxt.not_checked)
     assert "scheme.relaxation" in {r.code for r in nxt.reasons}
 
 
@@ -224,10 +227,10 @@ def test_a_start_time_that_cannot_be_searched_leaves_the_mesh_instance_unknown(h
     from courant.case.mesh import _instance, solver_mesh
 
     case = _copy(hot_box, tmp_path)
-    assert solver_mesh(case).dirs == (case / "constant" / "polyMesh",)
+    assert solver_mesh(case, pair=V2406).dirs == (case / "constant" / "polyMesh",)
     with _Mode(case / "0", 0o000):
         d, why = _instance(case, 0.0)
-        found = solver_mesh(case)
+        found = solver_mesh(case, pair=V2406)
     assert d is None and why == "time 0 cannot be searched for its own polyMesh"
     assert found.dirs == () and found.why == why
     with _Mode(case / "constant" / "polyMesh", 0o000):

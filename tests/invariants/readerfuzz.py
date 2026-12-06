@@ -253,7 +253,7 @@ def _with_the_guard(linear: bool = True) -> None:
 
     assert foamlinear.install(), foamlinear.WHY_NOT
     if linear:
-        checks.NEXT.pop(checks.FOAM_LINEAR)
+        checks.NEXT.pop(checks.FOAM_LINEAR, None)     # promoted at 1.0.0 (GATE-17): not there
         foamlinear._ON.set(True)
 
 

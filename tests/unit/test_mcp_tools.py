@@ -463,7 +463,7 @@ times, said = None, "answered"
 try:
     with reads.confined(tools.Confinement([root])):
         times = mesh.time_dirs(Path(case) / "processor0")
-        mesh.solver_mesh(case, "nProcs : 2\n")
+        mesh.solver_mesh(case, "nProcs : 2\n", pair=None)
 except tools.OutsideRoot:
     said = "refused"
 print(json.dumps({"listed": sorted(seen), "times": times, "said": said}, default=str))
@@ -508,7 +508,7 @@ def test_the_server_will_not_default_its_root_to_the_disk_or_the_home_directory(
         monkeypatch.setattr("sys.argv", ["courant-mcp"])
         with pytest.raises(SystemExit) as stopped:
             server.main()
-        assert stopped.value.code == 2
+        assert stopped.value.code == 4          # VER-10 (T-EXIT-1): 0.8.0 gave 2
     (tmp_path / "runs").mkdir()
     monkeypatch.chdir(tmp_path / "runs")
     assert server.unconfined_default([]) is None
@@ -531,7 +531,7 @@ def test_the_server_will_not_default_its_root_to_a_directory_that_holds_the_home
         assert "--root" in server.unconfined_default([])
         assert server.unconfined_default([str(home / "runs")]) is None
         res = CliRunner().invoke(app, ["mcp", "--print-config"])
-        assert res.exit_code == 2 and "--root" in res.output
+        assert res.exit_code == 4 and "--root" in res.output   # VER-10 (T-EXIT-1): 0.8.0 gave 2
     for where in (home / "runs", tmp_path / "Users" / "other"):  # below it, or beside it
         monkeypatch.chdir(where)
         assert server.unconfined_default([]) is None
@@ -546,13 +546,16 @@ def test_courant_mcp_will_not_default_its_root_to_the_home_directory(tmp_path, m
     monkeypatch.chdir(tmp_path)
     for args in (["mcp"], ["mcp", "--print-config"]):
         res = CliRunner().invoke(app, args)
-        assert res.exit_code == 2 and "--root" in res.output
+        assert res.exit_code == 4 and "--root" in res.output   # VER-10 (T-EXIT-1): 0.8.0 gave 2
     res = CliRunner().invoke(app, ["mcp", "--print-config", "--root", str(tmp_path / "runs")])
     assert res.exit_code == 0
 
 
-def test_a_missing_log_is_an_error_payload_not_a_crash(confine, tmp_path):
-    assert "error" in tools.verify_run(str(tmp_path / "nope.log"), confine=confine)
+def test_a_missing_log_is_refused_in_words_not_a_crash(confine, tmp_path):
+    # MCP-8: a refusal, raised, which the server turns into an MCP error result; not a success
+    # holding {"error": ...} as before 1.0.0.
+    with pytest.raises(tools.Refused, match="no such"):
+        tools.verify_run(str(tmp_path / "nope.log"), confine=confine)
 
 
 def test_the_tools_are_read_only_and_offline(confine, tmp_path, monkeypatch):
@@ -573,7 +576,8 @@ def test_explain_code_says_whether_the_mode_is_certified():
     got = tools.explain_code("NUM.CFL_VIOLATION")
     assert got["certified_on_real_output"] is True and got["typical_corrections"]
     assert tools.explain_code("PHYS.TURB_REGIME")["certified_on_real_output"] is False
-    assert "error" in tools.explain_code("NOT.A_CODE")
+    with pytest.raises(tools.Refused):
+        tools.explain_code("NOT.A_CODE")
 
 
 def test_the_certified_list_is_the_published_thirteen():
@@ -588,13 +592,639 @@ def test_verifier_certification_reads_only_the_committed_results():
     assert set(got["false_accepts"]) == {"n", "of", "lo", "hi"}
 
 
-def test_the_server_registers_six_read_only_tools():
+#: MCP-7: the tools of 1.0.0 (D7 freezes their names and arguments).
+TOOLS = ["check_convergence", "draft_spec", "explain_code", "list_failure_modes", "preflight",
+         "score_agent_output", "spec_check", "verifier_certification", "verify_run", "version"]
+
+
+def test_the_server_registers_the_ten_read_only_tools_of_1_0_0():
     pytest.importorskip("mcp")
     from courant.mcp.server import build
 
     server = build([str(CORPUS)])
     listed = asyncio.run(server.list_tools())
     names = sorted(t.name for t in listed)
-    assert names == ["check_convergence", "explain_code", "list_failure_modes",
-                     "score_agent_output", "verifier_certification", "verify_run"]
-    assert all(t.annotations.read_only_hint for t in listed)
+    assert names == TOOLS
+    for t in listed:
+        a = t.annotations
+        assert (a.read_only_hint, a.destructive_hint, a.idempotent_hint, a.open_world_hint) == \
+            (True, False, True, False), t.name
+        assert "confine" not in t.input_schema.get("properties", {}), t.name
+
+
+def test_timeout_is_the_cli_limit(tmp_path, monkeypatch):
+    """MCP-5 as amended (GATE-10; T-IN-TIMEOUT hands it to squad D): the server's limit is
+    `courant.verify.limit.DEFAULT_TIMEOUT`, not a number of its own, and `verify_run` reads in
+    the CLI's child (`limit.run_limited`), so the same blocked input is refused at the same limit
+    with the CLI's sentence (`tests/unit/test_timeout.py::test_two_surfaces_same_sentence`).
+    T-MCP-ARGS makes it pass and removes the mark."""
+    pytest.importorskip("mcp")
+    from courant.mcp import server as mcp_server
+    from courant.verify import limit
+
+    assert mcp_server.TIMEOUT is limit.DEFAULT_TIMEOUT
+    case = tmp_path / "duct"
+    shutil.copytree(ROOT / "tests" / "fixtures" / "real_openfoam" / "duct" / "converged", case)
+    monkeypatch.setenv(limit.TEST_BLOCK_READ, "system/controlDict")
+    server = mcp_server.build([str(tmp_path)], timeout=2)
+
+    async def go():
+        return await server.call_tool("verify_run", {"path": str(case)})
+
+    with pytest.raises(Exception) as err:
+        asyncio.run(go())
+    assert limit.TimedOut(2.0, "system/controlDict").sentence() in str(err.value)
+
+
+# ---------------------------------------------------------------- MCP-7, MCP-5: log, checks, timeout
+REAL = ROOT / "tests" / "fixtures" / "real_openfoam"
+
+
+@pytest.fixture
+def moved_log(tmp_path):
+    """A real case whose solver log sits outside it (`elsewhere/run.out`, inside the root): found
+    only when named, as `courant verify --log` names it."""
+    import gzip
+
+    root = tmp_path / "root"
+    case = root / "cavity"
+    shutil.copytree(REAL / "cavity_extreme_aspect_ratio", case)
+    log = root / "elsewhere" / "run.out"
+    log.parent.mkdir()
+    log.write_bytes(gzip.decompress((case / "log.icoFoam.gz").read_bytes()))
+    (case / "log.icoFoam.gz").unlink()
+    return tools.Confinement([root]), case, log
+
+
+@pytest.fixture
+def blocked(tmp_path, monkeypatch):
+    """The real duct case, its `system/controlDict` read blocked in the reading child (the test
+    hook of `courant.verify.limit`), and the confinement to its root."""
+    from courant.verify import limit
+
+    case = tmp_path / "duct"
+    shutil.copytree(REAL / "duct" / "converged", case)
+    monkeypatch.setenv(limit.TEST_BLOCK_READ, "system/controlDict")
+    return tools.Confinement([tmp_path]), case
+
+
+def _cli_json(*args: str) -> dict:
+    import json
+
+    out = _cli("verify", *args, "--json")
+    assert out.exit_code in (0, 2, 3), out.output
+    return json.loads(out.stdout)
+
+
+def test_verify_run_log_and_checks_are_the_clis(moved_log):
+    # MCP-7: `log` and `checks` are read as `courant verify --log` and `--checks` read them.
+    confine, case, log = moved_log
+    with pytest.raises(tools.Refused) as unnamed:       # not found unless named, as on the CLI
+        tools.verify_run(str(case), confine=confine)
+    said = _cli("verify", str(case))
+    assert said.exit_code == 4 and f"courant verify: {unnamed.value}" in said.output
+    named = tools.verify_run(str(case), log=str(log), confine=confine)
+    assert named == _cli_json(str(case), "--log", str(log))
+    nxt = tools.verify_run(str(case), log=str(log), checks="next", confine=confine)
+    assert nxt == _cli_json(str(case), "--log", str(log), "--checks", "next")
+    assert nxt["tool"]["checks"] == "next"
+    assert tools.verify_run(str(case), log=str(log), checks="default", confine=confine) == named
+
+
+def test_verify_run_refuses_what_the_cli_refuses(moved_log, tmp_path):
+    confine, case, _log = moved_log
+    with pytest.raises(tools.Refused) as refused:
+        tools.verify_run(str(case), checks="later", confine=confine)
+    said = _cli("verify", str(case), "--checks", "later")
+    assert said.exit_code == 4 and f"courant verify: {refused.value}" in said.output
+    outside = tmp_path / "outside.log"
+    outside.write_text("x")
+    with pytest.raises(tools.OutsideRoot):
+        tools.verify_run(str(case), log=str(outside), confine=confine)
+    for bad in (-1, float("inf"), float("nan")):
+        with pytest.raises(tools.Refused, match="timeout must be"):
+            tools.verify_run(str(case), timeout=bad, confine=confine)
+
+
+def test_verify_run_timeout_is_the_clis(blocked):
+    # MCP-5 as amended: the reading runs in the CLI's child, ended at the limit, with its sentence.
+    from courant.verify import limit
+
+    confine, case = blocked
+    with pytest.raises(tools.PastLimit) as past:
+        tools.verify_run(str(case), timeout=1, confine=confine)
+    assert str(past.value) == limit.TimedOut(1.0, "system/controlDict").sentence()
+    assert isinstance(past.value, tools.Refused)
+    # 0 is no limit: read in this process, where the hook (the child's) does not block.
+    got = tools.verify_run(str(case), timeout=0, confine=confine)
+    assert got["verdict"] in ("accept", "reject", "insufficient")
+
+
+def test_the_calls_timeout_lowers_the_servers_never_lifts_it(blocked):
+    # MCP-5: the operator's limit (`courant mcp --timeout`) holds for every call. The agent is the
+    # less trusted side: its `timeout` may lower the limit of its call, never raise or remove it,
+    # and a call never reads in the server's own process because it asked to (T-MCP-ARGS review).
+    import time
+
+    pytest.importorskip("mcp")
+    from courant.mcp.server import build
+    from courant.verify import limit
+
+    _confine, case = blocked
+    server = build([str(case.parent)], timeout=2)
+    for given, held in ((None, 2.0), (1, 1.0), (5, 2.0), (0, 2.0)):
+        args = {"path": str(case)} | ({} if given is None else {"timeout": given})
+        start = time.monotonic()
+        res = _call(server, "verify_run", args)
+        took = time.monotonic() - start
+        said = _text(res)
+        assert res.is_error and limit.TimedOut(held, "system/controlDict").sentence() in said, \
+            (given, said)
+        assert "courant verify_run: reading " in said and "\n" not in said.strip(), said
+        assert took < held + 4, (given, took)
+    # Refused in words, never clamped (the client sends inf and nan as JSON null: the plain
+    # function's refusal of them is test_verify_run_refuses_what_the_cli_refuses).
+    res = _call(server, "verify_run", {"path": str(case), "timeout": -1})
+    assert res.is_error and "timeout must be" in _text(res), _text(res)
+    # A server the operator runs with no limit: the call's own limit holds, and 0 is none.
+    server = build([str(case.parent)], timeout=0)
+    res = _call(server, "verify_run", {"path": str(case), "timeout": 1})
+    assert res.is_error and limit.TimedOut(1.0, "system/controlDict").sentence() in _text(res)
+    res = _call(server, "verify_run", {"path": str(case), "timeout": 0})
+    assert not res.is_error, _text(res)
+
+
+#: Each tool that reads a case, and its arguments on the duct case and a spec beside it.
+CASE_TOOLS = {
+    "verify_run": lambda case, spec: {"path": str(case)},
+    "score_agent_output": lambda case, spec: {"case": str(case), "spec": str(spec)},
+    "check_convergence": lambda case, spec: {"path": str(case)},
+    "preflight": lambda case, spec: {"path": str(case)},
+    "spec_check": lambda case, spec: {"spec": str(spec), "case": str(case)},
+    "draft_spec": lambda case, spec: {"reference_case": str(case)},
+}
+NO_CASE_TOOLS = {"explain_code": {"code": "cfl.max"}, "list_failure_modes": {},
+                 "verifier_certification": {}, "version": {}}
+
+
+def _duct_spec(case: Path) -> Path:
+    return Path(_spec(case.parent / "spec.json",
+                      {"name": "end", "file": "system/controlDict", "key": "endTime",
+                       "value": 120}))
+
+
+def test_every_case_reading_tool_reads_in_the_child(tmp_path, monkeypatch):
+    # MCP-5: each tool that reads a case reads through `limit.run_limited` at the server's limit;
+    # the four that read packaged data alone start no child.
+    pytest.importorskip("mcp")
+    from courant.mcp.server import build
+    from courant.verify import limit
+
+    case = tmp_path / "duct"
+    shutil.copytree(REAL / "duct" / "converged", case)
+    spec = _duct_spec(case)
+    seen: list = []
+    real = limit.run_limited
+
+    def watched(fn, args=(), seconds=limit.DEFAULT_TIMEOUT, **kw):
+        seen.append(seconds)
+        return real(fn, args, seconds, **kw)
+
+    monkeypatch.setattr(limit, "run_limited", watched)
+    server = build([str(tmp_path)], timeout=37)
+    for name, args in CASE_TOOLS.items():
+        seen.clear()
+        res = _call(server, name, args(case, spec))
+        assert not res.is_error, (name, _text(res))
+        assert seen == [37], (name, seen)
+    for name, args in NO_CASE_TOOLS.items():
+        seen.clear()
+        assert not _call(server, name, args).is_error, name
+        assert seen == [], (name, seen)
+
+
+@pytest.mark.parametrize("name", ["score_agent_output", "preflight", "spec_check", "draft_spec"])
+def test_a_blocked_read_is_the_clis_sentence_on_each_case_tool(blocked, name):
+    pytest.importorskip("mcp")
+    from courant.mcp.server import build
+    from courant.verify import limit
+
+    _confine, case = blocked
+    spec = _duct_spec(case)
+    res = _call(build([str(case.parent)], timeout=1), name, CASE_TOOLS[name](case, spec))
+    said = _text(res)
+    assert res.is_error, (name, said)
+    assert f"courant {name}: reading " in said and "\n" not in said.strip(), said
+    assert limit.TimedOut(1.0, "system/controlDict").sentence() in said, said
+
+
+def test_verify_run_lists_the_three_arguments():
+    pytest.importorskip("mcp")
+    from courant.mcp.server import build
+
+    listed = {t.name: t.input_schema for t in asyncio.run(build([str(CORPUS)]).list_tools())}
+    props = listed["verify_run"]["properties"]
+    assert {"log", "checks", "timeout"} <= set(props)
+    assert props["checks"]["default"] == "default"
+    assert listed["verify_run"].get("required") == ["path"]
+    for name, schema in listed.items():                 # the call's own limit is verify_run's
+        if name != "verify_run":
+            assert "timeout" not in schema.get("properties", {}), name
+
+
+def test_a_bad_server_limit_is_a_usage_error(monkeypatch):
+    from courant.mcp import server
+
+    for bad in ("-1", "inf", "nan"):
+        monkeypatch.setattr("sys.argv", ["courant-mcp", "--root", ".", "--timeout", bad])
+        with pytest.raises(SystemExit) as end:
+            server.main()
+        assert end.value.code == 64, bad
+    for bad in ("-1", "inf", "nan"):         # one server (PKG-8): the same values, the same 64
+        out = _cli("mcp", "--root", ".", "--timeout", bad)
+        assert out.exit_code == 64, (bad, out.output)
+
+
+def test_one_check_decides_a_limit(monkeypatch):
+    # One fact, one implementation: `limit.checked` decides whether a time limit is valid, for
+    # `courant mcp`, `courant-mcp` and the tools' `timeout` alike (T-MCP-ARGS review).
+    from courant.mcp import server
+    from courant.verify import limit
+
+    for good in (0, 0.5, 600):
+        assert limit.checked(good) == float(good)
+    for bad in (-1, float("inf"), float("nan"), True, "5"):
+        with pytest.raises(ValueError, match="must be a number of seconds"):
+            limit.checked(bad)
+    seen = []
+    real = limit.checked
+
+    def spy(value):
+        seen.append(value)
+        return real(value)
+
+    monkeypatch.setattr(limit, "checked", spy)
+    with pytest.raises(tools.Refused):
+        tools._seconds(-2.0)
+    monkeypatch.setattr("sys.argv", ["courant-mcp", "--root", ".", "--timeout", "-3"])
+    with pytest.raises(SystemExit):
+        server.main()
+    assert _cli("mcp", "--root", ".", "--timeout", "-4").exit_code == 64
+    assert seen == [-2.0, -3.0, -4.0], seen
+
+
+def test_both_helps_say_the_reading_is_ended_at_the_limit():
+    import inspect
+
+    from courant.cli.commands import mcp as command
+    from courant.mcp import server
+    from courant.verify import limit
+
+    option = inspect.signature(command.mcp).parameters["timeout"].default
+    assert option.help == server.TIMEOUT_HELP
+    assert f"default {limit.DEFAULT_TIMEOUT:g}" in server.TIMEOUT_HELP
+    assert "child process" in server.TIMEOUT_HELP
+
+
+# ---------------------------------------------------------------- MCP-7 to MCP-10: 1.0.0's tools
+@pytest.fixture
+def demo(tmp_path):
+    """The demo case inside the one root, and the confinement to that root."""
+    from courant.data import extract_demo_case
+
+    root = tmp_path / "root"
+    return tools.Confinement([root]), extract_demo_case(root / "demo")
+
+
+def _snapshot(path: Path) -> dict[str, str]:
+    """Every entry under `path`, a file by its SHA-256 (TST-4: nothing written, nothing moved)."""
+    return {str(p.relative_to(path)): (hashlib.sha256(p.read_bytes()).hexdigest()
+                                        if p.is_file() else "dir")
+            for p in sorted(path.rglob("*"))}
+
+
+def _cli(*args: str):
+    from typer.testing import CliRunner
+
+    from courant.cli.main import app
+
+    return CliRunner().invoke(app, list(args))
+
+
+def test_preflight_tool(demo):
+    # MCP-7: the setup check before a solve, the CLI's own function (`preflight_path`).
+    import json
+
+    from courant.verify.preflight import preflight_path
+
+    confine, case = demo
+    got = tools.preflight(str(case), confine=confine)
+    assert got == json.loads(preflight_path(case).to_json())
+    assert got == json.loads(_cli("preflight", str(case), "--json").stdout)
+    missing = str(case.parent / "no-such-case")
+    with pytest.raises(tools.Refused) as refused:
+        tools.preflight(missing, confine=confine)
+    said = _cli("preflight", missing)
+    assert said.exit_code == 4 and f"courant preflight: {refused.value}" in said.output
+    with pytest.raises(tools.OutsideRoot):
+        tools.preflight("/etc", confine=confine)
+
+
+def test_spec_check_tool(demo, tmp_path):
+    # MCP-7: `courant spec check`'s function: its conformance block and its outcome.
+    import json
+
+    from courant.spec import draft_spec, spec_sha256
+
+    confine, case = demo
+    spec = case.parent / "spec.json"
+    spec.write_text(draft_spec(case).to_json())
+    lock = spec_sha256(spec)
+    got = tools.spec_check(str(spec), lock, str(case), confine=confine)
+    cli = _cli("spec", "check", str(case), "--spec", str(spec), "--spec-sha256", lock, "--json")
+    assert cli.exit_code == 0 and got["conformance"] == json.loads(cli.stdout)
+    assert got["status"] == "conforms" and got["binding"] is True
+    assert got["spec_sha256"] == lock and got["locked_sha256"] == lock
+    # A lock that names another file: the CLI's SPECIFICATION CHANGED.
+    changed = tools.spec_check(str(spec), "0" * 64, str(case), confine=confine)
+    assert changed["status"] == "specification_changed"
+    # A value the case does not set: does not conform (the CLI's exit 2).
+    tp = case / "constant" / "transportProperties"
+    tp.write_text(tp.read_text().replace("1e-05", "3e-05"))
+    wrong = tools.spec_check(str(spec), lock, str(case), confine=confine)
+    assert wrong["status"] == "does_not_conform"
+    assert _cli("spec", "check", str(case), "--spec", str(spec), "--spec-sha256",
+                lock).exit_code == 2
+    # No case: the specification alone, read, hashed and held to its lock.
+    alone = tools.spec_check(str(spec), lock, confine=confine)
+    assert alone["status"] == "valid" and alone["conformance"] is None
+    assert alone["spec_sha256"] == lock
+    assert alone["items"] == len(json.loads(spec.read_text())["items"])
+    assert tools.spec_check(str(spec), "0" * 64,
+                            confine=confine)["status"] == "specification_changed"
+    with pytest.raises(tools.Refused, match="no such specification"):
+        tools.spec_check(str(case.parent / "nope.json"), confine=confine)
+    with pytest.raises(tools.Refused, match="no such case directory"):
+        tools.spec_check(str(spec), lock, str(case.parent / "nope"), confine=confine)
+    with pytest.raises(tools.OutsideRoot):
+        tools.spec_check(str(spec), case=str(tmp_path), confine=confine)
+
+
+def test_draft_spec_writes_nothing(demo, tmp_path):
+    # MCP-7: the draft and its hash, the hash `courant spec init -o` gives the file it writes;
+    # nothing is written (MCP-4, TST-4).
+    import json
+
+    confine, case = demo
+    before = _snapshot(tmp_path)
+    got = tools.draft_spec(str(case), confine=confine)
+    assert _snapshot(tmp_path) == before
+    out = tmp_path / "elsewhere" / "spec.json"
+    out.parent.mkdir()
+    res = _cli("spec", "init", str(case), "-o", str(out))
+    assert res.exit_code == 0, res.output
+    assert got["spec"] == json.loads(out.read_text())
+    assert got["sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+    assert got["sha256"] in res.output
+    with pytest.raises(tools.Refused, match="no such case directory"):
+        tools.draft_spec(str(case.parent / "nope"), confine=confine)
+
+
+def test_version_tool():
+    # MCP-7: the gate's version and the supported-versions table (today the measured set;
+    # each row's tier is `forks.SolverVersion.tier`, the one place it is decided).
+    from courant import __version__, forks
+
+    got = tools.version()
+    assert got["courant_version"] == __version__
+    rows = got["supported_versions"]
+    assert {(r["fork"], r["version"]) for r in rows} == set(forks.MEASURED)
+    assert {"fork": "esi", "version": "v2406", "label": "OpenFOAM v2406 (ESI)", "tier": 1} in rows
+
+
+def test_explain_code_reads_the_registry():
+    # GATE-20, MCP-7: every id a verdict can cite, from the one registry (`courant explain`'s);
+    # before 1.0.0 only the 25 taxonomy codes were known.
+    import json
+
+    from courant.verify import codes
+
+    for code in ("cfl.max", "cfl.max@own", "insufficient.unsupported_version", "VER-5.10",
+                 "NUM.CFL_VIOLATION"):
+        got = tools.explain_code(code)
+        entry = codes.lookup(code)
+        cli = json.loads(_cli("explain", code, "--json").stdout)
+        assert {k: got[k] for k in cli} == cli == entry.to_dict(), code
+        assert got["what_to_change"] == entry.action_text
+    assert "{read}" not in tools.explain_code("insufficient.unsupported_version")["what_to_change"]
+    with pytest.raises(tools.Refused) as unknown:
+        tools.explain_code("NOT.A_CODE")
+    said = _cli("explain", "NOT.A_CODE")
+    assert said.exit_code == 4
+    assert f"courant explain: {unknown.value}" in said.output
+    assert all(c in str(unknown.value) for c in codes.nearest("NOT.A_CODE"))
+
+
+def test_list_failure_modes_keeps_its_shape():
+    modes = tools.list_failure_modes()
+    assert all(set(m) == {"code", "name", "certified_on_real_output"} for m in modes)
+
+
+def _call(server, name: str, args: dict):
+    """One call through an in-process client: the result an agent's client receives."""
+    from mcp import Client
+
+    async def go():
+        async with Client(server) as client:
+            return await client.call_tool(name, args)
+
+    return asyncio.run(go())
+
+
+def _text(res) -> str:
+    return "".join(getattr(c, "text", "") for c in res.content)
+
+
+def test_unreadable_path_is_error_result(demo):
+    # MCP-8: a tool that could not do its work is an MCP error result (isError), its text the
+    # CLI's sentence, one line; never a success holding {"error": ...}.
+    pytest.importorskip("mcp")
+    from courant.mcp.server import build
+
+    _confine, case = demo
+    server = build([str(case.parent)])
+    missing = str(case.parent / "no-such-run")
+    for name, args in [("verify_run", {"path": missing}),
+                       ("verify_run", {"path": str(case), "schema": 3}),
+                       ("score_agent_output", {"case": missing, "spec": missing}),
+                       ("check_convergence", {"path": missing}),
+                       ("preflight", {"path": missing}),
+                       ("spec_check", {"spec": missing}),
+                       ("draft_spec", {"reference_case": missing}),
+                       ("explain_code", {"code": "NOT.A_CODE"})]:
+        res = _call(server, name, args)
+        assert res.is_error, (name, res)
+        said = _text(res)
+        assert said and "\n" not in said.strip() and "internal error" not in said, (name, said)
+        assert "Traceback" not in said and "{'error'" not in said, (name, said)
+    assert not _call(server, "verify_run", {"path": str(case)}).is_error
+
+
+@pytest.mark.parametrize(("name", "args", "helper"), [
+    ("explain_code", {"code": "cfl.max"}, "courant.verify.codes.lookup"),
+    ("list_failure_modes", {}, "courant.mcp.tools.certified_codes"),
+    ("verifier_certification", {}, "courant.data.certification"),
+    ("version", {}, "courant.forks.SolverVersion"),
+])
+def test_an_exception_in_a_tool_with_no_path_names_the_tool_and_the_version(tmp_path, monkeypatch,
+                                                                            name, args, helper):
+    # GATE-10, MCP-8: the four tools that take no path go through the same guard as the rest,
+    # so an unexpected exception inside one is an error result of one line naming the tool and
+    # the version, never the SDK's bare "Error executing tool ..." or the exception's text.
+    pytest.importorskip("mcp")
+    from courant import __version__
+    from courant.mcp.server import build
+
+    def boom(*a, **k):
+        raise RuntimeError("injected detail")
+
+    monkeypatch.setattr(helper, boom)
+    res = _call(build([str(tmp_path)]), name, args)
+    said = _text(res)
+    assert res.is_error, (name, res)
+    assert (f"courant {name}: internal error (RuntimeError) in courant {__version__}"
+            in said), (name, said)
+    assert "\n" not in said.strip() and "injected detail" not in said, (name, said)
+
+
+def test_the_user_docs_name_every_tool_and_say_stdio_only():
+    # MCP-9 (the docs line) and MCP-7: the getting-started guide and the public README name
+    # every tool the server lists, and say a network transport is not offered.
+    pytest.importorskip("mcp")
+    from courant.mcp.server import build
+
+    async def listed():
+        return [t.name for t in await build(["."]).list_tools()]
+
+    names = asyncio.run(listed())
+    assert len(names) == 10
+    # public/README.md is the public README; in the public repository it is README.md.
+    readme = next(p for p in (ROOT / "public" / "README.md", ROOT / "README.md") if p.exists())
+    for doc in (ROOT / "docs" / "GETTING-STARTED.md", readme):
+        text = doc.read_text()
+        missing = [n for n in names if f"`{n}`" not in text]
+        assert not missing, (doc.name, missing)
+        said = " ".join(text.split())
+        assert "six read-only tools" not in said, doc.name
+        assert "ten read-only tools" in said, doc.name
+        assert "a network transport is not offered" in said, doc.name
+
+
+@pytest.mark.usefixtures("checks_as_080")
+def test_verify_run_carries_tier_and_zone_exactly_when_the_cli_does(demo, monkeypatch):
+    # MCP-8: the same reasons, actions, tier and zone the CLI prints: one verdict document,
+    # nothing computed in the tool. Under the default neither is stated; with `verdict.tier` on
+    # by default (as GATE-17's promotion will set it) `run.tier` is, in the tool as in the CLI,
+    # and the zone wherever the CLI states it (where applicability was assessed).
+    import json
+
+    from courant.verify import checks
+
+    confine, case = demo
+    for on in (False, True):
+        if on:
+            monkeypatch.delitem(checks.NEXT, checks.VERDICT_TIER)
+        got = tools.verify_run(str(case), confine=confine)
+        cli = json.loads(_cli("verify", str(case), "--json").stdout)
+        assert got == cli
+        assert ("tier" in got["run"]) is on and ("zone" in got) is ("zone" in cli)
+        assert "zone" not in got or on
+
+
+def test_confinement_for_added_tools(linked):
+    # MCP-3 for the tools of 1.0.0: a link out of the roots under the case is refused by each,
+    # and nothing outside is named.
+    from courant.spec import draft_spec
+
+    confine, case, outside = linked
+    spec = case.parent / "spec.json"
+    spec.write_text(draft_spec(case).to_json())
+    calls = [lambda: tools.preflight(str(case), confine=confine),
+             lambda: tools.spec_check(str(spec), case=str(case), confine=confine),
+             lambda: tools.draft_spec(str(case), confine=confine)]
+    _move_out(case, "system", outside)
+    for call in calls:
+        with pytest.raises(tools.OutsideRoot, match="system") as refused:
+            call()
+        assert str(outside) not in str(refused.value) and OUTSIDE_VALUE not in str(refused.value)
+    with pytest.raises(tools.OutsideRoot):
+        tools.spec_check(str(outside / "notes"), confine=confine)
+
+
+def test_courant_mcp_without_extra(tmp_path):
+    # MCP-10: without the `mcp` package, `courant-mcp` prints the install line `courant mcp`
+    # prints, one line, and exits 4; never a traceback.
+    import os
+    import subprocess
+    import sys
+
+    block = "import sys; sys.modules['mcp'] = None; "
+    runs = {
+        "courant-mcp": f"{block}sys.argv = ['courant-mcp', '--root', {str(tmp_path)!r}]; "
+                       "from courant.mcp.server import main; main()",
+        "courant mcp": f"{block}sys.argv = ['courant', 'mcp', '--root', {str(tmp_path)!r}]; "
+                       "from courant.cli.main import app; app()",
+    }
+    lines = {}
+    for name, code in runs.items():
+        done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True,
+                              text=True, timeout=120, stdin=subprocess.DEVNULL, check=False,
+                              env={**os.environ, "PYTHONPATH": str(ROOT)})
+        assert done.returncode == 4, (name, done.stderr)
+        assert "Traceback" not in done.stderr and done.stdout == "", (name, done.stderr)
+        said = done.stderr.strip().splitlines()
+        assert len(said) == 1 and "pip install 'courant-dev[mcp]'" in said[0], (name, said)
+        lines[name] = said[0].split(" needs ", 1)[1]
+    assert lines["courant-mcp"] == lines["courant mcp"]
+
+
+def test_courant_mcp_with_an_mcp_package_too_old(tmp_path):
+    # MCP-10: an `mcp` package that is found but has no `mcp.server.mcpserver` (the 1.x SDK,
+    # where pyproject asks for mcp>=2.2,<3) is the extra missing too: the install line, one
+    # line, exit 4; never a ModuleNotFoundError traceback.
+    import os
+    import subprocess
+    import sys
+
+    old = tmp_path / "old-sdk"
+    (old / "mcp" / "server").mkdir(parents=True)
+    (old / "mcp" / "__init__.py").write_text("")
+    (old / "mcp" / "server" / "__init__.py").write_text("")
+    roots = tmp_path / "runs"
+    roots.mkdir()
+    runs = {
+        "courant-mcp": f"import sys; sys.argv = ['courant-mcp', '--root', {str(roots)!r}]; "
+                       "from courant.mcp.server import main; main()",
+        "courant mcp": f"import sys; sys.argv = ['courant', 'mcp', '--root', {str(roots)!r}]; "
+                       "from courant.cli.main import app; app()",
+    }
+    for name, code in runs.items():
+        done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True,
+                              text=True, timeout=120, stdin=subprocess.DEVNULL, check=False,
+                              env={**os.environ, "PYTHONPATH": f"{old}{os.pathsep}{ROOT}"})
+        assert done.returncode == 4, (name, done.stderr)
+        assert "Traceback" not in done.stderr and done.stdout == "", (name, done.stderr)
+        said = done.stderr.strip().splitlines()
+        assert len(said) == 1 and "pip install 'courant-dev[mcp]'" in said[0], (name, said)
+
+
+def test_the_transport_is_stdio_and_a_network_one_is_not_offered(capsys, monkeypatch):
+    # MCP-9: the docs line, in the server's own help.
+    from courant.mcp import server
+
+    monkeypatch.setattr("sys.argv", ["courant-mcp", "--help"])
+    with pytest.raises(SystemExit) as end:
+        server.main()
+    assert end.value.code == 0
+    said = " ".join(capsys.readouterr().out.split())
+    assert "stdio" in said and "a network transport is not offered" in said

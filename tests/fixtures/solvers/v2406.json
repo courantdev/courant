@@ -417,7 +417,69 @@
    ]
   }
  },
+ "frozen_flow": {
+  "read": {
+   "default": false,
+   "required": false,
+   "source": "src/finiteVolume/cfdTools/general/solutionControl/solutionControl/solutionControl.C:52"
+  },
+  "solvers": {
+   "icoReactingMultiphaseInterFoam": {
+    "at": "applications/solvers/multiphase/icoReactingMultiphaseInterFoam/icoReactingMultiphaseInterFoam.C:137",
+    "dictionary": "PIMPLE",
+    "skips": [
+     "UEqn.H",
+     "pEqn.H"
+    ]
+   },
+   "interFoam": {
+    "at": "applications/solvers/multiphase/interFoam/interFoam.C:156",
+    "dictionary": "PIMPLE",
+    "skips": [
+     "UEqn.H",
+     "pEqn.H"
+    ]
+   },
+   "interIsoFoam": {
+    "at": "applications/solvers/multiphase/interIsoFoam/interIsoFoam.C:168",
+    "dictionary": "PIMPLE",
+    "skips": [
+     "UEqn.H",
+     "pEqn.H"
+    ]
+   }
+  }
+ },
  "generated_by": "scripts/v2406_solvers.py",
+ "phase_fraction": {
+  "clip": {
+   "default": true,
+   "required": false,
+   "source": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:635"
+  },
+  "clipped_at": "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvection.C:637",
+  "solvers": {
+   "interFoam": [
+    [
+     "Phase-1 volume fraction",
+     "applications/solvers/multiphase/VoF/alphaEqn.H:263"
+    ]
+   ],
+   "interIsoFoam": [
+    [
+     "isoAdvection: After conservative bounding",
+     "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/isoAdvectionTemplates.C:457"
+    ],
+    [
+     "Phase-1 volume fraction",
+     "applications/solvers/multiphase/interIsoFoam/alphaEqn.H:37"
+    ]
+   ]
+  },
+  "trees": [
+   "src/transportModels/geometricVoF/advectionSchemes/isoAdvection"
+  ]
+ },
  "schema": "v2406-solvers/2",
  "solvers": {
   "DPMDyMFoam": {

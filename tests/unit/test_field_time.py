@@ -176,7 +176,10 @@ def test_a_collated_field_is_named_as_not_read(tmp_path, checks):
     collated = ("FoamFile\n{\n    version 2.0;\n    format ascii;\n    class decomposedBlockData;\n"
                 "    location \"0.5\";\n    object U;\n}\n" + f"2\n(\n{block}{block})\n")
     v = _verify(_case(tmp_path, {"processors2/0.5/U": collated}), checks)
-    assert v.verdict == "accept"
+    # Under next, VER-26 (`case.collated`, T-IN-REFUSE) holds a collated decomposition back.
+    assert v.verdict == ("accept" if checks == "default" else "insufficient")
+    if checks == "next":
+        assert "insufficient.collated_decomposition" in [r.code for r in v.reasons]
     assert _fields_lines(v) == ["Solution fields at t = 0.5 were found and could not be read "
                                 "(U): the checks that need them were not run."]
     assert v.grade == ("A" if checks == "default" else "B")

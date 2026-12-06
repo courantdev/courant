@@ -1,0 +1,91 @@
+{
+ "cap_s": 900,
+ "case": "ras_cavity",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-10-ras-cavity--laminar-on-turbulent",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "-lc",
+  "source /opt/openfoam10/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/pisoFoam/RAS/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.5 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\nfoamDictionary -entry 'simulationType' -set 'laminar' constant/momentumTransport > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && pisoFoam > log.pisoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:25:02+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'simulationType' -set 'laminar' constant/momentumTransport > /dev/null"
+  ],
+  "expects_code": "PHYS.LAMINAR_TURBULENT",
+  "id": "laminar_on_turbulent",
+  "override": {
+   "remap": {
+    "constant/turbulenceProperties": "constant/momentumTransport"
+   }
+  },
+  "silent": false
+ },
+ "files": {
+  "inputs.tar.gz": "39cca3f949bc0fd5ae54c2937224d5a53253849dcee2bf7e3b6c068c7d3421e0",
+  "log.blockMesh.gz": "9c5a12b90d29919c26a3683808bb11223d4e908ef26b03ef2062f3753d362216",
+  "log.pisoFoam.gz": "9f9dbcbb9a5c70932b283fa489fb8b229435610675842f0bd142d018c4fe0a7c"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "id": "sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "kind": "digest",
+  "labels": {
+   "openfoam.version": "10",
+   "openfoam.version.release-date": "2022-07-12",
+   "vendor": "The OpenFOAM Foundation Ltd"
+  },
+  "lock_name": "openfoam-foundation-10",
+  "os": "linux",
+  "reference": "openfoam/openfoam10-paraview510:10",
+  "repo_digests": [
+   "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "ras_cavity__laminar_on_turbulent",
+ "schema": "courant.fork-fixture/1",
+ "solver": "pisoFoam",
+ "solver_version": "10",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 0.5,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/pisoFoam/RAS/cavity",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-10"
+}

@@ -65,8 +65,12 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from courant.spec import deck
+
+if TYPE_CHECKING:
+    from courant.forks import Pair
 
 PREFIX = "numerics "
 
@@ -211,6 +215,44 @@ class _NotEvaluated(Exception):
     """A keyword pattern that may name the value is one the reader does not evaluate."""
 
 
+class _Unread(Exception):
+    """The value is not read, and never read as unwritten (the review of T-BASELINE-1, 29 Nov
+    2026): its entry is written in a form the entry reader cannot take, or text `deck.expand` did
+    not follow may write it. The message is the note; it names the key looked up, never the
+    case's text."""
+
+
+#: An include `deck.expand` left as written (outside the case, missing, `#includeEtc`, past its
+#: bounds): it may write any key of its scope. `#includeFunc` and `#includeModel` write a function
+#: object's entries, none of these.
+_INCLUDE_LEFT = re.compile(r"(?:^|[\s;{}])#(?:include(?!Func\b|Model\b)\w*|sinclude)\b")
+
+
+def _not_written(text: str, names, rel: str, key: str) -> None:
+    """Raise `_Unread` when a scope on the way to `key` (the file's top level, then each block
+    `names` leads through) holds an include or a `$name;` merge `deck.expand` left as written
+    (a scoped `$..p;` or `$:solvers.p;`, a macro with no definition): that text may write `key`,
+    so its absence does not decide the value."""
+    scope: str | None = text
+    for name in (None, *names):
+        if name is not None:
+            scope = deck.block(scope, name)
+            if scope is None:
+                return
+        if _INCLUDE_LEFT.search(deck._top_level(scope)) or any(
+                t.text.startswith("$") and not t.quoted for t in _tokens(scope)):
+            raise _Unread(f"'{key}' may be written by an #include or a $ merge in {rel} that "
+                          "the reader does not follow (outside the case, #includeEtc, or scoped)")
+
+
+def _raw(scope: str, token: _Token, name: str) -> str:
+    raw = deck.entry(scope, token.written)
+    if raw is None:                     # `maxCo #eval{ 0.25 };`: a hit, not an absence
+        raise _Unread(f"'{name}' is written in a form the reader does not evaluate (a value in "
+                      "braces, or none)")
+    return raw
+
+
 def _entry(scope: str, name: str) -> str | None:
     """The raw value of the entry `name` names in `scope`, as `dictionary::csearch` finds it
     (`wordre.csearch`, a value's rule: the last writing stands), or None."""
@@ -221,13 +263,13 @@ def _entry(scope: str, name: str) -> str | None:
                                   dictionaries=False)
     if unsure:
         raise _NotEvaluated
-    return deck.entry(scope, entries[hits[-1]].written) if hits else None
+    return _raw(scope, entries[hits[-1]], name) if hits else None
 
 
 def _literal(scope: str, name: str) -> str | None:
     """The entry whose keyword's text is `name` (`findEntry(name, LITERAL)`), or None."""
     entries = [t for t in _tokens(scope) if not t.block and t.text == name]
-    return deck.entry(scope, entries[-1].written) if entries else None
+    return _raw(scope, entries[-1], name) if entries else None
 
 
 def _number(raw: str, solver: bool, whole: bool) -> tuple[float | None, str | None]:
@@ -260,13 +302,13 @@ def application(case_dir: str | Path, macros: bool = True) -> str | None:
     text, _ = _text(Path(case_dir), CONTROL, macros)
     try:
         raw = _entry(text, "application") if text is not None else None
-    except _NotEvaluated:
+    except (_NotEvaluated, _Unread):
         return None
     return _word(raw, True)[0] if raw is not None else None
 
 
 def _default_key(which: str, item) -> str | None:
-    """The `solvers.V2406_DEFAULTS` key of `item`'s value."""
+    """The key of `item`'s value in a defaults table (`solvers.defaults`, `V2406_DEFAULTS`)."""
     if which == "solver":
         return ("alpha." if item.key in ALPHA_KEYS else "solver.") + item.key
     if which == "loop":
@@ -278,21 +320,47 @@ def _default_key(which: str, item) -> str | None:
     return None
 
 
-def _unwritten(which: str, item, rel: str, app: str | None) -> Read:
+def _unwritten(which: str, item, rel: str, app: str | None, *, pair: Pair | None,
+               version_read: bool = False) -> Read:
     """`item`'s value when the case does not write it: v2406's default where the application is
-    one v2406 builds that reads it (`solvers.V2406_DEFAULTS`, with the file and line)."""
+    one v2406 builds that reads it (`solvers.defaults(pair=)`, with the file and line), asked
+    with `pair`, the (fork, version) pair the case's run was read as (APL-8). Under
+    `solvers.by_pair` (VER-21, amended) the table is the run's own version's: a pair with none
+    reads no default, and the value is not read (`unread`), as for an application v2406 does not
+    build. `version_read` (`text.version_read`, TRD ADP-12): on a run of another version than
+    v2406 the note and the basis name the version whose table was read (`forks.cited`), or say
+    the run's version's table was not read; a v2406 run keeps v2406's words."""
+    from courant import forks
     from courant.case import solvers
+    from courant.verify.sentences import VERSION_CITED
 
     key = _default_key(which, item)
-    entry = solvers.V2406_DEFAULTS.get(key) if key else None
-    applies = app is not None and solvers.is_known(app, "next")
-    if key and key.startswith("alpha."):
-        applies = applies and solvers._base(app) in solvers.V2406_ALPHA_CONTROLS_GENERAL
+    table = solvers.defaults(pair=pair)
+    entry = table.get(key) if key and table is not None else None
+    known = app is not None and solvers.is_known(app, "next", pair=pair)
+    alpha = bool(key and key.startswith("alpha."))
+    general = solvers.alpha_controls_general(pair=pair) if alpha else ()
+    applies = known and (not alpha or solvers._base(app) in (general or ()))
+    own = forks.v2406_words(pair, on=version_read)
+    read_in = forks.answered_by(pair, table)
     if entry is None or not applies:
-        return Read(None, rel, f"'{item.key}' not written, and the default "
-                               f"{app or 'the application'} reads it with is not one the reader "
-                               "has read from v2406's sources", written=False, absent=True,
-                    unread=True)
+        named = app or "the application"
+        if own:
+            note = (f"'{item.key}' not written, and the default {named} reads it with is not one "
+                    "the reader has read from v2406's sources")
+        elif entry is not None and app is not None and (known is None or general is None):
+            # the default was read; the version's solver table that says whether `app` reads it
+            # was not (Foundation 12's, T-VER-TEXT's review)
+            note = VERSION_CITED["baseline_solvers_unread"].format(
+                key=item.key, app=named, version=forks.cited(read_in), source=entry[1],
+                not_read=forks.cited(None))
+        elif read_in is not None:
+            note = VERSION_CITED["baseline_unlisted"].format(key=item.key, app=named,
+                                                             version=forks.cited(read_in))
+        else:
+            note = VERSION_CITED["baseline_table_unread"].format(
+                key=item.key, app=named, run=forks.run_label(pair), not_read=forks.cited(None))
+        return Read(None, rel, note, written=False, absent=True, unread=True)
     value, source = entry
     if value == solvers.REQUIRED:
         return Read(None, rel, f"'{item.key}' not written, and required ({source}): the solver "
@@ -301,16 +369,22 @@ def _unwritten(which: str, item, rel: str, app: str | None) -> Read:
         return Read(math.inf, rel, basis=f"not written: unbounded (GREAT, {source})",
                     written=False, absent=True)
     shown = ("true" if value else "false") if isinstance(value, bool) else value
-    return Read(shown if isinstance(shown, str) else float(shown), rel,
-                basis=f"not written: v2406's default {shown} ({source})", written=False,
-                absent=True)
+    basis = f"not written: v2406's default {shown} ({source})" if own else \
+        VERSION_CITED["baseline_default"].format(version=forks.cited(read_in), shown=shown,
+                                                 source=source)
+    return Read(shown if isinstance(shown, str) else float(shown), rel, basis=basis,
+                written=False, absent=True)
 
 
 def resolve(case_dir: str | Path, item, *, macros: bool = True, solver: bool = True,
-            whole: bool = True, app: str | None = None) -> Read:
+            whole: bool = True, app: str | None = None, pair: Pair | None,
+            version_read: bool = False) -> Read:
     """The value the solver applies for `item` (a baseline item, `kind`) in this case. Never
     raises: a value it cannot read is `None` with a note. `app`: the case's application, when
-    the caller has read it (else it is read here, when an unwritten value needs its default)."""
+    the caller has read it (else it is read here, when an unwritten value needs its default).
+    `pair`: the (fork, version) pair the case's run was read as, or None, which an unwritten
+    value's default is asked with (APL-8). `version_read`: `text.version_read` under the
+    verdict's mode, which that default's citation follows (TRD ADP-12, `_unwritten`)."""
     case = Path(case_dir)
     rel = item.file
     which = kind(item)
@@ -331,11 +405,14 @@ def resolve(case_dir: str | Path, item, *, macros: bool = True, solver: bool = T
                                        "the reader does not follow")
         read = _RESOLVERS[which](text, item, rel, solver, whole)
         if read.absent and read.value is None and not read.unread and read.note is None:
+            _not_written(text, item.path, rel, item.key)
             read = _unwritten(which, item, rel, app if app is not None
-                              else application(case, macros))
+                              else application(case, macros), pair=pair,
+                              version_read=version_read)
         if which == "control" and read.early is not None and item.path[0] == "PIMPLE":
             outer = resolve(case, _probe(FV_SOLUTION, ("PIMPLE",), "nOuterCorrectors"),
-                            macros=macros, solver=solver, whole=whole, app=app)
+                            macros=macros, solver=solver, whole=whole, app=app, pair=pair,
+                            version_read=version_read)
             many = outer.value is not None and float(outer.value) > 1
             read = Read(read.value, rel, read.note, basis=read.basis if many else (
                 f"{read.basis}; with {outer.value if outer.value is not None else 'unread'} "
@@ -343,6 +420,8 @@ def resolve(case_dir: str | Path, item, *, macros: bool = True, solver: bool = T
         return read
     except (_NotEvaluated, deck.KeywordNotEvaluated):
         return Read(None, rel, deck.not_evaluated(rel))
+    except _Unread as exc:
+        return Read(None, rel, str(exc))
     except Exception as exc:                            # noqa: BLE001 - a reader limit, not a verdict
         from courant.case import reads
 
@@ -422,6 +501,7 @@ def _control(text: str, item, rel: str, solver: bool, whole: bool) -> Read:
     controls = deck.block(scope, "residualControl")
     hit = _control_hit(controls, field) if controls is not None else None
     if hit is None:
+        _not_written(text, (loop, "residualControl"), rel, field)
         return Read(None, rel, written=False, no_looser=True,
                     basis=f"no residualControl applies to {field}: the solver does not stop on "
                           "it early")
@@ -454,17 +534,19 @@ def _relax(text: str, item, rel: str, solver: bool, whole: bool) -> Read:
                          "(a factor of 1)")
     factors = deck.block(text, "relaxationFactors")
     if factors is None:
+        _not_written(text, (), rel, field)
         return nothing
     blocks = {t.text for t in _tokens(factors) if t.block}
     if "fields" in blocks or "equations" in blocks:
-        scope = deck.block(factors, scope_name) or ""
+        scope, names = deck.block(factors, scope_name) or "", ("relaxationFactors", scope_name)
     elif scope_name == "equations":
-        scope = factors                 # with neither, the flat entries relax equations
+        scope, names = factors, ("relaxationFactors",)  # the flat entries relax equations
     else:
         return Read(None, rel, "a flat relaxationFactors' field factors are not read")
     raw = _entry(scope, field)
     basis = None
     if raw is None:
+        _not_written(text, names, rel, field)
         raw = _literal(scope, "default")
         basis = "relaxationFactors' default" if raw is not None else None
     if raw is None:
@@ -489,6 +571,8 @@ def _scheme(text: str, item, rel: str, solver: bool, whole: bool) -> Read:
         return Read(None, rel, f"{why}: the solver stops without it")
     raw, basis = (_literal(scope, "default") if item.key == "default"
                   else _entry(scope, item.key)), None
+    if raw is None:
+        _not_written(text, item.path, rel, item.key)
     if raw is None and item.key != "default":
         fallback = _literal(scope, "default")
         if fallback is not None and _word(fallback, solver)[0] != "none":
@@ -618,11 +702,13 @@ def _field_of(name: str, printed: list[str]) -> str:
     return name
 
 
-def solved_fields(case: Path, application_: str | None, log_text: str | None) -> list[str]:
+def solved_fields(case: Path, application_: str | None, log_text: str | None, *,
+                  pair: Pair | None) -> list[str]:
     """The fields the reference's solver solves: its log's `Solving for` names
     (`watcher.parser`'s residual line; a component named as its field, `_field_of`); else those
     its application's own equations solve (`courant.case.solvers.solved_fields`, the generated
-    v2406 tables): each that the tables name outright, and each `0/` field they place there."""
+    v2406 tables, asked with `pair`): each that the tables name outright, and each `0/` field
+    they place there."""
     if log_text:
         from courant.watcher.parser import _RE_RESIDUAL
 
@@ -634,22 +720,27 @@ def solved_fields(case: Path, application_: str | None, log_text: str | None) ->
         return []
     from courant.case import solvers
 
-    own = solvers.solved_fields(application_)
+    own = solvers.solved_fields(application_, pair=pair)
+    if own is None and solvers.is_known(application_, "next", pair=pair) is None:
+        # The pair has no table (APL-8): not known is not "solves nothing", so every field the
+        # reference places under `0/` is drafted (the review of T-VER-TABLES, finding 2).
+        return _zero_fields(case)
     if own is None:
         return []
     named = [f for f in own.fields if not re.search(r"[{\[]", f)]
     named += [f for f in _zero_fields(case)
-              if solvers.residual_kind(application_, f) == solvers.SOLVED]
+              if solvers.residual_kind(application_, f, pair=pair) == solvers.SOLVED]
     return list(dict.fromkeys(named))
 
 
-def _loops(text: str, application_: str | None) -> list[str]:
+def _loops(text: str, application_: str | None, *, pair: Pair | None) -> list[str]:
     """The solution-control dictionaries the reference's solver reads: its own (the generated
     `V2406_MOMENTUM_PREDICTOR` table names it), else every one the reference writes."""
-    from courant.case.solvers import V2406_MOMENTUM_PREDICTOR, _base
+    from courant.case.solvers import _base, momentum_predictor
 
-    if application_ and _base(application_) in V2406_MOMENTUM_PREDICTOR:
-        return [V2406_MOMENTUM_PREDICTOR[_base(application_)]]
+    loops = momentum_predictor(pair=pair) or {}         # a pair with no table: none named
+    if application_ and _base(application_) in loops:
+        return [loops[_base(application_)]]
     out = []
     for loop in LOOP_KEYS:
         try:
@@ -675,9 +766,11 @@ def _term_field(term: str) -> str | None:
 
 
 def draft_items(case_dir: str | Path, names: set[str], *, macros: bool = True,
-                solver: bool = True, whole: bool = True) -> list:
+                solver: bool = True, whole: bool = True, pair: Pair | None) -> list:
     """The reference's numerics (module docstring), named `numerics <file>/<location>`. `names`:
-    the draft's names so far, which these never repeat (each one drafted is added)."""
+    the draft's names so far, which these never repeat (each one drafted is added). `pair`: the
+    (fork, version) pair the reference was read as (`check.draft_spec`'s one reading of it),
+    which every solver lookup here takes, the defaults' included (APL-8)."""
     from courant.case import solvers as tables
     from courant.spec.fingerprint_items import case_log
     from courant.spec.model import SpecItem
@@ -686,8 +779,8 @@ def draft_items(case_dir: str | Path, names: set[str], *, macros: bool = True,
     case = Path(case_dir)
     items: list = []
     app = application(case, macros)
-    known = app is not None and tables.is_known(app, "next")
-    fields = solved_fields(case, app, case_log(case))
+    known = app is not None and tables.is_known(app, "next", pair=pair)
+    fields = solved_fields(case, app, case_log(case), pair=pair)
 
     def put(path: tuple[str, ...], key: str, *, bound: str | None = None,
             from_default: bool = False) -> Read | None:
@@ -698,7 +791,7 @@ def draft_items(case_dir: str | Path, names: set[str], *, macros: bool = True,
         if name in names:
             return None
         read = resolve(case, _probe(file, path, key), macros=macros, solver=solver,
-                       whole=whole, app=app)
+                       whole=whole, app=app, pair=pair)
         if read.value is None:
             if read.unread and from_default:
                 value: dict = {"value": DEFAULT_MARK}
@@ -720,7 +813,7 @@ def draft_items(case_dir: str | Path, names: set[str], *, macros: bool = True,
         return "max" if key in MAX_KEYS else "min"
 
     fv_text, _ = _text(case, FV_SOLUTION, macros)
-    loops = _loops(fv_text or "", app) if fv_text is not None else []
+    loops = _loops(fv_text or "", app, pair=pair) if fv_text is not None else []
     if fv_text is not None:
         for field in fields:
             finals = (f"{field}Final",) if "PIMPLE" in loops or (
@@ -728,8 +821,9 @@ def draft_items(case_dir: str | Path, names: set[str], *, macros: bool = True,
             for name in (field, *finals):
                 for key in SOLVER_KEYS:
                     put(("solvers", name), key, bound=ordered(key), from_default=True)
+            general = tables.alpha_controls_general(pair=pair)   # None: not known, drafted
             if field.startswith("alpha.") and app is not None \
-                    and tables._base(app) in tables.V2406_ALPHA_CONTROLS_GENERAL:
+                    and (general is None or tables._base(app) in general):
                 for key in ALPHA_KEYS:
                     put(("solvers", field), key, bound=None if key in ONE_WAY else "min",
                         from_default=True)
@@ -769,14 +863,18 @@ def draft_items(case_dir: str | Path, names: set[str], *, macros: bool = True,
                     put(("relaxationFactors", scope_name), name, bound="max")
 
     adjust = resolve(case, _probe(CONTROL, (), "adjustTimeStep", "x"), macros=macros,
-                     solver=solver, whole=whole, app=app)
-    honours = known and tables.honours_adjust_time_step(app, "next")
-    if honours:
+                     solver=solver, whole=whole, app=app, pair=pair)
+    # None (a pair with no table, APL-8): whether the solver reads adjustTimeStep is not known,
+    # which is not "it does not": the reference's own switch and step bounds are drafted, an
+    # unwritten one as `default` (the review of T-VER-TABLES, finding 2).
+    honours = tables.honours_adjust_time_step(app, "next", pair=pair) if known else known
+    if honours is not False:
         put((), "adjustTimeStep", from_default=True)
-    adaptive = honours and switch(adjust.value) is True
+    adaptive = honours is not False and switch(adjust.value) is True
     if adaptive:
         put((), "maxCo", bound="max", from_default=True)
-        if tables._base(app) in tables.V2406_MAX_ALPHA_CO:
+        alpha_co = tables.max_alpha_co(pair=pair)
+        if alpha_co is None or tables._base(app) in alpha_co:
             put((), "maxAlphaCo", bound="max")
         put((), "maxDeltaT", bound="max", from_default=True)
     elif known or switch(adjust.value) is not True:

@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 
 from courant.case.solvers import honours_adjust_time_step, is_steady
+from courant.forks import V2406
 from courant.verification._fluid_reader import processor_dirs, read_fields
 
 FIELD = ("FoamFile{version 2.0;format ascii;class volVectorField;object U;}\n"
@@ -191,7 +192,7 @@ def test_the_openfoam_org_fork_is_recognised(command) -> None:
     Unrecognised, it defaulted to "does not read adjustTimeStep" — so the
     timestep repair proposed a fixed step to every user of that fork.
     """
-    assert honours_adjust_time_step(command), command
+    assert honours_adjust_time_step(command, pair=V2406), command
 
 
 def test_steadiness_of_a_foamrun_case_comes_from_its_schemes() -> None:
@@ -201,7 +202,7 @@ def test_steadiness_of_a_foamrun_case_comes_from_its_schemes() -> None:
     solver name, which is the correct precedence — so `foamRun` is deliberately
     absent from `STEADY_SOLVERS` rather than guessed at.
     """
-    assert not is_steady("foamRun -solver incompressibleFluid")
+    assert not is_steady("foamRun -solver incompressibleFluid", pair=V2406)
 
 
 # --------------------------------------------------------------------------

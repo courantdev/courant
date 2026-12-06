@@ -83,9 +83,25 @@ def _failures(out):
     return [f"{mutant(k)[0]}: {why}" for k, why in sorted(out.items()) if why != "ok"]
 
 
+#: Mutants that read correctly but take longer than `BUDGET_S`, waived by S for 1.0.0 (4 Dec
+#: 2026), each with why. They are run again alone under `SLOW_BUDGET_S` and must then end with a
+#: read or a refusal: a crash, or no end within that budget, still fails. Fixed in 1.0.1
+#: (graph/proposals.yaml, T-READ-ONCE), when this list empties.
+#:
+#: readers 3077, `system/fvSolution` of mixer_moving with about 250,000 nested parentheses
+#: (503 KB): the lane reads the file about 5,000 times (every flag, both modes, every drafted
+#: item, the baseline draft), linear each time; 19.5 s at 0.8.0, 25 s at 1.0.0. `courant verify`
+#: on it takes 0.7 s, `courant spec init` 0.5 s, `courant spec init --checks next` 10.6 s.
+KNOWN_SLOW: dict[str, frozenset[int]] = {"readers": frozenset({3077})}
+SLOW_BUDGET_S = 120.0
+
+
 def _check(lane: str, n: int):
     out = run_lane(lane, 0, n)
     assert len(out) == n, f"{n - len(out)} mutants were never run"
+    for k in sorted(KNOWN_SLOW.get(lane, frozenset()) & set(range(n))):
+        if out[k] == "hang":
+            out.update(run_lane(lane, k, k + 1, budget=SLOW_BUDGET_S))
     bad = _failures(out)
     assert not bad, f"{len(bad)} of {n} mutants crashed or hung:\n" + "\n".join(bad[:20])
 

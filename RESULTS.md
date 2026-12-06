@@ -45,6 +45,14 @@ At the reveal the task list is published as JSONL and must hash to this value. T
 
 48 OpenFOAM v2406 tutorials named nowhere in Courant's code or tests were run unmodified and judged by courant 0.7.1 with its default policy and no specification. Of the 40 whose own solve completed, Courant did not accept 21 (37–67%) and rejected 20 (35–65%). The pre-registered bars were under 10% and under 5%: both hypotheses are refuted. No reference answer exists for these cases, so a non-accept is disagreement with the settings OpenCFD ships, not an error found.
 
+## Declared applicability, on other tutorials it was never built on
+
+More OpenFOAM v2406 tutorials, outside the list above and named nowhere in Courant's code or tests when they were run, were run unmodified (89 of 89 recorded) and judged three ways with no specification. Of the 72 whose own solve completed: courant 0.7.1's default did not accept 38 of 72 (41.4–63.9%) and rejected 36 of 72 (38.7–61.3%); the base development commit `f0ae7a8` under `--checks next` did not accept 39 of 72 (42.7–65.2%) and rejected 37 of 72 (40.1–62.6%); the development gate that declares where each check applies (commit `490f6b3`, `--checks next`) did not accept 16 of 72 (14.2–33.1%) and rejected 4 of 72 (2.2–13.4%). For that gate, counted as registered (2 non-accepts decided only by a finding that cites the case's own criterion set aside), 14 of 72 were not accepted (12.0–30.0%), against a pre-registered bar under 10%: the hypothesis is refuted. The development gates' rates are not 1.0.0's: the 1.0.0 default's rate on healthy tutorials is the next section's.
+
+## Healthy tutorials, the 1.0.0 default
+
+75 more cases, OpenFOAM v2406 tutorials outside both lists above, were run unmodified, with courant 1.0.0's default and no specification as the judge. Of the 47 the pre-registered count includes, Courant rejected 3 of 47 (2.19%–17.16%), accepted 16 and found 28 insufficient: 31 of 47 were not accepted. The pre-registered bar was an upper bound of rejects under 10%: it is not met (inconclusive), and the maintainers chose on 5 Dec 2026 to release with the measured rate stated. Healthy means as shipped: a reject is disagreement with the settings OpenCFD ships, not an error found.
+
 ## The Courant Test (31 runs, courant 0.8.0)
 
 Judged correctly 31 of 31; wrong results accepted 0 of 23; good results rejected 0 of 8.

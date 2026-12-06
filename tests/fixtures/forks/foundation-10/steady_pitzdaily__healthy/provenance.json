@@ -1,0 +1,79 @@
+{
+ "cap_s": 900,
+ "case": "steady_pitzdaily",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-10-steady-pitzdaily--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "-lc",
+  "source /opt/openfoam10/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/simpleFoam/pitzDaily\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 300 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 300 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily > log.blockMesh 2>&1 && simpleFoam > log.simpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:25:08+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "cccef4d319a297535c45c0f769d0d9e3999aa36f41348b48fe6f6aab07ed3b83",
+  "log.blockMesh.gz": "74d45bd84106ce14af55e274a84e61c2c960497376f05cbf186544929e43bb31",
+  "log.simpleFoam.gz": "e51ca547af13a38fa3ebc7565784ff16ffe585e928cd98b2d391dcdb81a84219"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "id": "sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "kind": "digest",
+  "labels": {
+   "openfoam.version": "10",
+   "openfoam.version.release-date": "2022-07-12",
+   "vendor": "The OpenFOAM Foundation Ltd"
+  },
+  "lock_name": "openfoam-foundation-10",
+  "os": "linux",
+  "reference": "openfoam/openfoam10-paraview510:10",
+  "repo_digests": [
+   "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d"
+  ]
+ },
+ "pre": [
+  "blockMesh -dict $FOAM_TUTORIALS/resources/blockMesh/pitzDaily"
+ ],
+ "run": "steady_pitzdaily__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "simpleFoam",
+ "solver_version": "10",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 5.8,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/simpleFoam/pitzDaily",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-10"
+}

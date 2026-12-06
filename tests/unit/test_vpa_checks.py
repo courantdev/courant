@@ -142,6 +142,7 @@ def _unreadable_spec(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_crashed_run_with_an_unreadable_item_is_told_to_read_the_crash(demo_case, tmp_path):
     from courant.verify import verify_path
 
@@ -174,6 +175,7 @@ def test_a_truncated_run_with_an_unreadable_item_is_told_to_verify_it_finished(d
     assert "once it has finished" in v.next_action, v.next_action
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_an_unreadable_item_on_a_clean_run_still_gets_the_spec_advice(demo_case, tmp_path):
     from courant.verify import verify_path
 

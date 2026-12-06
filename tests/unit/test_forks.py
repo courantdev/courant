@@ -434,8 +434,15 @@ def test_under_next_ver_5_10_makes_that_accept_insufficient(tmp_path, banner, fo
 
 
 def test_under_next_a_reject_on_evidence_stands_whatever_the_version(tmp_path):
-    v = _verdict(*_rebanner(tmp_path, BLOWUP, esi("2512")), "next")
-    assert (v.verdict, v.rule) == ("reject", "VER-5.3")
+    """A law broken (a crash) rejects on any version. The blow-up the corpus rejects on v2406 on
+    rules of practice alone (VER-5.3) is not rejected on an unmeasured pair: there the rules of
+    practice do not decide, with a case sidecar as with a case directory (TRD VER-5.10 as amended
+    3 Dec 2026, T-REL-REVIEW policy-1), and the accept is withheld (VER-5.10)."""
+    v = _verdict(*_rebanner(tmp_path, "icoFoam_cavity__bad_initial_field", esi("2512")), "next")
+    assert (v.verdict, v.rule) == ("reject", "VER-5.2")
+    assert (v.run.fork, v.run.solver_version) == ("esi", "v2512")
+    v = _verdict(*_rebanner(tmp_path, BLOWUP, esi("2512"), "blowup"), "next")
+    assert (v.verdict, v.rule) == ("insufficient", "VER-5.10")
     assert (v.run.fork, v.run.solver_version) == ("esi", "v2512")
 
 
@@ -444,10 +451,14 @@ def test_under_next_an_insufficient_keeps_its_own_rule(tmp_path):
     text = (ROOT / "tests" / "fixtures" / "real_openfoam" / "cavity_checkmesh.log").read_text()
     log.write_text(foundation("12") + text[text.index("Exec"):])
     v = _verdict(log, None, "next")
-    assert (v.verdict, v.rule) == ("insufficient", "VER-5.5")
+    # Under `next` its own rule is VER-5.1 (`log.unrecognised`: a checkMesh log is read in a share
+    # under ADP-3's bar, T-VER-UNRECOGNISED), VER-5.5 under the default; VER-5.10 replaces neither.
+    assert (v.verdict, v.rule) == ("insufficient", "VER-5.1")
+    assert _verdict(log, None, "default").rule == "VER-5.5"
     assert (v.run.fork, v.run.solver_version) == ("foundation", "12")
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_log_with_no_banner_says_so_and_only_next_makes_its_accept_insufficient(tmp_path):
     """By default an unread version is judged as before, with its not-checked line; under
     `--checks next` VER-5.18 (`version.unread`, P-BANNER-DEPTH) makes the accept
@@ -494,6 +505,7 @@ def test_a_case_whose_log_has_a_banner_reads_it_and_its_manifest_is_unchanged(de
     (FOUNDATION_HEADER.format(n="12"), "OpenFOAM 12 (Foundation)"),
     (ESI_HEADER.format(n="2406"), "OpenFOAM v2406 (ESI)"),
 ], ids=["foundation-12", "esi-v2406"])
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_controldict_header_never_decides_a_banner_less_runs_verdict(demo, header, label):
     """The review's case (20 Oct 2026): an ESI v2406 run whose log has no banner (a cut window),
     with no time directory it wrote, and a `controlDict` copied from another tutorial. The header
@@ -517,6 +529,7 @@ def test_a_controldict_header_never_decides_a_banner_less_runs_verdict(demo, hea
         assert CONTROLDICT_NAMES.format(label=label) in v.not_assessed
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_banner_less_case_says_the_version_was_not_read_and_next_does_not_accept_it(demo):
     before = verify_path(demo)
     _strip_banner(demo)
@@ -585,6 +598,8 @@ def test_the_measured_set_is_defined_in_one_place():
     for p in sorted(pkg.rglob("*.py")):
         if p.name == "forks.py" or "__pycache__" in p.parts:
             continue
-        if re.search(r"""\bMEASURED\s*[:=][^=]""", p.read_text()):
+        # a definition: a statement that starts with MEASURED and annotates or assigns it (alone
+        # or first of a tuple); `if not forks.MEASURED:` reads it and is not one
+        if re.search(r"""(?m)^\s*MEASURED\s*(?::|=(?!=)|,)""", p.read_text()):
             named.append(p.relative_to(ROOT).as_posix())
     assert named == []

@@ -46,7 +46,8 @@ def _corpus(sid: str) -> tuple[Path, Path]:
 
 def test_the_readme_sample_verdict_is_what_courant_verify_prints(tmp_path, monkeypatch):
     """README:101-137: the `text` block is the output of `courant verify` on the demo's icoFoam
-    cavity with a timestep ten times too large, `# exit 2` (README:98)."""
+    cavity with a timestep ten times too large, `# exit 2` (README:98). Under the shipped default,
+    never under 0.8.0's tables: a claim about today's output."""
     text = README.read_text()
     block = re.search(r"```text\n\$ courant verify (?P<cmd>[^\n]+)\n(?P<out>.*?)```", text,
                       re.DOTALL)
@@ -124,11 +125,13 @@ def test_the_two_pitzdaily_runs_of_the_readme_figure():
 
 
 def test_the_distribution_its_python_and_its_commands():
-    """README:60-64: Python 3.11 or later; the distribution is `courant-dev`, with an `mcp`
-    extra; the commands are `courant` and `courant-mcp`."""
+    """README:60-64: Python 3.11 or 3.12 (PKG-3 amended: capped at what CI tests, T-INST-CI);
+    the distribution is `courant-dev`, with an `mcp` extra; the commands are `courant` and
+    `courant-mcp`."""
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert meta["name"] == "courant-dev"
-    assert meta["requires-python"] == ">=3.11"
+    assert meta["requires-python"] == ">=3.11,<3.13"
+    assert "Python 3.11 or 3.12" in README.read_text()     # public/README.md, or the export's README.md
     assert "mcp" in meta["optional-dependencies"]
     from importlib.metadata import distribution
 

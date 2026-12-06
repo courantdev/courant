@@ -171,6 +171,7 @@ def test_an_edit_to_a_file_a_reader_read_is_a_miss(tmp_path):
     assert (again.hits, again.misses) == (3, 1)
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_an_edit_to_a_file_nothing_read_is_a_hit(tmp_path, monkeypatch):
     root = _tree(tmp_path)
     cache = _cache(tmp_path)
@@ -417,6 +418,7 @@ def test_a_permission_change_alone_is_a_miss(tmp_path):
     assert verify_batch(root, cache=cache).misses == 1          # and back again is a miss too
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_size_change_in_a_file_nothing_read_is_a_miss_a_same_size_edit_is_not(tmp_path,
                                                                                 monkeypatch):
     """A reader skips a file over a size limit (postProcessing groups): size is read-relevant

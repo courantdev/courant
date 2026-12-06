@@ -1,0 +1,67 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : rhoPimpleFoam
+Date   : Nov 18 2026
+Time   : 20:23:48
+Host   : faf75754446f
+PID    : 491
+I/O    : uncollated
+Case   : /tmp/case
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+
+PIMPLE: max iterations = 50
+    field "(U|k|epsilon)"	: relTol 0, tolerance 0.0001
+
+smoothSolver:  Solving for e, Initial residual = 4.58911e-06, Final residual = 7.80854e-07, No Iterations 1
+DICPCG:  Solving for p, Initial residual = 9.72613e-06, Final residual = 8.21919e-08, No Iterations 81
+diagonal:  Solving for rho, Initial residual = 0, Final residual = 0, No Iterations 0
+time step continuity errors : sum local = 1.27859e-05, global = -3.31554e-07, cumulative = 0.00260451
+smoothSolver:  Solving for epsilon, Initial residual = 9.53913e-07, Final residual = 9.53913e-07, No Iterations 0
+smoothSolver:  Solving for k, Initial residual = 2.53545e-06, Final residual = 3.07299e-07, No Iterations 1
+PIMPLE: converged in 35 iterations
+ExecutionTime = 30.51 s  ClockTime = 30 s
+
+Courant Number mean: 7911.29 max: 14937.1
+Time = 10
+
+PIMPLE: iteration 1
+smoothSolver:  Solving for Ux, Initial residual = 2.48896e-06, Final residual = 7.54652e-08, No Iterations 1
+smoothSolver:  Solving for Uy, Initial residual = 2.4928e-06, Final residual = 7.33545e-08, No Iterations 1
+smoothSolver:  Solving for Uz, Initial residual = 9.6392e-05, Final residual = 1.32607e-06, No Iterations 1
+smoothSolver:  Solving for e, Initial residual = 4.50856e-06, Final residual = 7.6769e-07, No Iterations 1
+DICPCG:  Solving for p, Initial residual = 9.58201e-06, Final residual = 8.02919e-08, No Iterations 81
+diagonal:  Solving for rho, Initial residual = 0, Final residual = 0, No Iterations 0
+time step continuity errors : sum local = 1.24903e-05, global = -2.96708e-07, cumulative = 0.00260422
+smoothSolver:  Solving for epsilon, Initial residual = 1.026e-06, Final residual = 1.00461e-07, No Iterations 1
+smoothSolver:  Solving for k, Initial residual = 2.29139e-06, Final residual = 2.8202e-07, No Iterations 1
+PIMPLE: iteration 2
+smoothSolver:  Solving for Ux, Initial residual = 2.44887e-06, Final residual = 7.40997e-08, No Iterations 1
+smoothSolver:  Solving for Uy, Initial residual = 2.45167e-06, Final residual = 7.19625e-08, No Iterations 1
+smoothSolver:  Solving for Uz, Initial residual = 9.4618e-05, Final residual = 8.18271e-08, No Iterations 2
+smoothSolver:  Solving for e, Initial residual = 4.44198e-06, Final residual = 7.56139e-07, No Iterations 1
+DICPCG:  Solving for p, Initial residual = 9.42818e-06, Final residual = 8.74657e-08, No Iterations 45
+diagonal:  Solving for rho, Initial residual = 0, Final residual = 0, No Iterations 0
+time step continuity errors : sum local = 1.36041e-05, global = 2.42283e-06, cumulative = 0.00260664
+smoothSolver:  Solving for epsilon, Initial residual = 8.00572e-07, Final residual = 8.00572e-07, No Iterations 0
+smoothSolver:  Solving for k, Initial residual = 2.16274e-06, Final residual = 2.66105e-07, No Iterations 1
+PIMPLE: converged in 2 iterations
+ExecutionTime = 30.69 s  ClockTime = 30 s
+
+End
+

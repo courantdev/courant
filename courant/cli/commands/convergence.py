@@ -16,7 +16,9 @@ import sys
 
 import typer
 
-EXIT = {"PASS": 0, "WARN": 0, "FAIL": 2, "NOT_ASSESSABLE": 3}
+from courant.cli import exits
+
+EXIT = exits.CONVERGENCE
 
 
 def _pairs(items: list[str], flag: str) -> dict[str, float]:
@@ -59,7 +61,7 @@ def convergence(
         conv = from_run_inputs(inputs, options)
     except (InputError, ValueError) as exc:
         print(f"courant convergence: {exc}", file=sys.stderr)
-        raise typer.Exit(4) from exc
+        raise typer.Exit(exits.UNREADABLE) from exc
     name = Path(path).name
     solver = inputs.solver_hint or solver_from_log(
         inputs.log_text, deep=checks.enabled(checks.BANNER_DEPTH, inputs.checks))

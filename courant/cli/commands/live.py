@@ -21,6 +21,8 @@ from pathlib import Path
 
 import typer
 
+from courant.cli import exits
+
 
 def watch(
     case: str = typer.Argument(..., help="The case directory to follow, or a solver log file."),
@@ -47,11 +49,11 @@ def watch(
                                        wait_for_log(path, timeout=start_timeout))
         if found is None:
             print(f"courant watch: no solver log (log.<solver>) in {path}", file=sys.stderr)
-            raise typer.Exit(4)
+            raise typer.Exit(exits.UNREADABLE)
         log_path = Path(found)
     else:
         print(f"courant watch: no such case or log: {path}", file=sys.stderr)
-        raise typer.Exit(4)
+        raise typer.Exit(exits.UNREADABLE)
 
     def emit(line: str) -> None:
         print(line, flush=True)
@@ -69,5 +71,5 @@ def watch(
                             once=once)
     except KeyboardInterrupt:
         print("\n  stopped watching; the run itself is untouched", file=sys.stderr)
-        raise typer.Exit(130) from None
+        raise typer.Exit(exits.INTERRUPTED) from None
     raise typer.Exit(outcome.exit_code)

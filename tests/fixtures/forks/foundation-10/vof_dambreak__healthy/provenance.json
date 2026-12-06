@@ -1,0 +1,81 @@
+{
+ "cap_s": 900,
+ "case": "vof_dambreak",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-foundation-10-vof-dambreak--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "-lc",
+  "source /opt/openfoam10/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/multiphase/interFoam/laminar/damBreak/damBreak\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\n[ -e 0/alpha.water ] || cp 0/alpha.water.orig 0/alpha.water\nfoamDictionary -entry endTime -set 0.3 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && interFoam > log.interFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:25:11+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "4cb3fd7ca7b38c89b22f38e297b35a17d51c3add38396450c18902010efb62b4",
+  "log.blockMesh.gz": "34a856f29a5c795411bf979e50192a84804cf22fa0ad219dcd8275c8c4f93e35",
+  "log.interFoam.gz": "0518705f692b822e6302f3f7646eae7cbb550c706a6c98dcec131befa56cec59",
+  "log.setFields.gz": "06cef970b52e6ffe03dba9f4963a62f479208d50e6b6dfe14c1a058fbc089d5b"
+ },
+ "fork": "foundation",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "id": "sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d",
+  "kind": "digest",
+  "labels": {
+   "openfoam.version": "10",
+   "openfoam.version.release-date": "2022-07-12",
+   "vendor": "The OpenFOAM Foundation Ltd"
+  },
+  "lock_name": "openfoam-foundation-10",
+  "os": "linux",
+  "reference": "openfoam/openfoam10-paraview510:10",
+  "repo_digests": [
+   "openfoam/openfoam10-paraview510@sha256:d6ff1f9a2e7bc3c9177f373bebbdeb542fd8b49144afc24d5e3a3cd9bfae253d"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "setFields"
+ ],
+ "run": "vof_dambreak__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "interFoam",
+ "solver_version": "10",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 1.4,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "foundation-10"
+}

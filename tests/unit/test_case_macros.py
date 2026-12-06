@@ -583,7 +583,7 @@ def _verify_058(control: dict, tmp_path: Path, checks: str):
 KEYWORD_SENTENCE = "Case keyword pattern"
 
 
-@pytest.mark.usefixtures("checks_as_060")
+@pytest.mark.usefixtures("checks_as_060", "without_version_unread")
 def test_the_review_case_names_the_keyword_under_next_and_never_quotes_it(tmp_path):
     """The healthy 058 run with `"(?=U)U" 1e-6;` before `U 1e-3;`: not converged under next (as
     `main` already judges it), and the keyword is named under not assessed by field and
@@ -603,6 +603,39 @@ def test_the_review_case_names_the_keyword_under_next_and_never_quotes_it(tmp_pa
     default = _verify_058(control, tmp_path, "default")
     assert default.verdict == _verify_058(baseline, tmp_path, "default").verdict
     assert not [s for s in default.not_assessed if s.startswith(KEYWORD_SENTENCE)]
+
+
+@pytest.mark.usefixtures("checks_as_060")
+def test_on_an_unknown_pair_the_keyword_is_still_named_and_rejects_nothing(tmp_path):
+    """The same run with `solvers.by_pair` on (T-VER-TABLES): its log has no banner, so no pair,
+    and which dictionary simpleFoam reads its residualControl from is not known (APL-8). The
+    keyword is still named under not assessed, by field and dictionary and never quoted, beside
+    the residualControl not attributed, and neither decides anything (release spec D3).
+
+    p ends at 1.02e-3. With the keyword, which the reader does not evaluate and so may hold p to
+    1e-6 (the target, under VER-16c), every reading of SIMPLE puts p over, as the flat bar does:
+    the run is rejected exactly as with no residualControl at all, on the flat bar, not on the
+    dictionary. Without it SIMPLE's p 1e-2 would put p within where the flat bar puts it over:
+    p is not assessed and the run is insufficient, never NOT_TRUSTWORTHY on a dictionary its
+    solver may not read."""
+    control = {'"(?=U)U"': 1e-6, "p": 1e-2, "U": 1e-3, '"(k|epsilon|omega|f|v2)"': 1e-3}
+    baseline = {"p": 1e-2, "U": 1e-3, '"(k|epsilon|omega|f|v2)"': 1e-3}
+    unattributed = "The residualControl written in fvSolution's SIMPLE was not attributed"
+    v, flat = _verify_058(control, tmp_path, "next"), _verify_058({}, tmp_path, "next")
+    assert (v.verdict, v.rule) == (flat.verdict, flat.rule) == ("NOT_TRUSTWORTHY", "VER-5.4")
+    assert [(r.code, r.summary) for r in v.reasons] == [(r.code, r.summary) for r in flat.reasons]
+    [named] = [s for s in v.not_assessed if s.startswith(KEYWORD_SENTENCE)]
+    assert "U: 1 residualControl keyword" in named, named
+    assert "(?=U)U" not in named
+    [said] = [s for s in v.not_assessed if s.startswith(unattributed)]
+    assert "(?=U)U" not in said and "none would judge a field otherwise" in said
+    assert not [s for s in flat.not_assessed
+                if s.startswith((KEYWORD_SENTENCE, unattributed))]
+    own = _verify_058(baseline, tmp_path, "next")
+    assert own.verdict == "NOT_ASSESSABLE", [(r.code, r.summary) for r in own.reasons]
+    assert not [s for s in own.not_assessed if s.startswith(KEYWORD_SENTENCE)]
+    [said] = [s for s in own.not_assessed if s.startswith(unattributed)]
+    assert "p was not assessed" in said
 
 
 def test_many_residual_control_keywords_are_named_once_under_next(tmp_path):

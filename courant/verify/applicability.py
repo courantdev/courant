@@ -13,11 +13,16 @@ attached with `dataclasses.replace` (`REGISTRY`, `BY_ID`), without rewriting an 
   written (`@own`) is decided from the one judgement (`bar_of`); the specification's items always
   apply where a specification is given.
 - `practice`: only on a case whose fingerprint is a measured kind (`in_envelope`, the envelope
-  `courant/data/envelope.json`: the seven certification families' membership keys, and, per
-  practice entry, the kinds it was measured on). A membership fact that was not read cannot
+  `courant/data/envelope.json`: per (fork, version) pair, the membership keys of the kinds its
+  own records made, today ESI v2406's seven certification families, and, per practice entry,
+  the kinds it was measured on). A membership fact that was not read cannot
   place a run outside: a run is outside only when a fact that was read differs from every
   measured kind's. So no deletion of a file silences a rule of practice either, and the
   committed runs whose stored case has no mesh (`constant/polyMesh` not kept) stay members.
+  Outside them (zone 2), a rule of practice whose own condition holds and whose result would
+  reject inside its measured domain caps the verdict instead (`capped`, `Decision.caps`; APL-3
+  and APL-4 as amended 27 Nov 2026, S's decision D5): it neither rejects nor abstains, and the
+  policy turns a provisional accept into `insufficient`, VER-5.19.
 - `reader_limitation`: decides what it decided before (INV-3: a finding of it never decides).
 
 Two applicability conditions that were their own switches are, under `decide.applicability`,
@@ -31,7 +36,9 @@ it does not decide, where before they did not raise it.
 A run with no case directory (a stored configuration view: the Courant Test's 31 runs, a corpus
 sidecar, an MCP `case_json`; `Fingerprint.source == "view"`) is not assessed: every check decides
 as it does without the switch, and the decision says why (`NOT_ASSESSED_VIEW`). Stricter, never
-an escape.
+an escape. One exception, by pair and not by envelope: on a (fork, version) pair outside the
+measured set (`Subject.pair_measured` False, tier 2 or 3) no rule of practice decides, with a case
+directory or without (`PAIR_NOT_MEASURED`; TRD VER-5.10 as amended 3 Dec 2026, T-REL-REVIEW).
 
 Which bar a two-bar finding or result fired on is re-asked of the one definition its check asked
 (`kinds.BAR_EVIDENCE`): `judge_residuals` and its `own` fields, `judged_on_the_bar`,
@@ -52,13 +59,18 @@ from courant.verify import kinds
 #: The envelope file's schema id (APL-6, T-COVERAGE-SCHEMA: per measured kind, the rules of
 #: practice admitted there and the measurements that admit each).
 ENVELOPE_SCHEMA = "courant.envelope/1"
-#: Where the packaged envelope lives (written by `scripts/package_data.py` from
-#: `tests/fixtures/fingerprint/certification.json` and the registry; never read from `tests/`).
+#: Where the packaged envelope lives (written by `scripts/package_data.py` from each pair's
+#: committed records and the registry, `envelope_document`; never read from `tests/`).
 ENVELOPE_FILE = "envelope.json"
 #: The decision's sentence when a run has no case directory (D4, the orchestrator's rule).
 NOT_ASSESSED_VIEW = "applicability not assessed: no case directory"
 #: The decision's sentence when the packaged envelope cannot be read: every check decides.
 NOT_ASSESSED_NO_ENVELOPE = "applicability not assessed: the measured envelope could not be read"
+#: Why a rule of practice did not decide on a (fork, version) pair outside the measured set (tier 2
+#: or 3, `forks.SolverVersion.measured` False): TRD VER-5.10 as amended 27 Nov 2026 and 3 Dec 2026
+#: (T-REL-REVIEW, policy-1), whether or not the envelope was asked.
+PAIR_NOT_MEASURED = ("its threshold is not measured on this OpenFOAM fork and version, which is "
+                     "outside the measured set")
 UNKNOWN = "unknown"
 
 
@@ -77,37 +89,74 @@ def envelope() -> dict | None:
     return data
 
 
-def envelope_document(certification: dict) -> dict:
-    """The envelope `scripts/package_data.py` packages: from the certification fixture's
-    families (`tests/fixtures/fingerprint/certification.json`), each family's membership key and
-    digest, and every practice entry whose measured domain is the certification families
-    (`kinds.CERTIFICATION_FAMILIES`), measured on all seven. One writer: the test holds the
-    packaged file equal to this."""
-    from courant.case.fingerprint import MEMBERSHIP
+def kind_name(family: str, pair: str) -> str:
+    """A measured kind's name: the certification family it was measured as, on its pair (APL-6
+    as amended 27 Nov 2026). ESI v2406's kinds keep the family's name, which 0.8.0's verdicts
+    under `--checks next` print (`coverage.envelope_kind`); another pair's is
+    `<family>@<pair>` (`simpleFoam_pitzDaily@esi-v2412`)."""
+    from courant import forks
+    from courant.case.fingerprint import pair_id
 
-    families = certification["families"]
-    measured = sorted(families)
+    return family if pair == pair_id(forks.V2406) else f"{family}@{pair}"
+
+
+def envelope_document(pairs: dict) -> dict:
+    """The envelope `scripts/package_data.py` packages (APL-6 as amended 27 Nov 2026, R-VER-14):
+    per (fork, version) pair, keyed as the membership's `fork` writes it
+    (`fingerprint.pair_id`), what that pair's own committed records gave:
+
+    - `kinds`: each certification family they made a kind of, its membership key and digest;
+    - `rests_on`: the measurements every admitted rule of practice rests on there, or None for
+      each registry entry's own `measured_in` (ESI v2406's measurements);
+    - `records`: the committed records read; `unmade`: each family they made no kind of, why.
+
+    Admitted are the practice entries whose measured domain is the certification families
+    (`kinds.CERTIFICATION_FAMILIES`). A kind whose membership `fork` is not its pair, or whose
+    digest is not its membership's (`fingerprint.membership_digest_of`), is refused
+    (`ValueError`): a pair's kinds come from its own runs, never from an edited `fork` value.
+    One writer: the tests hold the packaged file equal to this."""
+    from courant.case.fingerprint import MEMBERSHIP, membership_digest_of
+
     admitted = [e for e in kinds.REGISTRY
                 if e.kind == kinds.PRACTICE and e.domain == kinds.CERTIFICATION_FAMILIES]
-    # APL-6 (T-COVERAGE-SCHEMA): per measured kind, each rule of practice admitted there and the
-    # committed measurement files that admit it (the entry's own `measured_in`: the
-    # certification results and RM-35 version 2, both measured on all seven families).
+    out_kinds: dict[str, dict] = {}
+    by_pair: dict[str, dict] = {}
+    for pair in sorted(pairs):
+        record = pairs[pair]
+        rests_on = record.get("rests_on")
+        names = []
+        for family in sorted(record["kinds"]):
+            kind = record["kinds"][family]
+            membership = kind["membership"]
+            if membership.get("fork") != pair:
+                raise ValueError(f"{family}: its membership's fork is "
+                                 f"{membership.get('fork')!r}, and its record is {pair}'s")
+            if membership_digest_of(membership) != kind["membership_digest"]:
+                raise ValueError(f"{family} on {pair}: its digest is not its membership's")
+            name = kind_name(family, pair)
+            # APL-6 (T-COVERAGE-SCHEMA): each rule of practice admitted on the kind, and the
+            # committed measurements that admit it there.
+            out_kinds[name] = {
+                "membership": membership, "membership_digest": kind["membership_digest"],
+                "practice": {e.id: sorted(e.measured_in if rests_on is None else rests_on)
+                             for e in admitted}}
+            names.append(name)
+        by_pair[pair] = {"kinds": sorted(names), "records": list(record["records"]),
+                         "unmade": dict(sorted((record.get("unmade") or {}).items()))}
     return {
         "schema": ENVELOPE_SCHEMA,
         "source": "tests/fixtures/fingerprint/certification.json",
         "membership": list(MEMBERSHIP),
-        "kinds": {name: {"membership": families[name]["membership"],
-                         "membership_digest": families[name]["membership_digest"],
-                         "practice": {e.id: sorted(e.measured_in) for e in admitted}}
-                  for name in measured},
-        "practice": {e.id: measured for e in admitted},
+        "kinds": out_kinds,
+        "practice": {e.id: sorted(n for n, k in out_kinds.items() if e.id in k["practice"])
+                     for e in admitted},
+        "pairs": by_pair,
     }
 
 
-def envelope_json(certification: dict) -> bytes:
+def envelope_json(pairs: dict) -> bytes:
     """`envelope_document` as the packaged bytes."""
-    return (json.dumps(envelope_document(certification), indent=1, sort_keys=True)
-            + "\n").encode()
+    return (json.dumps(envelope_document(pairs), indent=1, sort_keys=True) + "\n").encode()
 
 
 def _value(v):
@@ -189,6 +238,16 @@ class Subject:
     #: reference's value for each fact it pins, the run's for the rest); None: `fingerprint`.
     #: Only the envelope (`kind`) is asked of it; laws and contracts read the run's own facts.
     envelope_fingerprint: object | None = field(default=None, compare=False)
+    #: TRD VER-30 (`reader.rm40_gaps`): the verdict's one answer of `reading.prescribed_flow`
+    #: (the switch and the line; None: not prescribed), asked once by the pipeline of the case
+    #: and the log; `...`: not handed (the pre-run check), asked by `viscosity_used`.
+    prescribed: object = field(default=..., compare=False)
+    #: TRD VER-5.10 as amended (3 Dec 2026, T-REL-REVIEW policy-1): the adapter's answer for the
+    #: run's (fork, version) pair (`forks.SolverVersion.measured`). False, a pair outside the
+    #: measured set (tier 2 or 3): no rule of practice decides, whether or not the envelope was
+    #: asked (a log alone, a case sidecar, an MCP `case_json`). None (not handed, or unread):
+    #: nothing changes.
+    pair_measured: bool | None = field(default=None, compare=False)
 
     @cached_property
     def not_assessed(self) -> str | None:
@@ -207,6 +266,13 @@ class Subject:
         fp = self.envelope_fingerprint if self.envelope_fingerprint is not None \
             else self.fingerprint
         return in_envelope(fp, self.env)
+
+    @property
+    def pair(self):
+        """The (fork, version) pair the run was read as (`CaseConfig.pair`), which the solver
+        lookups take (APL-8); None without a configuration or a reading. Passed through, never
+        inspected here (ARC-14)."""
+        return getattr(self.config, "pair", None)
 
     @property
     def application(self) -> str | None:
@@ -257,11 +323,11 @@ def stops_on_its_own(subject: Subject) -> bool | None:
     `solvers.stops_on_criterion`, under the dictionary `solvers.residual_control_loop` names)."""
     from courant.case import solvers
 
-    app = subject.application
-    loop = solvers.residual_control_loop(app)
+    app, pair = subject.application, subject.pair
+    loop = solvers.residual_control_loop(app, pair=pair)
     if loop is None:
-        return False if app and solvers.stops_on(app) is not None else None
-    return solvers.stops_on_criterion(app, f"{loop}/residualControl")
+        return False if app and solvers.stops_on(app, pair=pair) is not None else None
+    return solvers.stops_on_criterion(app, f"{loop}/residualControl", pair=pair)
 
 
 # ---------------------------------------------------------------- the conditions
@@ -291,13 +357,57 @@ def _laminar_regime(s: Subject) -> Answer:
     return True, "no regime number sets the residual history aside"
 
 
+def viscosity_used(*, config, solver: str | None, case_dir: str | None,
+                   checks: str, prescribed=..., events=()) -> Answer:
+    """`physics.nu`'s own condition: a viscosity the run's equations use. Not on a prescribed
+    flow (TRD VER-30, behind `reader.rm40_gaps`; `reading.prescribed_flow`, the one fact): the
+    solver's own loop then skips the rest of each outer iteration after the phase fraction's
+    advection (interIsoFoam.C:168, `if (pimple.frozenFlow()) { continue; }`), so `UEqn.H`,
+    `pEqn.H` and `turbulence->correct()` (interIsoFoam.C:173, 178 and 183), the only equations a
+    viscosity enters, are not solved, and a viscosity out of range says nothing of the run (the
+    review of T-GATE-READERS-1, major 3: the tutorials' own `nu 0`). The one implementation the
+    decision (`_OWN_CONDITIONS`) and the default path (`policy.held_by_own_condition`) ask.
+    `prescribed`: the verdict's one answer, asked once of the switch and the log by the pipeline
+    and handed here (None: not prescribed); `...` (not handed: the pre-run check) asks it here
+    of the switch and `events`."""
+    why = prescribed
+    if why is ...:
+        from courant.verify.reading import prescribed_flow
+
+        why = prescribed_flow(solver, pair=getattr(config, "pair", None), case_dir=case_dir,
+                              events=events, checks=checks)
+    if why is not None:
+        return False, (f"the flow is prescribed ({why}), so no equation the run solves uses "
+                       "a viscosity")
+    return True, "a viscosity the run's equations use"
+
+
+def _viscosity_used(s: Subject) -> Answer:
+    return viscosity_used(config=s.config, solver=s.solver or s.application, case_dir=s.case_dir,
+                          checks=s.checks, prescribed=s.prescribed, events=s.events)
+
+
+#: TRD VER-30 (T-GATE-READERS-1, requirement (3); the review of 70e0cadd): why an entry marked
+#: `kinds.Entry.advisory_only` (`bounds.phase_fraction_overshoot`, a tolerance chosen from four
+#: runs of one kind of case, no measured rule) never decides. `applies` answers it before
+#: anything else, so the decision lists what it found among the advisories and it decides
+#: nothing, caps nothing (`capped`) and marks no grade, in zone 1, in zone 2 and with the envelope
+#: unreadable (where every other check decides); without the decision the pipeline does not
+#: grade it either. Not one of the former switches (`_OWN_CONDITIONS`, D3).
+ADVISORY_ONLY = ("an advisory with no measured rule (a tolerance chosen from four runs of one "
+                 "kind of case): it is listed and never decides, in any zone, with the envelope "
+                 "read or not")
+
+
 #: The conditions that were switches of their own (D3), by entry id; they act on every run.
+#: `physics.nu`'s (TRD VER-30, `viscosity_used`) acts only behind `reader.rm40_gaps`.
 _OWN_CONDITIONS = {
     "cfl.max@own": _steady_courant,
     "cfl.max@default": _steady_courant,
     "cfl.climbing": _steady_courant,
     "cfl.absurd_at_start": _steady_courant,
     "physics.laminar_unstable": _laminar_regime,
+    "physics.nu": _viscosity_used,
 }
 
 
@@ -314,7 +424,7 @@ def _mass_flux(s: Subject) -> Answer:
     pair), so the law is not established there. An `unknown` fact silences nothing."""
     from courant.case import solvers
 
-    if solvers.advances_a_cloud(s.application):
+    if solvers.advances_a_cloud(s.application, pair=s.pair):
         return False, "a Lagrangian cloud's parcels exchange mass with the flow inside the solver"
     interfaces = s.fact("interfaces")
     if interfaces != UNKNOWN and "cyclicACMI" in interfaces:
@@ -329,19 +439,17 @@ def _energy(s: Subject) -> Answer:
     test is a cloud's heat exchange, a reaction's heat release and a phase change. Each is read
     from what the solver reads: a v2406 cloud or combustion solver (the image's source tree), and
     more than one phase only for a v2406 multiphase solver, which reads its phase list
-    (`fingerprint.MULTIPHASE_SOLVERS`); a `phases` entry another solver never reads moves
-    nothing."""
+    (`solvers.is_multiphase`); a `phases` entry another solver never reads moves nothing."""
     from courant.case import solvers
-    from courant.case.fingerprint import MULTIPHASE_SOLVERS
 
     app = s.application
-    if solvers.advances_a_cloud(app):
+    if solvers.advances_a_cloud(app, pair=s.pair):
         return False, "a Lagrangian cloud exchanges heat with the flow inside the solver"
-    if solvers.releases_reaction_heat(app):
+    if solvers.releases_reaction_heat(app, pair=s.pair):
         return False, "a reaction's heat release enters the energy equation inside the solver"
     phases = s.fact("phases")
     if isinstance(phases, int) and phases > 1 and app and \
-            solvers._base(app) in MULTIPHASE_SOLVERS:
+            solvers.is_multiphase(app, pair=s.pair):
         return False, f"{phases} phases: a phase change the heat balance does not test"
     return True, "no heat source the walls do not carry was read"
 
@@ -420,7 +528,7 @@ def _overconstrained(s: Subject) -> Answer:
     from courant.case import solvers
 
     app = s.application
-    if app and solvers.keeps_volume_flux_solenoidal(app):
+    if app and solvers.keeps_volume_flux_solenoidal(app, pair=s.pair):
         return True, "an incompressible solver"
     why = _supersonic(s)
     if why is not None:
@@ -571,22 +679,47 @@ def _practice(entry: kinds.Entry, s: Subject) -> Answer:
 
 
 def applies(entry: kinds.Entry, s: Subject) -> Answer:
-    """APL-3: whether `entry` may decide on this subject, and why."""
+    """APL-3: whether `entry` may decide on this subject, and why. An entry marked
+    `advisory_only` never may, whatever the subject (`ADVISORY_ONLY`): asked first, before its
+    own condition and the envelope, read or not. A rule of practice never decides on a pair
+    outside the measured set (`Subject.pair_measured` False; VER-5.10 as amended 3 Dec 2026),
+    with the envelope asked or not: where the envelope already keeps it from deciding, its reason
+    is the envelope's, as before; else `PAIR_NOT_MEASURED`."""
+    if entry.advisory_only:
+        return False, ADVISORY_ONLY
     own = _OWN_CONDITIONS.get(entry.id)
     if own is not None:
         ok, why = own(s)
         if not ok:
             return False, why
+    unmeasured = entry.kind == kinds.PRACTICE and getattr(s, "pair_measured", None) is False
     if s.not_assessed is not None:
-        return True, s.not_assessed
+        return (False, PAIR_NOT_MEASURED) if unmeasured else (True, s.not_assessed)
     if entry.kind == kinds.LAW:
         cond = _LAW_CONDITIONS.get(entry.id)
         return cond(s) if cond is not None else (True, "a law: it holds of every sound run")
     if entry.kind == kinds.CONTRACT:
         return _contract(entry, s)
     if entry.kind == kinds.PRACTICE:
-        return _practice(entry, s)
+        ok, why = _practice(entry, s)
+        return (False, PAIR_NOT_MEASURED) if ok and unmeasured else (ok, why)
     return True, "a reader limitation: decides as it did (INV-3)"
+
+
+def capped(entry: kinds.Entry, s: Subject) -> bool:
+    """TRD APL-3 as amended (27 Nov 2026, D5): whether a rule of practice that does not apply
+    here was kept from deciding by the envelope alone, so that what it found caps a provisional
+    accept (VER-5.19) instead of being an advisory only. True only for a practice entry whose own
+    condition holds (VER-13a's steady solve, VER-5b's regime numbers set it aside everywhere, so
+    they cap nothing) on a run whose envelope was asked (a case directory and an envelope file)
+    and which is no measured kind (zone 2; a run in zone 1 has no cap). Never for an entry marked
+    `advisory_only` (`ADVISORY_ONLY`)."""
+    if entry.advisory_only or entry.kind != kinds.PRACTICE or s.not_assessed is not None:
+        return False
+    own = _OWN_CONDITIONS.get(entry.id)
+    if own is not None and not own(s)[0]:
+        return False
+    return s.kind[0] is None
 
 
 def _attached(entry: kinds.Entry) -> kinds.Entry:
@@ -653,11 +786,21 @@ class Decision:
     kept from deciding gives; `membership_source` says whose membership facts it was asked of,
     the run's (`run`) or a binding specification's pinned ones (`specification`, APL-11); and
     `membership_unread` the facts of the matched kind's key that were not read, which matched it
-    as wildcards."""
+    as wildcards.
+
+    `caps` (APL-4 as amended, 27 Nov 2026, D5): the advisories that cap a zone 2 verdict, each a
+    rule of practice the envelope alone kept from deciding (`capped`) whose result would reject
+    inside its measured domain (a finding above INFO, VER-5.4; a result at MAJOR or CRITICAL,
+    VER-5.3), in the order of `advisories`, of which they are a subset. Empty in zone 1, where
+    the envelope was not asked, and on a pair outside the measured set (`deciding`'s
+    `pair_measured` False: tier 2, where VER-5.10 already withholds the accept). The policy turns
+    a provisional accept with any of them into `insufficient`, VER-5.19
+    (`policy.apply_practice`)."""
 
     findings: tuple = ()
     results: tuple = ()
     advisories: tuple[Advisory, ...] = ()
+    caps: tuple[Advisory, ...] = ()
     decided: tuple[Item, ...] = ()
     abstained: tuple[Item, ...] = ()
     fingerprint: object | None = None
@@ -676,11 +819,14 @@ class Decision:
                 "membership_unread": list(self.membership_unread),
                 "decided": [i.to_dict() for i in self.decided],
                 "abstained": [i.to_dict() for i in self.abstained],
-                "advisories": [a.to_dict() for a in self.advisories]}
+                "advisories": [a.to_dict() for a in self.advisories],
+                "caps": [a.to_dict() for a in self.caps]}
 
 
 __all__ = [
     "BY_ID", "ENVELOPE_FILE", "ENVELOPE_SCHEMA", "NOT_ASSESSED_NO_ENVELOPE", "NOT_ASSESSED_VIEW",
-    "REGISTRY", "Advisory", "Decision", "Item", "Subject", "applies", "bar_of", "entry_for",
-    "envelope", "envelope_document", "envelope_json", "in_envelope", "stops_on_its_own",
+    "PAIR_NOT_MEASURED", "REGISTRY", "Advisory", "Decision", "Item", "Subject", "applies",
+    "bar_of", "capped", "entry_for",
+    "envelope", "envelope_document", "envelope_json", "in_envelope", "kind_name",
+    "stops_on_its_own",
 ]

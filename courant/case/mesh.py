@@ -13,12 +13,15 @@ import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from pydantic import BaseModel, ConfigDict
 
 # A case path's kind, never an exception where a directory cannot be searched (T-ZERO-UNLISTABLE).
 from courant.case.reads import is_dir, is_file, kind, may_read
+
+if TYPE_CHECKING:
+    from courant.forks import Pair
 
 
 class MeshQuality(BaseModel):
@@ -436,12 +439,31 @@ def rank_dirs(case: Path) -> list[Path]:
     return sorted(ranks, key=lambda d: int(d.name[len("processor"):]))
 
 
+def collated_dirs(case: Path) -> list[str]:
+    """The names of the case's collated decomposition directories (`_COLLATED`), sorted."""
+    try:
+        return sorted(d.name for d in case.iterdir() if _COLLATED.fullmatch(d.name) and is_dir(d))
+    except OSError:
+        return []
+
+
+def collated_only(case_dir: str | Path) -> str | None:
+    """TRD VER-26: the first collated decomposition directory (`processors<N>/`) of a case that
+    holds one and no rank directory (`rank_dirs`), so the reader would judge it on its root
+    alone; None otherwise. A listing only: no file is read, so the manifest is unchanged."""
+    case = Path(case_dir)
+    found = collated_dirs(case)
+    return found[0] if found and not rank_dirs(case) else None
+
+
 def solver_mesh(case_dir: str | Path, log_text: str | None = None, *,
                 start: float | None = None, region: str | None = None,
-                by_solver: bool = False) -> SolverMesh:
+                by_solver: bool = False, pair: Pair | None) -> SolverMesh:
     """The mesh the solver read, or why it cannot be named: the one rule, for the mesh metrics
     (`solver_polymesh`, VER-7a) and for conformance's mesh items (`courant.spec.as_run`,
-    SPEC-13). `log_text` is the run's log, `start` the time it started from (None: not known).
+    SPEC-13). `log_text` is the run's log, `start` the time it started from (None: not known),
+    `pair` the (fork, version) pair the run was read as, or None (TRD APL-8): the solver lookup
+    `by_solver` asks takes it, as the case reader's does (`_foam_reader.multi_region`).
 
     - A case holding `constant/regionProperties` (a multi-region case reads
       `constant/<region>/polyMesh`, one per region): not named. With `by_solver`
@@ -468,11 +490,7 @@ def solver_mesh(case_dir: str | Path, log_text: str | None = None, *,
     sub = (region,) if region else ()
     ranks = [r for r in rank_dirs(case) if is_dir(r.joinpath("constant", *sub, "polyMesh"))
              or any(is_dir(r.joinpath(n, *sub, "polyMesh")) for n in time_dirs(r))]
-    try:
-        collated = sorted(d.name for d in case.iterdir()
-                          if _COLLATED.fullmatch(d.name) and is_dir(d))
-    except OSError:
-        collated = []
+    collated = collated_dirs(case)
     decomposed = bool(collated) or any(is_dir(r.joinpath("constant", *sub, "polyMesh"))
                                        for r in rank_dirs(case))
     # A regionProperties leaves the mesh not named: under the default whatever the solver (the
@@ -484,7 +502,8 @@ def solver_mesh(case_dir: str | Path, log_text: str | None = None, *,
 
     ran = solver_exec(log_text) if log_text else None
     if region is None and is_file(case / REGION_PROPERTIES) and (
-            not by_solver or not single_region_solver(case, ran.program if ran else None)):
+            not by_solver or not single_region_solver(case, ran.program if ran else None,
+                                                      pair=pair)):
         return SolverMesh(why="a multi-region case (constant/regionProperties): each region reads "
                               "its own constant/<region>/polyMesh, which the reader does not read",
                           decomposed=decomposed)
@@ -545,13 +564,13 @@ def solver_mesh(case_dir: str | Path, log_text: str | None = None, *,
 
 
 def _not_what_the_solver_read(case: Path, log_text: str | None, *,
-                              by_solver: bool = False) -> str | None:
+                              by_solver: bool = False, pair: Pair | None = None) -> str | None:
     """Why `constant/polyMesh` may not be the mesh the metrics should read, or None: the mesh the
     solver read is not that one (`solver_mesh`, the one rule: parallel on either signal,
     multi-region, a time directory carrying its own polyMesh, the start not being known here),
     or the case is decomposed at all. The metrics keep v0.5.0's narrower reading (GATE-13): any
     decomposition leaves them unread, even beside a serial run's own mesh."""
-    found = solver_mesh(case, log_text, by_solver=by_solver)
+    found = solver_mesh(case, log_text, by_solver=by_solver, pair=pair)
     if found.why:
         return found.why
     if found.decomposed:
@@ -561,8 +580,57 @@ def _not_what_the_solver_read(case: Path, log_text: str | None, *,
     return None
 
 
+@dataclass(frozen=True)
+class MeshLimit:
+    """A cost bound `constant/polyMesh` is above (TRD VER-29): `what` is "bytes" (`size` the bytes
+    counted, at least, past `POLYMESH_MAX_BYTES`) or "faces" (`size` the count the owner file's
+    header notes, past `POLYMESH_MAX_FACES`); `limit` is the bound."""
+
+    what: str
+    size: int
+    limit: int
+
+
+def _over_bounds(files: dict) -> MeshLimit | None:
+    """The bound the mesh files `files` ({name: path}, plain or `.gz`) are above, before anything
+    is parsed, or None: their bytes as read (`polymesh_bytes`), then the owner header's face
+    count (a note anyone can write; the faces list's own count is the parse's, `polymesh`). The
+    one test of both: `solver_polymesh` reads no mesh above them, `polymesh_limit` says which.
+    Raises as `polymesh_bytes` does."""
+    import gzip
+
+    size = polymesh_bytes(files.values())
+    if size > POLYMESH_MAX_BYTES:
+        return MeshLimit("bytes", size, POLYMESH_MAX_BYTES)
+    owner = files["owner"]
+    with (gzip.open(owner, "rb") if owner.name.endswith(".gz") else open(owner, "rb")) as fh:
+        m = re.search(rb"nFaces:[ \t]*(\d{1,12})", fh.read(4096))
+    if m and int(m.group(1)) > POLYMESH_MAX_FACES:
+        return MeshLimit("faces", int(m.group(1)), POLYMESH_MAX_FACES)
+    return None
+
+
+def polymesh_limit(case_dir: str) -> MeshLimit | None:
+    """TRD VER-29 (`say.limits`): the cost bound `constant/polyMesh` is above, so its metrics are
+    not computed (`solver_polymesh`), or None: under both, absent, or not sized (outside the
+    roots, a file that cannot be read). Opens the owner file's head only."""
+    from courant.case.polymesh import FILES
+    from courant.case.reads import plain_or_gz, refuse_outside
+
+    d = Path(case_dir) / "constant" / "polyMesh"
+    files = {n: Path(plain_or_gz(str(d / n))) for n in FILES}
+    if not all(is_file(f) for f in files.values()):
+        return None
+    try:
+        for f in files.values():        # MCP-3: sized and read only inside the roots
+            refuse_outside(f)
+        return _over_bounds(files)
+    except Exception:  # noqa: BLE001 - not sized: no limit to name, as no mesh is read
+        return None
+
+
 def solver_polymesh(case_dir: str, *, log_text: str | None = None, wedge: bool = False,
-                    by_solver: bool = False):
+                    by_solver: bool = False, pair: Pair | None = None):
     """`constant/polyMesh` as `courant.case.polymesh` reads it, or None: missing, not the mesh the
     solver read (`_not_what_the_solver_read`), above the cost bounds, binary or malformed, or a
     wedge mesh (read with `wedge`: VER-7d's skewness, which does not need the mesh's geometric
@@ -571,8 +639,6 @@ def solver_polymesh(case_dir: str, *, log_text: str | None = None, wedge: bool =
     Each file is plain or `.gz` (`reads.plain_or_gz`, the one rule: the plain file first), as
     OpenFOAM writes it with `writeCompression on` (T-GZ-CASE C5); a `.gz` is bounded decompressed
     by `polymesh`. Notes each file it read under its own name (VER-14)."""
-    import gzip
-
     from courant.case.polymesh import FILES, read_polymesh_dir
     from courant.case.reads import plain_or_gz, refuse_outside
 
@@ -580,17 +646,12 @@ def solver_polymesh(case_dir: str, *, log_text: str | None = None, wedge: bool =
     d = case / "constant" / "polyMesh"
     files = {n: Path(plain_or_gz(str(d / n))) for n in FILES}
     if not all(is_file(f) for f in files.values()) or _not_what_the_solver_read(
-            case, log_text, by_solver=by_solver):
+            case, log_text, by_solver=by_solver, pair=pair):
         return None
     try:
         for f in files.values():        # MCP-3: sized and read only inside the roots
             refuse_outside(f)
-        if polymesh_bytes(files.values()) > POLYMESH_MAX_BYTES:
-            return None
-        owner = files["owner"]
-        with (gzip.open(owner, "rb") if owner.name.endswith(".gz") else open(owner, "rb")) as fh:
-            m = re.search(rb"nFaces:[ \t]*(\d{1,12})", fh.read(4096))
-        if m and int(m.group(1)) > POLYMESH_MAX_FACES:
+        if _over_bounds(files) is not None:
             return None
         mesh = read_polymesh_dir(d, max_faces=POLYMESH_MAX_FACES)  # notes each file (VER-14)
     except Exception:  # noqa: BLE001 — binary, partial or malformed: no metrics, as no log
@@ -613,7 +674,8 @@ VSMALL = 1.0e-300
 
 def skewness_of_faces_with_area(case_dir: str, quality: "MeshQuality", *,
                                 log_text: str | None = None,
-                                by_solver: bool = False) -> "MeshQuality":
+                                by_solver: bool = False,
+                                pair: Pair | None = None) -> "MeshQuality":
     """`quality` with VER-7d's reading added when it applies, else `quality` itself.
 
     checkMesh reports faces of zero area and a maximum skewness above 4. v2406 computes a zero-
@@ -639,7 +701,8 @@ def skewness_of_faces_with_area(case_dir: str, quality: "MeshQuality", *,
             and quality.n_negative_volume_cells == 0 and quality.source is None):
         return quality
     try:
-        mesh = solver_polymesh(case_dir, log_text=log_text, wedge=True, by_solver=by_solver)
+        mesh = solver_polymesh(case_dir, log_text=log_text, wedge=True, by_solver=by_solver,
+                               pair=pair)
     except Exception:  # noqa: BLE001 — a directory that cannot be searched: v0.5.0's reading
         # `Path.is_file` raises on EACCES (Python 3.11 ignores ENOENT, ENOTDIR, EBADF and ELOOP
         # alone), and `read_mesh_quality`, which never raises, ended `courant verify` and
@@ -686,7 +749,7 @@ def solved_directions(empty):
 
 
 def polymesh_quality(case_dir: str, *, log_text: str | None = None,
-                     by_solver: bool = False) -> "MeshQuality | None":
+                     by_solver: bool = False, pair: Pair | None = None) -> "MeshQuality | None":
     """checkMesh's cell aspect ratio, from `constant/polyMesh` as the solver read it, or None.
 
     The definition is checkMesh's (`primitiveMeshTools::cellClosedness`, called by
@@ -707,7 +770,7 @@ def polymesh_quality(case_dir: str, *, log_text: str | None = None,
 
     from courant.case.polymesh import ROOTVSMALL
 
-    mesh = solver_polymesh(case_dir, log_text=log_text, by_solver=by_solver)
+    mesh = solver_polymesh(case_dir, log_text=log_text, by_solver=by_solver, pair=pair)
     if mesh is None:
         return None
     try:
@@ -803,7 +866,8 @@ def _regions_quality(logs: dict[str, Path]) -> MeshQuality | None:
 
 
 def read_mesh_quality(case_dir: str, *, polymesh: bool = False, log_text: str | None = None,
-                      regions=None, by_solver: bool = False) -> "MeshQuality | None":
+                      regions=None, by_solver: bool = False,
+                      pair: Pair | None = None) -> "MeshQuality | None":
     """Mesh metrics from a checkMesh log already sitting in the case, or None.
 
     With `polymesh`, a case with no checkMesh log gets the aspect ratio computed from its mesh
@@ -832,7 +896,10 @@ def read_mesh_quality(case_dir: str, *, polymesh: bool = False, log_text: str | 
 
     `by_solver` (`case.regions.whole`, `--checks next`, TRD VER-3e): the mesh files are read for
     a case beside a stray `regionProperties` whose log names a single-region solver
-    (`solver_mesh`'s `by_solver`).
+    (`solver_mesh`'s `by_solver`), asked with `pair`, the (fork, version) pair the caller read
+    the run as, or None (TRD APL-8). Every caller in the package names it (the default is for
+    the tests and the frozen scripts; `tests/unit/test_solvers_pair.py`), as do
+    `polymesh_quality`, `solver_polymesh` and `skewness_of_faces_with_area`.
     """
 
     from courant.case.reads import reading
@@ -864,6 +931,6 @@ def read_mesh_quality(case_dir: str, *, polymesh: bool = False, log_text: str | 
         # VER-7d: a zero-area face's skewness is not a measurement. Reads the mesh files (and
         # lists them, VER-14) only for a log that reports zero-area faces above the threshold.
         return skewness_of_faces_with_area(case_dir, quality, log_text=log_text,
-                                           by_solver=by_solver)
-    return polymesh_quality(case_dir, log_text=log_text, by_solver=by_solver) if polymesh \
-        else None
+                                           by_solver=by_solver, pair=pair)
+    return polymesh_quality(case_dir, log_text=log_text, by_solver=by_solver, pair=pair) \
+        if polymesh else None

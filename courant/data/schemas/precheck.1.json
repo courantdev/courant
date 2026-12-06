@@ -1,0 +1,391 @@
+{
+ "$defs": {
+  "ErrorRate": {
+   "additionalProperties": false,
+   "description": "One rate as `about.error_rates` states it: n of `of`, and its 95% interval when known.\nAn interval bound is absent or a finite number, never null, NaN or infinite.",
+   "properties": {
+    "hi": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      }
+     ],
+     "default": null,
+     "title": "Hi"
+    },
+    "lo": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      }
+     ],
+     "default": null,
+     "title": "Lo"
+    },
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "of": {
+     "title": "Of",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n",
+    "of"
+   ],
+   "title": "ErrorRate",
+   "type": "object"
+  },
+  "ErrorRates": {
+   "additionalProperties": false,
+   "description": "`courant.error-rates/1` as `about.error_rates` writes it (GATE-12). An archive is not\ntrusted to hold this shape, and `about.sentences` reads it, so `--check` holds it here.",
+   "properties": {
+    "abstentions": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ErrorRate"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "courant_version": {
+     "title": "Courant Version",
+     "type": "string"
+    },
+    "false_accepts": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ErrorRate"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "false_alarms": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ErrorRate"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "measured": {
+     "title": "Measured",
+     "type": "boolean"
+    },
+    "measured_on": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ErrorRatesSource"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "non_accept_rate_healthy": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ErrorRate"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "non_accept_rate_note": {
+     "title": "Non Accept Rate Note",
+     "type": "string"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    },
+    "schema": {
+     "const": "courant.error-rates/1",
+     "title": "Schema",
+     "type": "string"
+    }
+   },
+   "required": [
+    "schema",
+    "courant_version",
+    "measured",
+    "non_accept_rate_healthy",
+    "non_accept_rate_note"
+   ],
+   "title": "ErrorRates",
+   "type": "object"
+  },
+  "ErrorRatesSource": {
+   "additionalProperties": false,
+   "description": "`about.error_rates()[\"measured_on\"]`: which measured result the rates are read from.",
+   "properties": {
+    "corpus": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Corpus"
+    },
+    "date": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Date"
+    },
+    "policy": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Policy"
+    },
+    "source": {
+     "title": "Source",
+     "type": "string"
+    },
+    "tag": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Tag"
+    },
+    "verifier_version": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Verifier Version"
+    }
+   },
+   "required": [
+    "verifier_version",
+    "tag",
+    "date",
+    "corpus",
+    "policy",
+    "source"
+   ],
+   "title": "ErrorRatesSource",
+   "type": "object"
+  },
+  "PrecheckReason": {
+   "additionalProperties": false,
+   "properties": {
+    "code": {
+     "title": "Code",
+     "type": "string"
+    },
+    "severity": {
+     "title": "Severity",
+     "type": "string"
+    },
+    "summary": {
+     "title": "Summary",
+     "type": "string"
+    }
+   },
+   "required": [
+    "code",
+    "severity",
+    "summary"
+   ],
+   "title": "PrecheckReason",
+   "type": "object"
+  },
+  "PrecheckRow": {
+   "additionalProperties": false,
+   "description": "One run found. `pack` is set exactly when the run was read; `unreadable` exactly when not.",
+   "properties": {
+    "basis": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Basis"
+    },
+    "log": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Log"
+    },
+    "log_note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Log Note"
+    },
+    "pack": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Pack"
+    },
+    "place": {
+     "title": "Place",
+     "type": "string"
+    },
+    "reasons": {
+     "items": {
+      "$ref": "#/$defs/PrecheckReason"
+     },
+     "title": "Reasons",
+     "type": "array"
+    },
+    "rule": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Rule"
+    },
+    "unreadable": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Unreadable"
+    },
+    "verdict": {
+     "enum": [
+      "accept",
+      "reject",
+      "insufficient"
+     ],
+     "title": "Verdict",
+     "type": "string"
+    }
+   },
+   "required": [
+    "place",
+    "verdict",
+    "basis",
+    "rule",
+    "reasons",
+    "pack"
+   ],
+   "title": "PrecheckRow",
+   "type": "object"
+  }
+ },
+ "$id": "urn:courant:precheck:1",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "`courant.precheck/1` (GATE-14).",
+ "properties": {
+  "courant_version": {
+   "title": "Courant Version",
+   "type": "string"
+  },
+  "error_rates": {
+   "$ref": "#/$defs/ErrorRates"
+  },
+  "include_logs": {
+   "title": "Include Logs",
+   "type": "boolean"
+  },
+  "redacted": {
+   "title": "Redacted",
+   "type": "boolean"
+  },
+  "runs": {
+   "items": {
+    "$ref": "#/$defs/PrecheckRow"
+   },
+   "title": "Runs",
+   "type": "array"
+  },
+  "schema": {
+   "const": "courant.precheck/1"
+  }
+ },
+ "required": [
+  "courant_version",
+  "error_rates",
+  "include_logs",
+  "redacted",
+  "runs",
+  "schema"
+ ],
+ "title": "courant.precheck/1",
+ "type": "object"
+}

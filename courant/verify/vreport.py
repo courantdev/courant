@@ -1,4 +1,4 @@
-"""The Validation Report v1: one deterministic HTML file and its Markdown, from evidence (TRD
+"""The Verification Report v1: one deterministic HTML file and its Markdown, from evidence (TRD
 GATE-15).
 
 `load` checks the evidence by its own check and keeps the bytes it checked:
@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
+from courant.cli import exits
 from courant.verify import precheck
 from courant.verify.pack import MANIFEST, REPORT, SPEC, VERDICT
 
@@ -85,8 +86,9 @@ _WORDS = ("accept", "reject", "insufficient")
 
 
 class Refused(Exception):
-    """The evidence is refused: `code` 5 when it fails its own check, 4 when it is not evidence
-    this build reads. `message` is the first difference, one line."""
+    """The evidence is refused: `code` `exits.MISMATCH` when it fails its own check,
+    `exits.UNREADABLE` when it is not evidence this build reads. `message` is the first
+    difference, one line."""
 
     def __init__(self, code: int, message: str):
         super().__init__(message)
@@ -125,7 +127,8 @@ def load(path: str | Path) -> Evidence:
         return _load_pack(p)
     if p.is_file():
         return _load_archive(p)
-    raise Refused(4, f"{p} is neither a pre-check archive nor an evidence pack directory")
+    raise Refused(exits.UNREADABLE,
+                  f"{p} is neither a pre-check archive nor an evidence pack directory")
 
 
 def _load_archive(p: Path) -> Evidence:
@@ -134,9 +137,9 @@ def _load_archive(p: Path) -> Evidence:
     try:
         ok, message, data, digest, doc = precheck.read_checked(p)
     except precheck.ArchiveError as exc:
-        raise Refused(4, str(exc)) from exc
+        raise Refused(exits.UNREADABLE, str(exc)) from exc
     if not ok or doc is None:
-        raise Refused(5, message)
+        raise Refused(exits.MISMATCH, message)
     runs = tuple(
         Run(place=row.place, verdict_word=row.verdict, pack=row.pack, unreadable=row.unreadable,
             verdict=None if row.pack is None
@@ -162,26 +165,28 @@ def _read_once(d: Path, name: str, *, required: bool) -> bytes | None:
         st = p.lstat()
     except FileNotFoundError:
         if required:
-            raise Refused(4, f"{name} is missing: this is not an evidence pack") from None
+            raise Refused(exits.UNREADABLE,
+                          f"{name} is missing: this is not an evidence pack") from None
         return None
     except OSError as exc:
-        raise Refused(4, f"{name} cannot be read ({type(exc).__name__})") from exc
+        raise Refused(exits.UNREADABLE, f"{name} cannot be read ({type(exc).__name__})") from exc
     if stat.S_ISLNK(st.st_mode):
-        raise Refused(4, f"{name} is a symbolic link; a pack's files are read only as themselves")
+        raise Refused(exits.UNREADABLE,
+                      f"{name} is a symbolic link; a pack's files are read only as themselves")
     if not stat.S_ISREG(st.st_mode):
-        raise Refused(4, f"{name} is not a file")
+        raise Refused(exits.UNREADABLE, f"{name} is not a file")
     if st.st_size > precheck.MAX_MEMBER_BYTES:
-        raise Refused(4, f"{name} is larger than {precheck.MAX_MEMBER_BYTES} bytes")
+        raise Refused(exits.UNREADABLE, f"{name} is larger than {precheck.MAX_MEMBER_BYTES} bytes")
     try:
         fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError as exc:
-        raise Refused(4, f"{name} cannot be read ({type(exc).__name__})") from exc
+        raise Refused(exits.UNREADABLE, f"{name} cannot be read ({type(exc).__name__})") from exc
     with os.fdopen(fd, "rb") as fh:
         if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-            raise Refused(4, f"{name} is not a file")
+            raise Refused(exits.UNREADABLE, f"{name} is not a file")
         body = fh.read(precheck.MAX_MEMBER_BYTES + 1)
     if len(body) > precheck.MAX_MEMBER_BYTES:
-        raise Refused(4, f"{name} is larger than {precheck.MAX_MEMBER_BYTES} bytes")
+        raise Refused(exits.UNREADABLE, f"{name} is larger than {precheck.MAX_MEMBER_BYTES} bytes")
     return body
 
 
@@ -200,31 +205,34 @@ def _load_pack(d: Path) -> Evidence:
     except (ValueError, RecursionError):
         raw = None
     if isinstance(raw, dict) and raw.get("schema") == SCHEMA_V1:
-        raise Refused(4, f"{VERDICT} is a {SCHEMA_V1} verdict (--schema 1); the report reads "
-                         "courant.verdict/2: make the pack again without --schema 1")
+        raise Refused(exits.UNREADABLE,
+                      f"{VERDICT} is a {SCHEMA_V1} verdict (--schema 1); the report reads "
+                      "courant.verdict/2: make the pack again without --schema 1")
     tool = raw.get("tool") if isinstance(raw, dict) else None
     made_by = tool.get("version") if isinstance(tool, dict) else None
     if isinstance(made_by, str) and made_by != __version__:
         # A lone pack holds no digest of its own files: another version's renderings are not
         # this build's to hold, so nothing in it could be checked. Refused before any field is
         # read as a verdict (GATE-15, D1).
-        raise Refused(4, f"this build, courant {__version__}, cannot check a pack courant "
-                         f"{made_by} made: report it with courant {made_by}'s courant report, or "
-                         "send a pre-check archive (courant precheck), whose manifest this build "
-                         "checks")
+        raise Refused(exits.UNREADABLE,
+                      f"this build, courant {__version__}, cannot check a pack courant "
+                      f"{made_by} made: report it with courant {made_by}'s courant report, or "
+                      "send a pre-check archive (courant precheck), whose manifest this build "
+                      "checks")
     verdict, problem = precheck._verdict_problem(VERDICT, files[VERDICT])
     if problem:
-        raise Refused(5, problem)
+        raise Refused(exits.MISMATCH, problem)
     version = verdict.tool.version
     if version != __version__:                   # the schema's reading of the same field
-        raise Refused(4, f"this build, courant {__version__}, cannot check a pack courant "
-                         f"{version} made: report it with that version's courant report, or "
-                         "send a pre-check archive (courant precheck)")
+        raise Refused(exits.UNREADABLE,
+                      f"this build, courant {__version__}, cannot check a pack courant "
+                      f"{version} made: report it with that version's courant report, or "
+                      "send a pre-check archive (courant precheck)")
     rates = about.error_rates()
     problem = precheck._pack_problem("", verdict, files, True, rates=rates, version=version,
                                      allow_spec=True)
     if problem:
-        raise Refused(5, problem)
+        raise Refused(exits.MISMATCH, problem)
     digest = hashlib.sha256(precheck.manifest_sha256(files)).hexdigest()
     run = Run(place=verdict.run.id, verdict_word=verdict.verdict, pack="", verdict=verdict,
               unreadable=None)
@@ -363,8 +371,8 @@ def render_html(ev: Evidence) -> str:
 
     out = ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width, initial-scale=1">',
-           "<title>Courant validation report</title>", f"<style>{_css()}</style>", "</head>",
-           "<body>", "<main>", "<h1>Validation report</h1>",
+           "<title>Courant verification report</title>", f"<style>{_css()}</style>", "</head>",
+           "<body>", "<main>", "<h1>Verification report</h1>",
            f'<div class="meta">From {escape(_what(ev))}</div>']
     out.append("<h2>Cover</h2>")
     out.append('<div class="card"><ul>'
@@ -434,7 +442,7 @@ def render_markdown(ev: Evidence) -> str:
     from courant.verify.render import _md_item, _md_name, _shown
     from courant.verify.render import render_markdown as verdict_markdown
 
-    out = ["# Courant validation report", "", "## Cover", "",
+    out = ["# Courant verification report", "", "## Cover", "",
            f"- {_md_item(_counts(ev))}",
            f"- {_md_item(_versions(ev))}",
            f"- Evidence: {_md_name(_what(ev))}.",

@@ -1,4 +1,4 @@
-"""`courant report EVIDENCE`: the Validation Report (TRD GATE-15).
+"""`courant report EVIDENCE`: the Verification Report (TRD GATE-15).
 
 EVIDENCE is a pre-check archive (`courant precheck`) or an evidence pack directory (`courant
 verify --pack`). It is first checked by its own check; evidence that fails is refused and nothing
@@ -19,6 +19,7 @@ from pathlib import Path
 
 import typer
 
+from courant.cli import exits
 from courant.cli.guard import guarded
 
 
@@ -30,7 +31,7 @@ def _inert(text: str) -> str:
     return _one_line(_shown(text))
 
 
-def _refuse(message: str, code: int = 4) -> typer.Exit:
+def _refuse(message: str, code: int = exits.UNREADABLE) -> typer.Exit:
     print(f"courant report: {_inert(message)}", file=sys.stderr)
     return typer.Exit(code)
 
@@ -88,7 +89,7 @@ def report(
     out: str = typer.Option(None, "-o", "--output", help="Write the HTML report here, and its Markdown beside it as FILE.md (default: courant-report-<digest>.html and .md in the working directory)."),
     debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal error instead of one line."),
 ) -> None:
-    """Write the Validation Report of checked evidence: one HTML file and its Markdown. Sends nothing."""
+    """Write the Verification Report of checked evidence: one HTML file and its Markdown. Sends nothing."""
     from courant.verify import vreport
 
     src = Path(evidence)
@@ -111,8 +112,8 @@ def report(
     try:
         ev = vreport.load(src)
     except vreport.Refused as exc:
-        if exc.code == 5:
-            raise _refuse(f"MISMATCH {exc.message}; no report was written", 5) from exc
+        if exc.code == exits.MISMATCH:
+            raise _refuse(f"MISMATCH {exc.message}; no report was written", exits.MISMATCH) from exc
         raise _refuse(f"{exc.message}; no report was written", exc.code) from exc
 
     if target is None:

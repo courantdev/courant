@@ -1,0 +1,74 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : simpleFoam
+Date   : Nov 18 2026
+Time   : 19:06:53
+Host   : c3e40dfb59e3
+PID    : 496
+I/O    : uncollated
+Case   : /tmp/case
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+
+SIMPLE: convergence criteria
+    field p	 tolerance 0.0001
+    field U	 tolerance 0.0001
+    field "(k|omega|epsilon)"	 tolerance 0.0001
+
+Reading field p
+
+Reading field U
+
+Reading/calculating face flux field phi
+
+Selecting incompressible transport model Newtonian
+Selecting turbulence model type RAS
+ExecutionTime = 197.64 s  ClockTime = 198 s
+
+Time = 400
+
+smoothSolver:  Solving for Ux, Initial residual = 0.000373222, Final residual = 2.13007e-05, No Iterations 2
+smoothSolver:  Solving for Uy, Initial residual = 0.00142101, Final residual = 8.27572e-05, No Iterations 2
+smoothSolver:  Solving for Uz, Initial residual = 0.00166401, Final residual = 0.000100754, No Iterations 2
+GAMG:  Solving for p, Initial residual = 0.0131884, Final residual = 0.000408587, No Iterations 2
+time step continuity errors : sum local = 1.06277e-05, global = 7.47045e-07, cumulative = -0.000103338
+smoothSolver:  Solving for epsilon, Initial residual = 0.00287296, Final residual = 0.000160619, No Iterations 1
+smoothSolver:  Solving for k, Initial residual = 0.00207438, Final residual = 0.000167106, No Iterations 1
+ExecutionTime = 198.12 s  ClockTime = 198 s
+
+ensightWrite ensightWrite write: ( epsilon k p U )
+vtkWrite output Time: 400
+    Internal  : "postProcessing/vtkWrite/case_00000400/internal.vtu"
+    Boundary  : "postProcessing/vtkWrite/case_00000400/boundary/ground.vtp"
+    Boundary  : "postProcessing/vtkWrite/case_00000400/boundary/buildings.vtp"
+    volScalarField(epsilon k p)
+    volVectorField(U)
+subset output Time: 400
+    Internal  : "postProcessing/subset/case_00000400/internal.vtu"
+    Boundary  : "postProcessing/subset/case_00000400/boundary/ground.vtp"
+    Boundary  : "postProcessing/subset/case_00000400/boundary/buildings.vtp"
+    volScalarField(p)
+    volVectorField(U)
+    volScalarField->point(p)
+    volVectorField->point(U)
+streamLine streamLines write:
+    seeded 40 particles
+    Tracks:40
+    Total samples:18535
+End
+

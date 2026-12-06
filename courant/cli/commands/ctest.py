@@ -6,6 +6,8 @@ import sys
 
 import typer
 
+from courant.cli import exits
+
 app = typer.Typer(help="The Courant Test: can AI do engineering simulation, and tell when it is wrong?",
                   no_args_is_help=True)
 
@@ -46,7 +48,7 @@ def run(judge: str = typer.Option("courant", help="courant | constant:<VERDICT> 
         if reason is not None:
             print(f"stopped, nothing scored or written: {reason}. Nothing was contacted.",
                   file=sys.stderr)
-            raise typer.Exit(3)
+            raise typer.Exit(exits.STOPPED)
         print(f"courant test run: {contact_notice(provider)}, through the model door; each "
               "task's text is sent", file=sys.stderr)
     try:
@@ -61,7 +63,7 @@ def run(judge: str = typer.Option("courant", help="courant | constant:<VERDICT> 
         print(f"stopped, nothing scored or written: {exc}"
               + (f" (resumes after {until:%Y-%m-%d %H:%M} UTC)" if until is not None else ""),
               file=sys.stderr)
-        raise typer.Exit(3) from None
+        raise typer.Exit(exits.STOPPED) from None
     if out:
         with open(out, "w") as fh:
             fh.write(canonical_json(result))

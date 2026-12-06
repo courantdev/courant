@@ -71,6 +71,13 @@ class ResidualPayload(BaseModel):
     solver_iterations: dict[str, int] = Field(default_factory=dict)
     courant_mean: float | None = None
     courant_max: float | None = None
+    #: TRD VER-30, part 2 (`log.central_courant`): a central solver's Courant number printed
+    #: for a step whose `Time =` the log does not hold (the run stopped, or the log was cut,
+    #: between centralCourantNo.H's print and that line), set aside on the last step the log
+    #: opened (`courant.watcher.parser`, the one rule; T-READERS-2-REAL). Kept apart from
+    #: `courant_max`, so no reader of the series sees it. Never serialised, so every stored event
+    #: keeps its bytes.
+    courant_pre_step: float | None = Field(default=None, exclude=True)
     continuity: ContinuityErrors | None = None
     delta_t: float | None = None
     exec_time: float | None = None                  # cumulative CPU seconds

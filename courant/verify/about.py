@@ -12,11 +12,29 @@ were measured on, and a different version is not given that version's rates. One
 (OPS-10): a development version above the measured release states that release's rates, named as
 that release's, and stays `measured: False`; it adds no key, so the published release's reader of
 `courant.error-rates/1` still reads it.
+
+After the rates, `--about` (text and Markdown) and the HTML footer say how to reach Courant with no
+account (PUB-7): where to report a wrong verdict and what to attach, where to report a security
+problem privately, and where to ask for paid help. One implementation, `reach_sentences`, and only
+routes already published; a route not yet given is `None` and prints nothing. The routes are not
+part of `courant.error-rates/1`, so no pack, archive or verdict carries them.
 """
 
 from __future__ import annotations
 
 SCHEMA = "courant.error-rates/1"
+
+#: The public issue route: the package's issue tracker, held equal to `pyproject.toml`'s
+#: `Issues`. Written here once; the registry's `codes.ASK_FOR_A_PAIR` is this value, so this
+#: module never reads the registry (GATE-20).
+ISSUES = "https://github.com/courantdev/courant/issues"
+#: The contact address, as the pre-check, the installer and SECURITY.md publish it.
+CONTACT = "hello@courant.dev"
+#: The Sprint payment link (PUB-7's paid-help line). Not given yet: `None` prints nothing.
+PAYMENT_LINK: str | None = None
+#: The opt-in notice list for releases and security fixes (PUB-7). Not given yet: `None` prints
+#: nothing.
+NOTICE_LIST: str | None = None
 
 #: RM-21 (the non-accept rate on healthy runs, both forks) has no packaged result yet.
 _NO_RM21 = ("not measured; RRD RM-21 is pre-registered and has no result yet, so the share of "
@@ -127,16 +145,45 @@ def _release_sentences(doc: dict) -> list[str]:
     return out
 
 
+def reach_sentences() -> list[str]:
+    """How to reach Courant with no account (PUB-7), one route each, for every surface. Only
+    published routes; one not given (`PAYMENT_LINK`, `NOTICE_LIST` is `None`) is left out. The
+    pack's files are named by `pack.py`'s own names, the one implementation of what a pack holds
+    (imported here, since `pack.py` imports this module)."""
+    from courant.verify.pack import MANIFEST, REPORT, SPEC, VERDICT
+
+    repo = ISSUES.removesuffix("/issues")
+    out = ["Reaching Courant needs no account.",
+           (f"A wrong verdict: open an issue at {ISSUES} or write to {CONTACT}, attaching the "
+            "evidence pack (`courant verify <case> --pack DIR`) and the output of `courant "
+            f"version`; the pack holds {VERDICT} (the verdict), {REPORT} (its report), "
+            f"{MANIFEST} (each input's path, size and SHA-256) and, when the verdict was judged "
+            f"against a task specification (`--spec`), {SPEC}, that specification byte for "
+            "byte; no case file."),
+           ("A security problem: report it privately, through GitHub's private vulnerability "
+            f"reporting on {repo} (Security, then \"Report a vulnerability\") or to {CONTACT}, "
+            "not in a public issue.")]
+    if NOTICE_LIST:
+        out.append(f"Notices of releases and security fixes, opt-in: {NOTICE_LIST}.")
+    if PAYMENT_LINK:
+        out.append(f"Paid help on your own cases (a Sprint): {PAYMENT_LINK}, or write to "
+                   f"{CONTACT}.")
+    else:
+        out.append(f"Paid help on your own cases: write to {CONTACT}.")
+    return out
+
+
 def render_text(doc: dict | None = None) -> str:
-    return "\n".join(sentences(doc)) + "\n"
+    return "\n".join(sentences(doc)) + "\n\n" + "\n".join(reach_sentences()) + "\n"
 
 
 def render_markdown(doc: dict | None = None) -> str:
-    """For a CI job summary (GATE-7): a heading and one bullet per fact."""
+    """For a CI job summary (GATE-7): a heading and one bullet per fact, then the reach."""
     doc = doc or error_rates()
-    return "### Error rate\n\n" + "\n".join(f"- {s}" for s in sentences(doc)) + "\n"
+    return ("### Error rate\n\n" + "\n".join(f"- {s}" for s in sentences(doc)) + "\n\n"
+            "### Reach\n\n" + "\n".join(f"- {s}" for s in reach_sentences()) + "\n")
 
 
 def footer(doc: dict | None = None) -> str:
-    """The rates as plain text for the HTML report's footer."""
-    return "Error rate. " + " ".join(sentences(doc))
+    """The rates, then the reach, as plain text for the HTML report's footer."""
+    return "Error rate. " + " ".join(sentences(doc)) + " " + " ".join(reach_sentences())

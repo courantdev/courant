@@ -270,7 +270,8 @@ def read_heat(case_dir: str, last: float | None, config, solver: str | None,
     # regionProperties): its solver reads each region's schemes, never system/fvSchemes, so
     # steadiness is the regions' (`_regions_steady`). A stray regionProperties beside a
     # single-region solver is not read.
-    multi = multi_region(case, solver or getattr(config, "solver", None))
+    pair = getattr(config, "pair", None)            # the run's (fork, version), APL-8
+    multi = multi_region(case, solver or getattr(config, "solver", None), pair=pair)
     why = _not_owed(case, config, solver, checks, log_text, multi)
     if why is not None:
         return HeatReading(sentences=(_say(why),))
@@ -282,14 +283,15 @@ def read_heat(case_dir: str, last: float | None, config, solver: str | None,
             f"{REGION_PROPERTIES.replace(os.sep, '/')}, which names the case's regions, could "
             f"not be read whole, so the heat balance is not judged"),))
     regions = [DEFAULT_REGION] if kinds is None else [r for names in kinds.values() for r in names]
+    whf = _wallheatflux(pair, checks)               # whose sources cite wallHeatFlux, ADP-12
     if kinds is None:
         # One region (a solidFoam run among them): refused only where its file reads whole and
         # names an anisotropic transport; a fluid's thermo is not asked to read whole.
-        why = _anisotropic(case, DEFAULT_REGION, strict=False)
+        why = _anisotropic(case, DEFAULT_REGION, strict=False, own=whf)
         if why is not None:
             return HeatReading(sentences=(_say(why),))
     if kinds is not None:
-        why = _regions_steady(case, regions, solver or config.solver, checks)
+        why = _regions_steady(case, regions, solver or config.solver, checks, pair=pair)
         if why is not None:
             return HeatReading(sentences=(_say(why),))
         for region in regions:
@@ -297,13 +299,13 @@ def read_heat(case_dir: str, last: float | None, config, solver: str | None,
             if why is not None:
                 return HeatReading(sentences=(_say(why),))
         for region in kinds.get("solid", ()):
-            why = _anisotropic(case, region)
+            why = _anisotropic(case, region, own=whf)
             if why is not None:
                 return HeatReading(sentences=(_say(why),))
     from courant.verify.checks import REGIONS_WHOLE, enabled
 
     return _judge(case, tables, regions, kinds is not None, last, log_text, checks,
-                  by_solver=enabled(REGIONS_WHOLE, checks))
+                  by_solver=enabled(REGIONS_WHOLE, checks), pair=pair)
 
 
 def _not_owed(case: Path, config, solver, checks, log_text, multi: bool = False) -> str | None:
@@ -332,7 +334,7 @@ def _not_owed(case: Path, config, solver, checks, log_text, multi: bool = False)
 
 
 def _regions_steady(case: Path, regions: list[str], solver: str | None,
-                    checks: str) -> str | None:
+                    checks: str, *, pair) -> str | None:
     """Why a multi-region run is not judged steady, or None. v2406's chtMultiRegion solvers read
     each region's `system/<region>/fvSchemes` and never the case's own (`_foam_reader.
     _ddt_read_whole` refuses it for the same reason). Steady only when the solver that ran is
@@ -341,7 +343,7 @@ def _regions_steady(case: Path, regions: list[str], solver: str | None,
     from courant.case.solvers import is_steady
     from courant.spec import deck
 
-    if not is_steady(solver, checks):
+    if not is_steady(solver, checks, pair=pair):
         return (f"the solver that ran, {solver or 'not named'}, is not a steady one: the heat "
                 f"stored inside the regions may change, and it is not read, so the heat balance "
                 f"is not judged")
@@ -374,9 +376,25 @@ def _regions_steady(case: Path, regions: list[str], solver: str | None,
 #: A solid transport v2406 solves with a tensor conductivity (`thermo.isotropic()` false,
 #: solveSolid.H `taniAlpha()`): constAnIso and its kin, all named `...AnIso`.
 _ANISOTROPIC = re.compile(r"aniso", re.IGNORECASE)
+#: How a sentence names wallHeatFlux in v2406's words, which a v2406 run keeps (`_wallheatflux`).
+_V2406_WALLHEATFLUX = ("v2406's wallHeatFlux", "")
 
 
-def _anisotropic(case: Path, region: str, strict: bool = True) -> str | None:
+def _wallheatflux(pair, checks: str) -> tuple[str, str]:
+    """(how a sentence names wallHeatFlux, what follows the clause): what it writes was read in
+    v2406's sources, so a sentence cites it as v2406's where `forks.v2406_words` keeps v2406's
+    words (the switch off, or a v2406 run); under `text.version_read` on another run it is said
+    to be read in another version's sources, this version's table not read (TRD ADP-12)."""
+    from courant import forks
+    from courant.verify import checks as flags
+
+    if forks.v2406_words(pair, on=flags.enabled(flags.TEXT_VERSION_READ, checks)):
+        return _V2406_WALLHEATFLUX
+    return "wallHeatFlux", f" ({forks.elsewhere()})"
+
+
+def _anisotropic(case: Path, region: str, strict: bool = True,
+                 own: tuple[str, str] = _V2406_WALLHEATFLUX) -> str | None:
     """Why solid `region`'s heat flux rows cannot be taken for the heat it conducted, or None.
     v2406's wallHeatFlux writes a solid's `alpha()*snGrad(he)`, a scalar conductivity; a solid
     whose `thermoType` names an anisotropic transport is solved with a tensor one, so its rows
@@ -396,18 +414,19 @@ def _anisotropic(case: Path, region: str, strict: bool = True) -> str | None:
         text, why, raw = None, f"{rel} could not be read", None
     if not strict and (raw is None or not _ANISOTROPIC.search(raw)):
         return None
+    whf, why_read = own                         # `_wallheatflux`: whose sources say it (ADP-12)
     if text is None:
         return (f"{_q(rel)}, the thermophysical model of solid {_named(region)}, could not be "
                 f"read ({cast(str, why).removeprefix(rel).strip()}): whether its conductivity is a scalar, "
-                f"the one v2406's wallHeatFlux reports, is not known, {tail}")
+                f"the one {whf} reports{why_read}, is not known, {tail}")
     if raw is None:
         return (f"{_q(rel)} names no thermoType the reader reads whole (a directive or a macro, "
                 f"or none): whether the conductivity of solid {_named(region)} is a scalar, the "
-                f"one v2406's wallHeatFlux reports, is not known, {tail}")
+                f"one {whf} reports{why_read}, is not known, {tail}")
     if _ANISOTROPIC.search(raw):
         return (f"{_q(rel)} gives solid {_named(region)} an anisotropic transport: the solver "
-                f"conducts its heat with a tensor conductivity and v2406's wallHeatFlux reports "
-                f"a scalar one, so its rows are not the heat it conducted, {tail}")
+                f"conducts its heat with a tensor conductivity and {whf} reports "
+                f"a scalar one{why_read}, so its rows are not the heat it conducted, {tail}")
     return None
 
 
@@ -454,7 +473,7 @@ def _unsearched(named: str, error: str | None, tail: str) -> str:
 
 
 def _boundary(case: Path, region: str, log_text: str | None,
-              start: float | None, *, by_solver: bool = False
+              start: float | None, *, by_solver: bool = False, pair
               ) -> tuple[tuple | None, list[str], str | None]:
     """(the patches of the mesh the solver read for `region`, every rank's together; the boundary
     files read, relative to the case; None) or (None, those files, why it is not judged). The
@@ -469,7 +488,7 @@ def _boundary(case: Path, region: str, log_text: str | None,
         # regionProperties read its own mesh, as this reader's `multi_region` already decided.
         found = solver_mesh(case, log_text, start=start,
                             region=None if region == DEFAULT_REGION else region,
-                            by_solver=by_solver)
+                            by_solver=by_solver, pair=pair)
     except OSError as exc:                              # a directory listed and not searched
         return None, [], _unsearched(named, exc.strerror, tail)
     if found.unsearchable:      # the same, said by `solver_mesh` since T-ZERO-UNLISTABLE
@@ -504,7 +523,7 @@ def _boundary(case: Path, region: str, log_text: str | None,
 
 def _judge(case: Path, tables, regions: list[str], multi: bool, last: float,
            log_text: str | None = None, checks: str = "default", *,
-           by_solver: bool = False) -> HeatReading:
+           by_solver: bool = False, pair) -> HeatReading:
     from courant.verification._fluid_reader import _COUPLED
     from courant.verification.checks import MassFluxCheck
     from courant.verify import checks as flags
@@ -542,8 +561,9 @@ def _judge(case: Path, tables, regions: list[str], multi: bool, last: float,
             files.setdefault(region, []).append(rel)
             continue
         if not is_table:
-            said.append(_say(f"{_q(rel)} is not in the columns v2406's wallHeatFlux writes "
-                             f"({' '.join(COLUMNS)}), so it was not read"))
+            whf, why_read = _wallheatflux(pair, checks)         # whose sources, ADP-12
+            said.append(_say(f"{_q(rel)} is not in the columns {whf} writes "
+                             f"({' '.join(COLUMNS)}){why_read}, so it was not read"))
             continue
         files.setdefault(region, []).append(rel)
         for patch, values in read_rows.items():
@@ -585,7 +605,8 @@ def _judge(case: Path, tables, regions: list[str], multi: bool, last: float,
                 said.append(_say(f"{_named(region)} wrote no wallHeatFlux table, so its heat "
                                  f"balance is not judged"))
             continue
-        patches, rels, why = _boundary(case, region, log_text, start, by_solver=by_solver)
+        patches, rels, why = _boundary(case, region, log_text, start, by_solver=by_solver,
+                                       pair=pair)
         if why is not None:
             said.append(_say(why))
             continue

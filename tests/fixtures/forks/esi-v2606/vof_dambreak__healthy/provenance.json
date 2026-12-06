@@ -1,0 +1,89 @@
+{
+ "cap_s": 900,
+ "case": "vof_dambreak",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2606-vof-dambreak--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "-v",
+  "<tutorials>:/tutorials:ro",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2606/etc/bashrc 2>/dev/null || true\nexport FOAM_TUTORIALS=/tutorials\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/multiphase/interFoam/laminar/damBreak/damBreak\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.3 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && interFoam > log.interFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:24:42+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "8a7e5abc2c549087bb1cd55d8b944b72e1951d00984691cb5b366186a13d4240",
+  "log.blockMesh.gz": "e5d52cec85f72aae4ac96912d26b51103fbe2cc5af03895e1da4397c7f03ccd1",
+  "log.interFoam.gz": "2128659d1e23be88d267374328734dcbc7c319844a97588374a66e7cf6c7c93f",
+  "log.setFields.gz": "1479c8dba14041e7f40aae34f14c71fed0239acebf5cf7d4e4237a26711d1505"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "id": "sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.created": "2026-06-10T03:30:57.931695+00:00",
+   "org.opencontainers.image.description": "The Ubuntu container image maintained by Canonical\n\nUbuntu is a Debian-based Linux operating system that runs from the desktop to the cloud, to all your internet connected things.\nIt is the world's most popular operating system across public clouds and OpenStack clouds.\nIt is the number one platform for containers; from Docker to Kubernetes to LXD, Ubuntu can run your containers at scale.\nFast, secure and simple, Ubuntu powers millions of PCs worldwide.\n",
+   "org.opencontainers.image.title": "ubuntu",
+   "org.opencontainers.image.version": "26.04"
+  },
+  "lock_name": "openfoam-esi-2606",
+  "os": "linux",
+  "reference": "opencfd/openfoam-run:2606",
+  "repo_digests": [
+   "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "setFields"
+ ],
+ "run": "vof_dambreak__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "interFoam",
+ "solver_version": "v2606",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 2.3,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak",
+ "tutorials": {
+  "clean": true,
+  "commit": "481094fdf34f11ed6d0d603ee59a858a0124236d",
+  "commit_read_from": "git rev-parse HEAD",
+  "in_image": false,
+  "source": "gitlab.com/openfoam/core/openfoam, tag OpenFOAM-v2606, commit 481094fdf34f11ed6d0d603ee59a858a0124236d: its tutorials/ tree, fetched on the box and mounted read-only at /tutorials (--tutorials)",
+  "tree_sha256": "b56fd7c5830823c56e16449bec20b71d235624f3b9893d020d7f0db7ddcaf478"
+ },
+ "version": "esi-v2606"
+}

@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from courant.case.reads import Confinement, OutsideRoot, confined
+from courant.forks import V2406
 from courant.verification._fluid_reader import read_fields, region_files
 from courant.verify import verify_path
 from courant.verify.reading import check_reading
@@ -147,11 +148,12 @@ def test_the_field_reader_reads_none_of_them_and_says_which_exist(tmp_path):
 def test_the_reading_check_is_incomplete_while_region_fields_are_unread():
     """Item (e): on its own it makes the reading incomplete, naming the files."""
     names = ("200/fluid/T", "200/solid/T")
-    got = check_reading(solver="chtMultiRegionSimpleFoam", events=[], regions_unread=names)
+    got = check_reading(solver="chtMultiRegionSimpleFoam", events=[], regions_unread=names,
+                        pair=V2406)
     assert not got.complete
     assert got.missing[-1] == ("the fields the run wrote under its regions, read by no check: "
                                "200/fluid/T, 200/solid/T")
-    without = check_reading(solver="chtMultiRegionSimpleFoam", events=[])
+    without = check_reading(solver="chtMultiRegionSimpleFoam", events=[], pair=V2406)
     assert not any("regions" in m for m in without.missing)
 
 
@@ -167,11 +169,19 @@ def _insufficient_naming_regions(v, unread) -> str:
 
 
 @pytest.mark.parametrize("mode", ["default", "next"])
-def test_a_converged_multi_region_run_is_insufficient_naming_its_region_fields(tmp_path, mode):
+def test_a_converged_multi_region_run_is_insufficient_naming_its_region_fields(tmp_path, mode,
+                                                                                monkeypatch):
     """The committed CHT plate, converged, its fields under `3000/air/` and `3000/plate/`: no
     longer accepted, in either mode; with the region directories removed, accepted as before.
     C4: the energy-flow balance read the open `air` region's phi, T and U (the manifest notes
-    them), so they are not named as unread; the rest are."""
+    them), so they are not named as unread; the rest are. Under `next` with `reader.rm40_gaps`
+    off: with it (VER-30, P-REGION-FIELDS) the regions are read and the plate is accepted
+    (`tests/unit/test_rm40_reader_gaps.py`)."""
+    from courant.verify import checks
+
+    real = checks.enabled
+    monkeypatch.setattr(checks, "enabled", lambda name, m="default": (
+        False if name == checks.READER_RM40_GAPS else real(name, m)))
     case = tmp_path / "cht"
     shutil.copytree(CHT, case)
     v = verify_path(case, checks=mode)
@@ -217,6 +227,7 @@ def _unlisted_solver(case: Path) -> None:
 
 @pytest.mark.parametrize("edit", [_regions_by_include, _unlisted_solver],
                          ids=["regionProperties-include", "unlisted-solver"])
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_multi_region_run_the_configuration_does_not_name_is_still_insufficient(tmp_path,
                                                                                    edit):
     """C1: `CaseConfig.regions` is empty in both cases, so item (e), asking it, was silent. With

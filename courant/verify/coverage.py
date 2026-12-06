@@ -30,7 +30,11 @@ residualControl compares, and it is cited only when its residual is not below th
 (OpenFOAM's test is `residual < tolerance`). Nothing is read from a reason's sentence.
 
 `lines(verdict)` says in plain words what the verdict rests on, for every renderer: it never
-claims more than the decided list.
+claims more than the decided list. A zone 2 verdict a rule of practice capped (VER-5.19, APL-4 as
+amended, D5) says so first, naming each capping finding with its value and its bar as the
+verdict's own `insufficient.practice_unmeasured` reason carries them; the findings stay among the
+advisories and the abstained checks, and the block lists them by code and bar under `caps`
+(`Decision.caps`), absent where nothing capped.
 
 Deterministic: no clock, no network, no model (INV-1).
 """
@@ -178,7 +182,9 @@ def build(decision, reading, *, events, config, checks: str, zero_components=(),
         reading=ReadingBlock(complete=reading.complete, missing=reading.missing,
                              unplaced=reading.unplaced,
                              apart=tuple(ApartField(field=n, family=f)
-                                         for n, f in reading.apart)))
+                                         for n, f in reading.apart)),
+        caps=tuple(CoverageItem(code=c.code, bar=c.bar) for c in caps)
+        if (caps := getattr(decision, "caps", ())) else None)
     return Annotations(reasons=reasons, advisories=advisories, coverage=coverage)
 
 
@@ -192,8 +198,13 @@ def annotate(verdict, annotations: Annotations):
         return r.model_copy(update={"bar": extra.get("bar"), "criterion": extra.get("criterion")})
 
     reasons = tuple(gains(r) for r in verdict.reasons)
+    block = annotations.coverage
+    if block is not None and block.caps is not None and verdict.rule != "VER-5.19":
+        # The caps are listed only on a verdict they capped: beside a reject on a law's or a
+        # contract's evidence, or an insufficient under its own rule, they capped nothing.
+        block = block.model_copy(update={"caps": None})
     return verdict.model_copy(update={"reasons": reasons, "advisories": annotations.advisories,
-                                      "coverage": annotations.coverage})
+                                      "coverage": block})
 
 
 # ---------------------------------------------------------------- plain words
@@ -277,6 +288,16 @@ def headline(verdict) -> str | None:
             return ("Rejected on the evidence above; Courant's own reading of this run was also "
                     f"incomplete ({missing}).")
         return f"Not accepted: Courant did not read this run whole ({missing})."
+    if verdict.rule == "VER-5.19":
+        # D5: the findings that capped it, as the verdict's own insufficient reason names them.
+        from courant.verify.sentences import INSUFFICIENT
+
+        code = INSUFFICIENT["practice_unmeasured"].code
+        found = next((r.value for r in verdict.reasons if r.code == code), None)
+        return (f"Not accepted (VER-5.19): no law or contract that decided rejects it "
+                f"({_n(len(cov.decided), 'check', 'checks')} decided, in zone {cov.zone}); "
+                f"rules of practice not measured on this kind of case found: "
+                f"{found or 'not named'}; see advisories.")
     if not accepted:
         word = "Rejected" if verdict.verdict == "reject" else "Not accepted"
         where = f"in zone {cov.zone}" if cov.zone is not None else cov.not_assessed

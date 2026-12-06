@@ -11,14 +11,18 @@ import math
 import os
 import re
 import stat
+import zlib
 from collections import Counter
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from courant.case import wordre
 from courant.case.config import CaseConfig, LinearSolverSpec, phase_pseudonym, region_pseudonym
 from courant.case.reads import kind as path_kind
-from courant.case.reads import may_read, reading, reason, unknown
+from courant.case.reads import may_read, reading, reason, regular_file, unknown
 from courant.spec.deck import INCLUDE_DIRECTIVES
+
+if TYPE_CHECKING:
+    from courant.forks import Pair
 
 
 def _scalar(v):
@@ -470,18 +474,20 @@ _REGION_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}")
 _REGION_GROUP = re.compile(r"\s*(\w{1,64})\s*\(([^()]*)\)\s*")
 
 
-def multi_region(case_dir: str | os.PathLike[str], solver: str | None) -> bool:
+def multi_region(case_dir: str | os.PathLike[str], solver: str | None, *,
+                 pair: Pair | None) -> bool:
     """Whether a case is read as regions: the solver that ran is one that reads its case as
     regions (`courant.case.solvers.is_multi_region`: chtMultiRegionFoam,
     chtMultiRegionSimpleFoam, chtMultiRegionTwoPhaseEulerFoam, foamMultiRun) and the case holds
     `constant/regionProperties`. The one predicate of which case is read as regions
     (T-MULTI-REGION): the case reader and the heat reader ask it. A single-region solver beside
     a stray `regionProperties` never read it, so its case is read as one region. `solver` is the
-    log's (`solvers.solver_exec`), else `controlDict`'s `application`. (`mesh.solver_mesh` names
-    no mesh beside any `regionProperties`, the conservative side, as the committed tests hold.)"""
+    log's (`solvers.solver_exec`), else `controlDict`'s `application`; `pair` the (fork, version)
+    pair the run was read as, or None (APL-8). (`mesh.solver_mesh` names no mesh beside any
+    `regionProperties`, the conservative side, as the committed tests hold.)"""
     from courant.case.solvers import is_multi_region
 
-    return is_multi_region(solver) and os.path.lexists(
+    return is_multi_region(solver, pair=pair) and os.path.lexists(
         os.path.join(os.fspath(case_dir), REGION_PROPERTIES))
 
 
@@ -510,6 +516,15 @@ def momentum_predictor(case_dir: str | os.PathLike[str], loop: str) -> bool | No
     directive). Noted when read (VER-14); asked only by the reading check (APL-7, under
     `--checks next`), which supplies the default itself (`solvers.MOMENTUM_PREDICTOR_DEFAULT`,
     solutionControl.C's `getOrDefault("momentumPredictor", true)`)."""
+    return loop_switch(case_dir, loop, "momentumPredictor")
+
+
+def loop_switch(case_dir: str | os.PathLike[str], loop: str, keyword: str) -> bool | None:
+    """`system/fvSolution`'s `<loop>/<keyword>` as a `Switch` (`_switch`), the one reader of a
+    solution control's switch: `momentumPredictor` (`momentum_predictor`), and `frozenFlow`
+    (TRD VER-30, the prescribed flow the reading check reads, `reading.prescribed_flow`). None
+    when the file, the dictionary or the entry is not there, or the value is not a switch word;
+    the caller supplies the source's default. Noted when read (VER-14)."""
     from foamlib import FoamFile
 
     path = os.path.join(os.fspath(case_dir), "system", "fvSolution")
@@ -520,10 +535,11 @@ def momentum_predictor(case_dir: str | os.PathLike[str], loop: str) -> bool | No
         _parse(f, path)
     except Exception:  # noqa: BLE001 - unreadable: nothing read
         return None
-    return _switch(_get(f, loop, "momentumPredictor"))
+    return _switch(_get(f, loop, keyword))
 
 
-def single_region_solver(case_dir: str | os.PathLike[str], solver: str | None) -> bool:
+def single_region_solver(case_dir: str | os.PathLike[str], solver: str | None, *,
+                         pair: Pair | None) -> bool:
     """Whether a case beside a `regionProperties` was solved as one region
     (T-MULTI-REGION-2, `case.regions.whole`): the solver (the log's, else `application`) is one
     the gate knows (`solvers.is_known`, v2406's list) and does not read regions
@@ -531,10 +547,11 @@ def single_region_solver(case_dir: str | os.PathLike[str], solver: str | None) -
     from courant.case.solvers import is_known
 
     ran = solver or application(case_dir)
-    return is_known(ran, "next") and not multi_region(case_dir, ran)
+    return is_known(ran, "next", pair=pair) and not multi_region(case_dir, ran, pair=pair)
 
 
-def regions_not_ruled_out(case_dir: str | os.PathLike[str], solver: str | None) -> bool:
+def regions_not_ruled_out(case_dir: str | os.PathLike[str], solver: str | None, *,
+                          pair: Pair | None) -> bool:
     """Whether a case may have been solved as regions: it holds a `regionProperties` and its
     solver (the log's, else `application`) is not a known single-region one
     (`single_region_solver`). A multi-region solver is; so, on the conservative side, is an
@@ -542,7 +559,7 @@ def regions_not_ruled_out(case_dir: str | os.PathLike[str], solver: str | None) 
     specification reader under `--checks next` (`spec.as_run.AsRun.regions`), which passes the
     answer down: nothing else there tests for the file."""
     return os.path.lexists(os.path.join(os.fspath(case_dir), REGION_PROPERTIES)) and (
-        not single_region_solver(case_dir, solver))
+        not single_region_solver(case_dir, solver, pair=pair))
 
 
 def read_region_properties(case_dir: str) -> dict[str, tuple[str, ...]] | None:
@@ -931,7 +948,8 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
                      steady_ddt: bool = False, zero_unlisted: bool = False,
                      regions: bool = False, regions_whole: bool = False,
                      solver: str | None = None, merge_values: bool = False,
-                     compressed: bool = False, patches: bool = False) -> CaseConfig:
+                     compressed: bool = False, patches: bool = False,
+                     pair: Pair | None = None) -> CaseConfig:
     """The case's settings as the checks need them. A value its dictionary writes through a
     directive the reader did not follow is reported in `unread_values` (TRD VER-3b); with
     `directives` (`--checks next`) the dictionary is read as the solver reads it, its includes
@@ -964,7 +982,7 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
     `regions`: the rest of each region as its solver reads it (`_read_region`): its
     `constant/<region>/thermophysicalProperties` (`CaseConfig.region_thermo`,
     `region_equation_of_state`), its correctors (`region_correctors`), the fields its solver
-    must read (`REGION_FIELDS`; one absent is `missing`), and a `0/<region>/` that cannot be
+    must read (`region_fields`; one absent is `missing`), and a `0/<region>/` that cannot be
     listed or searched as `unreadable` without `zero_unlisted`. No region's `residualControl` is
     read: no ESI CHT solver reads one.
 
@@ -984,7 +1002,10 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
     (`".*"`), a patch group (`wall`) and `#includeEtc "caseDicts/setConstraintTypes"` resolved,
     an `empty` patch the file does not name typed `empty`, and a key naming no patch dropped.
     Without it the keys of `boundaryField` are taken for patch names, as v0.7.0 took them (the
-    field-oracle sweep, FO-2)."""
+    field-oracle sweep, FO-2).
+
+    `pair` (TRD APL-8): the (fork, version) pair the caller read the run as, or None; the solver
+    lookups here take it (`multi_region`) and the configuration keeps it (`CaseConfig.pair`)."""
     from foamlib import FoamFile
 
     data: dict = {}
@@ -1026,7 +1047,7 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
     # --- the regions (T-MULTI-REGION, `regions`, under --checks next): only for a solver that
     # reads them (`multi_region`), and only when the file names one; a file that cannot be read
     # whole, or names none, is said, and the case is read as one region, nothing skipped ---
-    if regions and multi_region(case_dir, solver or data.get("solver")):
+    if regions and multi_region(case_dir, solver or data.get("solver"), pair=pair):
         rel = REGION_PROPERTIES.replace(os.sep, "/")
         try:
             kinds = read_region_properties(case_dir)
@@ -1086,7 +1107,7 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
                      case_dir, unreadable=unreadable, missing=missing,
                      zero_unlisted=zero_unlisted,
                      whole=(region_kinds.get(region), ran) if regions_whole else None,
-                     compressed=compressed, patches=patches)
+                     compressed=compressed, patches=patches, pair=pair)
 
     # --- turbulence --- (none at the top level of a multi-region case)
     for rel in (() if multi else TURBULENCE_FILES):
@@ -1148,9 +1169,14 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
         for fname, field in _zero_files(names, compressed):
             fpath = os.path.join(zero, fname)
             if not os.path.isfile(fpath):
-                # Listed, not searchable (mode 644): no file in it can be opened.
-                if zero_unlisted and (why := unknown(fpath)) is not None:
-                    unreadable.setdefault(ZERO_DIR, reason(why))
+                why = unknown(fpath)
+                if why is not None:
+                    # Listed, not searchable (mode 644): no file in it can be opened.
+                    if zero_unlisted:
+                        unreadable.setdefault(ZERO_DIR, reason(why))
+                elif _says_unread():                     # there, and not a file (VER-27)
+                    _not_a_file(fpath, field, boundary, written, unreadable=unreadable,
+                                rel=f"0/{fname}", compressed=compressed)
                 continue
             _boundary_types(fpath, field, boundary, written, unreadable=unreadable,
                             rel=f"0/{fname}")
@@ -1205,7 +1231,8 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
     # `0/` files as the boundary loop above reads them: one that cannot be read is absent.
     tf = _field_file(case_dir, "0/T", compressed) if not multi else None
     if tf is not None:
-        data.update(_held_walls(case_dir, _fixed_values(tf), data.get("gravity")))
+        data.update(_held_walls(case_dir, _fixed_values(tf), data.get("gravity"),
+                                pair=pair))
     p = _uniform_field(case_dir, "0/p", compressed) if not multi else None
     if p is not None:
         data["pressure"] = p                         # the field the solver read wins over pRef
@@ -1229,8 +1256,27 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
     if missing:
         data["missing"] = missing
     config = CaseConfig.from_dict({k: v for k, v in data.items() if v is not None})
-    # Set here and nowhere else: `from_dict` never takes it from a dictionary (TRD VER-13a).
-    return config.model_copy(update={"ddt_read_whole": True}) if ddt_read_whole else config
+    # Set here and nowhere else: `from_dict` never takes either from a dictionary (TRD VER-13a,
+    # APL-8).
+    if pair is not None:
+        config = config.model_copy(update={"pair": pair})
+    if ddt_read_whole:
+        config = config.model_copy(update={"ddt_read_whole": True})
+    return config
+
+
+#: The endings of a backup by name: OpenFOAM's own (`fileName::isBackup`, which its directory
+#: listing skips) and `.orig`, a copy kept by hand (as `courant spec init` lists `0/`).
+_BACKUP_ENDINGS = ("~", ".bak", ".BAK", ".old", ".save", ".orig")
+
+
+def never_a_field(name: str) -> bool:
+    """Whether a `0/` file named `name` is one no solver opens as a field: a dot file
+    (`.DS_Store`, an editor's swap file) or a backup by name (`U~`, `p.orig`, `T.bak`), gzipped
+    or not. A solver opens each field by its own name, so what such a file holds decides nothing
+    it read; VER-5.21 does not rule on one (T-IN-REFUSE's review). The listing still reads it."""
+    name = name.removesuffix(".gz")
+    return name.startswith(".") or name.endswith(_BACKUP_ENDINGS)
 
 
 def _zero_files(names, compressed: bool) -> list[tuple[str, str]]:
@@ -1245,6 +1291,47 @@ def _zero_files(names, compressed: bool) -> list[tuple[str, str]]:
             if not (n.endswith(".gz") and n.removesuffix(".gz") in listed)]
 
 
+def _says_unread() -> bool:
+    """Whether the reader says what 1.0.0 says of a `0/` field that is there and was not read,
+    beyond what 0.8.0 said (TRD VER-27, T-REL-REVIEW reader-1): a `.gz` that does not inflate, and
+    an entry in a field's place that is not a regular file (`_not_a_file`). Under 1.0.0's reading:
+    the guard (`case.foam_guard`, `foamguard.asked`) with the linear foamlib (`case.foam_linear`,
+    `foamlinear.active`), the two switches every caller sets from its one mode
+    (`foamguard.guarded(on, linear=...)`) that 1.0.0 runs together and `--checks 0.8.0` does not
+    (0.8.0 ran the guard alone). So `--checks 0.8.0` passes them over, as 0.8.0 did."""
+    from courant.case import foamguard, foamlinear
+
+    return foamguard.asked() and foamlinear.active()
+
+
+def _not_a_file(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
+                written: dict[str, list] | None = None, *, unreadable: dict[str, str],
+                rel: str, compressed: bool) -> None:
+    """A listed `0/` entry that is not a regular file and whose kind can be told (`reads.kind`),
+    under 1.0.0's reading (`_says_unread`; T-REL-REVIEW reader-1, TRD VER-27). A directory is no
+    field file (`0/include/`, which a field `#include`s; `0/uniform/`) and is passed over. One with a
+    regular `.gz` beside it (with `compressed`) is that field, read from the `.gz` (named
+    `rel + ".gz"`), as OpenFOAM's regular-file test opens it whatever stands at `rel`. Anything else is said in `unreadable[rel]`, by why it cannot be opened (a link
+    loop, a dangling link, a FIFO, a socket, a device): OpenFOAM could not open it either, so the
+    field the run started from is not the one on disk."""
+    if not may_read(fpath):                             # MCP-3: asked before it is looked at
+        return
+    gz = f"{fpath}.gz"
+    if compressed and not fpath.endswith(".gz") and may_read(gz) and os.path.isfile(gz):
+        # OpenFOAM's isFile is a regular-file test: whatever stands at `fpath` (a dangling link,
+        # a FIFO, a directory), it opens the `.gz` (T-REL-REVIEW reader-1's check).
+        _boundary_types(gz, fname, boundary, written, unreadable=unreadable, rel=f"{rel}.gz")
+        return
+    if os.path.isdir(fpath):
+        return
+    try:
+        regular_file(fpath)
+    except OSError as exc:
+        unreadable.setdefault(rel, reason(exc))
+    except ValueError:                  # a path the system cannot take (an embedded NUL)
+        return
+
+
 def _boundary_types(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
                     written: dict[str, list] | None = None, *,
                     unreadable: dict[str, str] | None = None, rel: str = "") -> None:
@@ -1254,10 +1341,16 @@ def _boundary_types(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
     (`case.boundary_patches`), the file's `boundaryField` entries as written, in order, go into
     `written[fname]` for `_by_patch`. Under `case.foam_guard` (`foamguard.asked`, TRD VER-23,
     the guard's review M6) a file foamlib cannot parse (its `FoamFileDecodeError`, or bytes that
-    are not text) is also said: `unreadable[rel]`, as a dictionary that does not parse is
-    (`case.unreadable_dict`), so a `0/T` cut mid-write is not passed over in silence. Nothing
+    are not text), one nested past Python's recursion limit (`RecursionError`) and one that
+    exists and cannot be opened (an `OSError` but `FileNotFoundError`: a file that vanished is
+    absent) are also said: `unreadable[rel]`, as a dictionary that does not parse is
+    (`case.unreadable_dict`; VER-5.21 under `case.unread_dict`), so a `0/T` cut mid-write, or
+    left unreadable, is not passed over in silence (T-FOAMGUARD-2's review; T-IN-REFUSE). Nothing
     else is said here: an error in Courant's own reading after the parse is not the file's.
-    Under the default it adds nothing, as in 0.7.0."""
+    Without the guard it adds nothing, as in 0.7.0. Under 1.0.0's reading (`_says_unread`) a
+    `.gz` that does not inflate (cut mid-write, `EOFError`; corrupt, `zlib.error`) is said as a
+    file that does not parse (T-REL-REVIEW reader-1); `--checks 0.8.0` passes it over, as 0.8.0
+    did."""
     from foamlib import FoamFile, FoamFileDecodeError
 
     from courant.case import foamguard
@@ -1265,11 +1358,21 @@ def _boundary_types(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
     try:
         ff = FoamFile(fpath)
         _parse(ff, fpath)               # VER-14: noted once read, parsed or not
-    except (FoamFileDecodeError, UnicodeDecodeError) as exc:
-        if unreadable is not None and foamguard.asked():    # foamlib's own: it does not parse
+    except (FoamFileDecodeError, UnicodeDecodeError, RecursionError) as exc:
+        if unreadable is not None and foamguard.asked():    # it does not parse
             unreadable.setdefault(rel, _parse_failure(exc))
         return
-    except Exception:  # noqa: BLE001 - not read, as 0.7.0 (OSError: not this rule's to say)
+    except (EOFError, zlib.error) as exc:   # a `.gz` cut or corrupt mid-write (T-REL-REVIEW)
+        if unreadable is not None and _says_unread():
+            unreadable.setdefault(rel, _parse_failure(exc))
+        return
+    except FileNotFoundError:           # gone since it was listed: absent, nothing to say
+        return
+    except OSError as exc:
+        if unreadable is not None and foamguard.asked():    # there, and not opened
+            unreadable.setdefault(rel, reason(exc))
+        return
+    except Exception:  # noqa: BLE001 - not read, as 0.7.0
         return
     try:
         for patch, spec in _subdict_items(ff, "boundaryField"):
@@ -1283,29 +1386,15 @@ def _boundary_types(fpath: str, fname: str, boundary: dict[str, dict[str, str]],
         return
 
 
-#: The fields a region's solver must read at its start time (`MUST_READ`), by the solver and the
-#: region's kind in `regionProperties` (T-MULTI-REGION-2, TRD VER-3e; read in ESI v2412's
-#: sources, a third-party copy, 4 Nov 2026): a fluid's `U` and `p_rgh` (`createFluidFields.H`)
-#: and its thermo's `p` and `T` (`basicThermo::lookupOrConstruct`, MUST_READ), a solid's thermo's
-#: `p` and `T` (`solidThermo::New`). chtMultiRegionTwoPhaseEulerFoam's fluids solve per phase
-#: (`U.air`), so only its solids are listed. A solver or kind not listed: nothing is required.
-REGION_FIELDS: dict[tuple[str, str], tuple[str, ...]] = {
-    **{(s, "fluid"): ("U", "p_rgh", "p", "T")
-       for s in ("chtMultiRegionFoam", "chtMultiRegionSimpleFoam")},
-    **{(s, "solid"): ("p", "T")
-       for s in ("chtMultiRegionFoam", "chtMultiRegionSimpleFoam",
-                 "chtMultiRegionTwoPhaseEulerFoam")},
-}
+def region_fields(solver: str | None, kind: str | None, *,
+                  pair: Pair | None) -> tuple[str, ...]:
+    """The fields a region of `kind` must hold at its start for `solver` (the solver tables'
+    `solvers.region_fields`, asked with the run's (fork, version) pair, APL-8), or () when they
+    say nothing, or have no table for the pair (nothing is then required, as for a solver they do
+    not list)."""
+    from courant.case import solvers
 
-
-def region_fields(solver: str | None, kind: str | None) -> tuple[str, ...]:
-    """The fields `REGION_FIELDS` says a region of `kind` must hold for `solver` (its base name,
-    `solvers._base`), or () when it says nothing."""
-    from courant.case.solvers import _base
-
-    if not solver or not kind:
-        return ()
-    return REGION_FIELDS.get((_base(solver), kind), ())
+    return solvers.region_fields(solver, kind, pair=pair) or ()
 
 
 #: What a thermophysicalProperties sets that the checks read: `mixture/<group>/<key>`.
@@ -1334,19 +1423,15 @@ def _uniform_field(case_dir: str, rel: str, compressed: bool = False) -> float |
     return _uniform(_get(pf, "internalField")) if pf is not None else None
 
 
-#: The dictionary each ESI CHT solver reads a region's correctors from, and the correctors with
-#: their defaults (`readFluidMultiRegionSIMPLEControls.H`, `readSolidMultiRegionSIMPLEControls.H`,
-#: `readFluidMultiRegionPIMPLEControls.H`, `readSolidMultiRegionPIMPLEControls.H`, v2412).
-_REGION_LOOP = {"chtMultiRegionSimpleFoam": "SIMPLE", "chtMultiRegionFoam": "PIMPLE"}
-
-
-def _region_correctors(fv, kind: str | None, solver: str | None) -> dict[str, int]:
+def _region_correctors(fv, kind: str | None, solver: str | None, *,
+                       pair: Pair | None) -> dict[str, int]:
     """A region's correctors as its solver reads them (T-MULTI-REGION-2, the review, M4): from
-    the solver's loop dictionary alone, an unwritten one at its default (`nNonOrthogonalCorrectors`
-    0; a PIMPLE fluid's `nCorrectors` 1). {} for a solver `_REGION_LOOP` does not list."""
-    from courant.case.solvers import _base
+    the solver's loop dictionary alone (`solvers.region_loop`, asked with the run's pair, APL-8),
+    an unwritten one at its default (`nNonOrthogonalCorrectors` 0; a PIMPLE fluid's
+    `nCorrectors` 1). {} for a solver the tables list no loop for."""
+    from courant.case import solvers
 
-    loop = _REGION_LOOP.get(_base(solver)) if solver else None
+    loop = solvers.region_loop(solver, pair=pair)
     if loop is None or kind not in ("fluid", "solid"):
         return {}
     names = {"n_non_orthogonal_correctors": ("nNonOrthogonalCorrectors", 0)}
@@ -1535,7 +1620,8 @@ def _read_region(data: dict, region: str, tag: str, open_file, case_dir: str, *,
                  unreadable: dict[str, str], missing: list[str],
                  zero_unlisted: bool = False,
                  whole: tuple[str | None, str | None] | None = None,
-                 compressed: bool = False, patches: bool = False) -> None:
+                 compressed: bool = False, patches: bool = False,
+                 pair: Pair | None = None) -> None:
     """One region of a multi-region case into `data` (T-MULTI-REGION, `regions`): its
     `system/<region>/fvSchemes` divergence schemes and `system/<region>/fvSolution`
     (`_fv_solution`), each required (`missing` when absent), and the boundary condition types of
@@ -1577,15 +1663,16 @@ def _read_region(data: dict, region: str, tag: str, open_file, case_dir: str, *,
             data.setdefault("linear_solvers", {}).update(
                 {f"{k}@{tag}": s.model_copy(update={"field": f"{k}@{tag}"})
                  for k, s in solvers.items()})
-        correctors = _region_correctors(fv, *whole) if whole is not None else {}
+        correctors = _region_correctors(fv, *whole, pair=pair) if whole is not None else {}
         if correctors:
             data.setdefault("region_correctors", {})[tag] = correctors
     if whole is not None:
         kind, ran = whole
-        # Required where `REGION_FIELDS` knows the solver's region (an ESI CHT solver builds the
+        # Required where `region_fields` knows the solver's region (an ESI CHT solver builds the
         # region's thermo from it); elsewhere (foamMultiRun's `physicalProperties`) read if there.
         _read_region_thermo(data, region, tag, open_file, case_dir,
-                            required=bool(region_fields(ran, kind)), compressed=compressed)
+                            required=bool(region_fields(ran, kind, pair=pair)),
+                            compressed=compressed)
     zero_said = zero_unlisted or whole is not None
     # `0/<region>/` (the review of T-MULTI-REGION, M1): one that is not there is `missing`; one
     # that cannot be searched or listed, or whose files cannot be reached, is `unreadable` under
@@ -1622,6 +1709,9 @@ def _read_region(data: dict, region: str, tag: str, open_file, case_dir: str, *,
         if is_regular:
             _boundary_types(fpath, field, found, written, unreadable=unreadable,
                             rel=f"{rel}{fname}")
+        elif is_regular is False and _says_unread():   # there, and not a file (VER-27)
+            _not_a_file(fpath, field, found, written, unreadable=unreadable,
+                        rel=f"{rel}{fname}", compressed=compressed)
     if written:
         found = _by_patch(case_dir, region, found, written)
     if found:
@@ -1630,7 +1720,7 @@ def _read_region(data: dict, region: str, tag: str, open_file, case_dir: str, *,
     # is `missing`. Only on a listing that could be searched: an entry whose kind cannot be told
     # is said above, not taken for absent.
     if whole is not None and searchable:
-        missing.extend(f"{rel}{name}" for name in region_fields(whole[1], whole[0])
+        missing.extend(f"{rel}{name}" for name in region_fields(whole[1], whole[0], pair=pair)
                        if name not in listed and f"{name}.gz" not in listed)
 
 
@@ -1692,7 +1782,8 @@ def _fixed_values(tf) -> dict[str, list[float]]:
     return out
 
 
-def _held_walls(case_dir: str, fixed: dict[str, list[float]], gravity) -> dict:
+def _held_walls(case_dir: str, fixed: dict[str, list[float]], gravity, *,
+                pair: Pair | None) -> dict:
     """`fixed_temperature_range`, and the boxes of the hottest and coldest held wall faces (TRD
     VER-17). The mesh files are read only for a case with a gravity vector and more than one held
     temperature, through `solver_polymesh` (the mesh the solver read, within the cost bounds).
@@ -1707,7 +1798,7 @@ def _held_walls(case_dir: str, fixed: dict[str, list[float]], gravity) -> dict:
         return out
     from courant.case.mesh import solver_polymesh
 
-    mesh = solver_polymesh(case_dir)
+    mesh = solver_polymesh(case_dir, pair=pair)
     if mesh is None:
         return out
     walls = {p.name: p for p in mesh.boundary if p.type == "wall"}

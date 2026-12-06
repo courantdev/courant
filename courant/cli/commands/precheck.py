@@ -11,6 +11,7 @@ Exit codes:
 - 0 the archive was written (whatever the verdicts), or `--check` found it intact
 - 4 no run was found, an option is refused, or the archive is not a readable zip
 - 5 `--check` found a difference
+- 64 a usage error, no DIR (and no `--check`) included
 """
 
 from __future__ import annotations
@@ -20,14 +21,16 @@ from pathlib import Path
 
 import typer
 
+from courant.cli import exits
 from courant.cli.guard import guarded
+from courant.verify import limit
 
 CONTACT = "hello@courant.dev"
 
 
 def _refuse(message: str) -> typer.Exit:
     print(f"courant precheck: {message}", file=sys.stderr)
-    return typer.Exit(4)
+    return typer.Exit(exits.UNREADABLE)
 
 
 def _inside_a_run(out: Path, runs) -> Path | None:
@@ -58,6 +61,9 @@ def precheck(
     out: str = typer.Option(None, "-o", "--output", help="Write the archive here (default: courant-precheck-<UTC date>-<digest>.zip in the working directory)."),
     include_logs: bool = typer.Option(False, "--include-logs", help="Also add each run's solver log to the archive (not with --redact-paths)."),
     redact_paths: bool = typer.Option(False, "--redact-paths", help="Replace each run's place and name with a label (run-01, ...); the label map is written beside the archive and stays on this machine."),
+    log: str = typer.Option(None, "--log", help="The solver log of the one case directory DIR names, whatever it is called and wherever it is (as on courant verify)."),
+    checks: str = typer.Option("default", "--checks", help="'next' also runs the checks that ship behind this flag for one minor release before they are on by default (GATE-13); every run is found and judged so, and each pack's verdict records it (as on courant verify). '0.8.0' gives 0.8.0's default verdicts (GATE-17)."),
+    timeout: float = typer.Option(limit.DEFAULT_TIMEOUT, "--timeout", min=0, help=limit.help_text() + " Per run; a run stopped at it is a row that says so."),
     jobs: int = typer.Option(1, "--jobs", min=1, help="Verify this many runs at once (default 1). The archive is identical to a serial run."),
     check: str = typer.Option(None, "--check", help="Check a pre-check archive: its manifest, its verdicts and its summary. Exit 5 on any difference."),
     debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal error instead of one line."),
@@ -77,27 +83,48 @@ def precheck(
         # The message can quote the archive's member names and fields: the sender's text, shown
         # inert on one line (SEC070-6).
         print(("OK       " if ok else "MISMATCH ") + _one_line(_shown(message)))
-        raise typer.Exit(0 if ok else 5)
+        raise typer.Exit(exits.OK if ok else exits.MISMATCH)
+    from courant.cli.commands.verify import checks_problem
+
+    problem = checks_problem(checks)                 # GATE-21: as on verify and gate
+    if problem:
+        raise _refuse(problem)
+    if log and include_logs:
+        raise _refuse("--log cannot go with --include-logs: the archive adds the log the case "
+                      "holds, found by itself")
     if include_logs and redact_paths:
         raise _refuse("--include-logs cannot go with --redact-paths: a solver log carries the "
                       "case's absolute path, and Courant does not edit a run's bytes")
-    if not dir:
-        raise _refuse("give a directory of runs, or one run (see --help)")
+    if not dir:                                      # VER-10: a missing argument is a usage error
+        print("courant precheck: give a directory of runs, or one run (see --help)",
+              file=sys.stderr)
+        raise typer.Exit(exits.USAGE)
     import os
 
+    from courant.verify.ingest import InputError, refuse_path
+    from courant.verify.render import _shown
+
+    try:
+        refuse_path(dir)                             # VER-25 (`input.archive`): the default's
+    except InputError as exc:
+        raise _refuse(_shown(str(exc))) from exc
     root = Path(os.path.abspath(dir))                # one archive whatever DIR's spelling
     if not root.exists():
         raise _refuse(f"{dir} does not exist: nothing was judged")
 
-    from courant.verify.batch import runs_under
-    from courant.verify.ingest import InputError
-    from courant.verify.render import _shown
+    from courant.verify.batch import one_case, runs_under
 
     try:
-        runs = runs_under(root)
+        runs = runs_under(root, checks)
     except InputError as exc:                        # a DIR that cannot be read (T-PRECHECK-2 C3)
         raise _refuse(f"{_shown(str(exc))}: nothing was judged, and no archive was written") \
             from exc
+    if log is not None:                              # VER-24: one case's log, as verify --batch
+        try:
+            runs = one_case(root, log)
+        except InputError as exc:
+            raise _refuse(f"{_shown(str(exc))}: nothing was judged, and no archive was "
+                          "written") from exc
     if not runs:                                     # SEC070-12: no run is not a pass
         raise _refuse(f"no run found under {dir}: nothing was judged, and no archive was written")
     if out is not None:
@@ -112,7 +139,8 @@ def precheck(
                        "the working directory")
 
     members, labels, rows = pc.build(root, jobs=jobs, include_logs=include_logs,
-                                     redact=redact_paths, runs=runs)
+                                     redact=redact_paths, runs=runs, log=log, checks=checks,
+                                     timeout=timeout)
 
     print(f"courant precheck: {len(rows)} runs found under {_shown(str(dir))}")
     import json
@@ -166,3 +194,5 @@ def precheck(
         print(f"labels: {label_file} (which label is which run; it stays on this machine and is "
               "not in the archive)")
     print(f"Send the archive to {CONTACT}.")
+    # VER-10: 0 whatever the verdicts in the archive, so its counts are the last line a job reads.
+    print(pc.counts_line([row.model_dump(mode="json") for row in rows]) + ".")

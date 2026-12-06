@@ -170,6 +170,7 @@ def test_a_case_directory_with_no_dictionary_says_so_as_a_bare_log_does(tmp_path
 # ---------------------------------------------------------------- unreachable: unreadable
 @_root_reads_everything
 @pytest.mark.parametrize("mode", [0o000, 0o600], ids=["000", "600"])
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_system_directory_that_cannot_be_searched_is_unreadable_not_absent(tmp_path, mode):
     """`chmod 000 system` (or `600`: listable, not searchable) made every dictionary in it read
     as absent, so the rejected case was accepted with a not-checked list identical to a healthy
@@ -190,6 +191,7 @@ def test_a_system_directory_that_cannot_be_searched_is_unreadable_not_absent(tmp
 
 
 @_root_reads_everything
+@pytest.mark.usefixtures("checks_as_080")
 def test_an_unreadable_dictionary_is_named_by_preflight_as_verify_names_it(tmp_path):
     case = _case(tmp_path)
     with _Mode(case / "system" / "fvSolution", 0o000):
@@ -276,6 +278,7 @@ def test_the_healthy_case_gains_no_sentence(tmp_path):
 @_fifos
 @pytest.mark.parametrize("rel", ["system/controlDict", "system/fvSolution",
                                  "constant/transportProperties"])
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_fifo_dictionary_is_unreadable_and_verify_and_preflight_return(tmp_path, rel):
     case = _case(tmp_path)
     (case / rel).unlink()
@@ -289,6 +292,7 @@ def test_a_fifo_dictionary_is_unreadable_and_verify_and_preflight_return(tmp_pat
 
 @_fifos
 @pytest.mark.parametrize("era", ["0.6.0", "0.7.0"])
+@pytest.mark.usefixtures("checks_as_080")
 def test_a_fifo_field_file_is_a_missing_field_and_verify_returns(tmp_path, era, request):
     """A field file that cannot be read is a missing field (T-MANIFEST-2): the verdict is the one
     the case gives without it, but for the sentence VER-7b adds by default for a field file
@@ -375,6 +379,7 @@ def test_a_fifo_is_never_opened_by_a_reader(tmp_path):
 
 
 @_fifos
+@pytest.mark.usefixtures("checks_as_080")
 def test_the_mcp_tool_returns_on_a_case_with_a_fifo(tmp_path):
     from courant.mcp import tools
 

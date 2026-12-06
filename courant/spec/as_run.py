@@ -102,10 +102,13 @@ import stat
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from courant.case import reads
 from courant.spec import deck
+
+if TYPE_CHECKING:
+    from courant.forks import Pair
 
 #: The line a solver prints when it reads its mesh, at the time it starts from: `Create mesh for
 #: time = <t>` (createMesh.H), `Create mesh <region> for time = <t>` for a named region
@@ -296,9 +299,13 @@ class AsRun:
     def __init__(self, case_dir: str | Path, run: Run | None = None, *, macros: bool = False,
                  by_solver: bool = False, solver: bool = False,
                  turbulence_block: bool = False, whole: bool = False,
-                 compressed: bool = False):
+                 compressed: bool = False, pair: Pair | None = None):
         self.case = Path(case_dir)
         self.run = run
+        #: TRD APL-8: the (fork, version) pair the run was read as (the verdict's, or the
+        #: drafter's reading of its reference), which the solver lookups here take (the regions
+        #: and the mesh, `solver_mesh`); None when unread. Every caller in the package names it.
+        self.pair = pair
         #: `deck.read`'s `macros` (`spec.directives`): a later start time's file read as the
         #: deck reader reads `0/` in the same mode.
         self.macros = macros
@@ -326,7 +333,8 @@ class AsRun:
             from courant.case._foam_reader import regions_not_ruled_out
 
             self.regions = regions_not_ruled_out(self.case,
-                                                 run.executable if run is not None else None)
+                                                 run.executable if run is not None else None,
+                                                 pair=pair)
 
     # ---------------------------------------------------------------- dispatch
     def read(self, item, found: deck.Found, *, rel: float) -> deck.Found:
@@ -752,7 +760,8 @@ class AsRun:
         from courant.case.mesh import POLYMESH_MAX_BYTES, solver_mesh
 
         found = solver_mesh(self.case, self.run.log_text if self.run is not None else None,
-                            start=_number(self.start[0]), by_solver=self.by_solver)
+                            start=_number(self.start[0]), by_solver=self.by_solver,
+                            pair=self.pair)
         if found.why:
             return SolvedMesh(found.where, note=found.why)
         if not found.dirs:

@@ -1,0 +1,202 @@
+{
+ "basis": "validity",
+ "convergence": {
+  "binding_monitor": null,
+  "change_after_stop": null,
+  "change_counts": null,
+  "change_fraction": null,
+  "converged_at_step": null,
+  "enters_verdict": false,
+  "messages": [
+   "At least one field dropped fewer than three orders of magnitude.",
+   "No engineering monitor was found in this case, so convergence of the answer could not be assessed. Residual behaviour is reported below and is not a substitute. The paths searched were: postProcessing."
+  ],
+  "monitors_assessed": 0,
+  "monitors_found": 0,
+  "regime": "transient",
+  "status": "NOT_ASSESSABLE",
+  "steps_total": null,
+  "wasted_core_hours": null,
+  "wasted_fraction": null,
+  "wasted_steps": null,
+  "wasted_wall_clock_s": null
+ },
+ "grade": "C",
+ "next_action": "Suggested, not applied: Lower relaxationFactors (p=0.3, U=0.7)",
+ "not_assessed": [
+  "Mesh quality metrics were not available: no log.checkMesh was found.",
+  "Solution fields were not read: no time directory with fields was found.",
+  "Discretisation error was not quantified: a single mesh was supplied.",
+  "Accuracy against a reference was not assessed: no reference data was supplied.",
+  "Convergence of the answer was not assessed: no engineering monitor (function-object output under postProcessing/) was found.",
+  "Field values physically plausible: no internal fields",
+  "Flow regime matches turbulence modeling: not implemented (Courant derives no length scale for a Reynolds number from the case)",
+  "Global continuity (mass) balance: no continuity data",
+  "Near-wall y+ compatible with wall treatment: not implemented (Courant reads no y+, neither a yPlus field nor the yPlus function object's output)",
+  "Net boundary mass flux ~ 0: no field flux data",
+  "No specification given: conformance to the task was not assessed."
+ ],
+ "probable_causes": [
+  {
+   "code": "NUM.OVER_RELAXATION",
+   "name": "Over-aggressive relaxation factors",
+   "rank": 1
+  },
+  {
+   "code": "BC.TURB_INLET",
+   "name": "Inconsistent turbulence inlet values",
+   "rank": 2
+  }
+ ],
+ "reasons": [
+  {
+   "code": "bounds.turbulence",
+   "input": "log.cavitatingFoam.gz",
+   "kind": "check",
+   "log_offset": null,
+   "method": "check bounds.turbulence (Turbulence quantities not over-clipped)",
+   "severity": "major",
+   "summary": "3525 bounding excursions on ['k'], still clipping late on ['k']",
+   "threshold": null,
+   "value": "3525.0"
+  },
+  {
+   "code": "bounding.k",
+   "input": "log.cavitatingFoam.gz",
+   "kind": "finding",
+   "log_offset": null,
+   "method": "checker bounding",
+   "severity": "warn",
+   "summary": "Field k bounded 3525x: k still being clipped late in the solve (3525 times in total)",
+   "threshold": null,
+   "value": "3525.0"
+  }
+ ],
+ "rule": "VER-5.3",
+ "run": {
+  "fork": "esi",
+  "id": "multiphase--cavitatingFoam--LES--throttle",
+  "inputs": [
+   {
+    "bytes": 1149,
+    "path": "0/U",
+    "sha256": "d529bc33c48e9dcb650f48c206b4ae4870b324392e40e0e6c5735275043fcb43"
+   },
+   {
+    "bytes": 1258,
+    "path": "0/alpha.vapour",
+    "sha256": "e3726cd5fbc9348c84163308ff56b66b61da26641a4c4aa9188854e92242d791"
+   },
+   {
+    "bytes": 1285,
+    "path": "0/k",
+    "sha256": "ee234b7978ca68b96e2ab9bf6db366ade27376a7c26969cebe897e9254989625"
+   },
+   {
+    "bytes": 1268,
+    "path": "0/nut",
+    "sha256": "b891ab0036ff9712d5656203a22927c5ace96a0d7411dbf7494f542d309da83b"
+   },
+   {
+    "bytes": 1231,
+    "path": "0/p",
+    "sha256": "6c0ccbd158a82cb04766bf0be4a66425196aaedf0e30961ff9381013611ad870"
+   },
+   {
+    "bytes": 1223,
+    "path": "0/rho",
+    "sha256": "ac79d06f964ff62633e935ed6b47073ce03f3763fde896bf311021e940fd7379"
+   },
+   {
+    "bytes": 1066,
+    "path": "constant/transportProperties",
+    "sha256": "f6ae5939851329579791bea005f31aeca41370d13aa629e9345bbdca46916708"
+   },
+   {
+    "bytes": 2025,
+    "path": "constant/turbulenceProperties",
+    "sha256": "3796ef89f4f22dfe4d43288064bfc1ff78114072e8dc1f883e643f492874006c"
+   },
+   {
+    "bytes": 142,
+    "path": "log.Allrun.gz",
+    "sha256": "744cce271ef918ceb0d8f5cc97b940e04036f9e8c589c24b56628ff0da1dafa9"
+   },
+   {
+    "bytes": 1039,
+    "path": "log.blockMesh.gz",
+    "sha256": "d1c6884ba60166242e4a3a25f35818b8d6f436f0328cab3e82740f40cd016a11"
+   },
+   {
+    "bytes": 682574,
+    "path": "log.cavitatingFoam.gz",
+    "sha256": "a92705385bb41dba4be0715b0e901d9d6bc7afd14fa043f5cee07dfd6b82aa41"
+   },
+   {
+    "bytes": 836,
+    "path": "log.refineMesh.1.gz",
+    "sha256": "71bc71b795f5064ab4cced20c63f6747ed98b15ac2533c17754395abb8b17736"
+   },
+   {
+    "bytes": 836,
+    "path": "log.refineMesh.2.gz",
+    "sha256": "0815ef8e66dfdccb28994696b0a2065cc87300202dab8a09219e30a5d3f9c06f"
+   },
+   {
+    "bytes": 836,
+    "path": "log.refineMesh.3.gz",
+    "sha256": "5731e514a2e8ca8538c89962e59b9bbb0ba2d2b46bfadad2541b5dcb2c4a69c1"
+   },
+   {
+    "bytes": 635,
+    "path": "log.topoSet.1.gz",
+    "sha256": "11343c9ce2a53962900f8a78ea0f2a1e8eb5e99053416929187e47370baf7f1b"
+   },
+   {
+    "bytes": 638,
+    "path": "log.topoSet.2.gz",
+    "sha256": "aaa559f75c9740b6a56e8404daee941cad1e1ed6ac3395d8a78511e19eee8802"
+   },
+   {
+    "bytes": 638,
+    "path": "log.topoSet.3.gz",
+    "sha256": "a44bb35d6aa87d2a7a4b86ba6ae9d79eab86a3c79005b3375baafa60e7da6814"
+   },
+   {
+    "bytes": 1886,
+    "path": "system/controlDict",
+    "sha256": "78d27d23e2df9e1c852f1d7413dd1653dbb774824a7f21f3f86c2cfa0f446b54"
+   },
+   {
+    "bytes": 1310,
+    "path": "system/fvSchemes",
+    "sha256": "1fc3c938cfcd8194d8753a5a979e4116b955c77e865f3d36e5de625c7dcc92db"
+   },
+   {
+    "bytes": 1877,
+    "path": "system/fvSolution",
+    "sha256": "d6deaece2c6a96a0804562ed5e7051a1887dad6e6fcf83af66fd28295281fe99"
+   }
+  ],
+  "solver": "cavitatingFoam",
+  "solver_version": "v2406",
+  "source": "case_dir"
+ },
+ "schema": "courant.verdict/2",
+ "stats": {
+  "crashes": 0,
+  "divergences": 0,
+  "events": 7934,
+  "findings_by_severity": {
+   "critical": 0,
+   "info": 0,
+   "warn": 1
+  },
+  "residual_steps": 4001
+ },
+ "tool": {
+  "name": "courant",
+  "version": "VERSION"
+ },
+ "verdict": "reject"
+}

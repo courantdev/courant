@@ -12,7 +12,13 @@ description = "Courant: physics acceptance testing for machine-produced simulati
 # The PyPI page. The source is public/README.md here; scripts/export_public.py writes it to the
 # public repository's root as README.md (scripts/claims.py --check holds its numbers).
 readme = "README.md"
-requires-python = ">=3.11"
+# Capped at the newest Python CI tests (TRD PKG-3): every version this allows installs the
+# release lock by hash in CI, gives the same verdict bytes on macOS arm64 and Linux x86_64, and
+# passes the test suite; the classifiers below name the same list. 3.13 and 3.14 install the lock
+# and gave the same bytes on Linux, but neither has run the suite or been measured on macOS, and
+# 3.14's pathlib reports an unreadable path as absent where 3.11 to 3.13 raise. 3.15 also waits
+# on numpy: the locked 2.4.6 has no wheel for it.
+requires-python = ">=3.11,<3.13"
 # The gate is open source (S, 11 Oct 2026, H-LICENSE): Apache-2.0, SPDX expression (PEP 639).
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -22,7 +28,7 @@ authors = [{name = "Courant Labs, Inc."}]
 maintainers = [{name = "Courant", email = "hello@courant.dev"}]
 keywords = ["openfoam", "cfd", "simulation", "verification", "ai-agents", "mcp", "ci"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
@@ -50,6 +56,8 @@ dependencies = [
     # Exactly the foamlib whose parser `courant.case.foamlinear` makes linear (TRD VER-23): its
     # proofs are of 1.7.10's patterns and functions, so on any other the bytes could differ
     # (the guard's review, M7). Raise it only with tests/unit/test_foam_backtracking.py's pins.
+    # Isolated, not relaxed (PKG-14): every install route puts Courant in an environment of its
+    # own (`sh packaging/install.sh --routes`), so a user's own foamlib is never replaced.
     "foamlib==1.7.10",
     # HTTP for the commands whose purpose is a network call (docs/NETWORK.md): `courant update`
     # (github.com) and the model door (openrouter.ai). The checks never import it.

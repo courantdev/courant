@@ -3,7 +3,7 @@
 
     python3 scripts/install_smoke.py [--route pip|pipx|uvx|installer|binary ...] [--version V]
         [--runs 3] [--budget 60] [--step-timeout 600] [--release-base URL] [--out FILE]
-        [--workdir DIR]
+        [--workdir DIR] [--container IMAGE]
     python3 scripts/install_smoke.py --check DIR [--version V]     # the gate: the CI records
 
 Each run of each route starts in a fresh HOME (so fresh pip, pipx and uv caches and install
@@ -28,6 +28,16 @@ the budget; 1 otherwise; 2 on a usage error. A missing tool or an unpublished pl
 failure with its reason, never a skip. `--out` writes courant.install-smoke/1 JSON, after each
 route, so a job killed later keeps what was measured.
 
+`--container IMAGE` (R-INST-2: the Ubuntu 24.04 base image, holding only curl, named by its
+digest as `repository@sha256:...`, since a tag moves) measures each route from a base container
+instead of the runner, for a reader who has none of the runner's tools. Each run
+starts a container from IMAGE and installs curl and its CA certificates in it, then runs the one
+command that provides what the route needs (`PROVIDES`, which `packaging/install.sh --routes`
+prints for the reader, each run as printed less its sudo), none of it timed; then the route's own steps run in it by `docker exec`,
+the same commands as on a runner (the binary's checksum by `sha256sum -c`: the container has no
+Python), and are timed; the container is removed after every run, passed or failed. The record
+names the image and the untimed steps in its `environment`.
+
 `--check DIR` is the gate (G-INSTALL): it measures nothing here, and passes only when DIR holds,
 for each of linux-x86_64 and darwin-arm64, a record written on a GitHub Actions runner for this
 version with every route passed, at least three runs each, under a budget of at most 60 s.
@@ -44,6 +54,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -61,8 +72,21 @@ LATEST_BASE = f"https://github.com/{REPO}/releases/latest/download"
 ROUTES = ("pip", "pipx", "uvx", "installer", "binary")
 #: The tool each route needs on PATH before it starts.
 TOOL = {"pip": "python3", "pipx": "pipx", "uvx": "uvx", "installer": "curl", "binary": "curl"}
-#: The binaries a release publishes and packaging/install.sh installs.
-PUBLISHED_TARGETS = ("linux-x86_64", "linux-arm64", "darwin-arm64")
+#: The binaries a release publishes and packaging/install.sh installs: the release matrix.
+PUBLISHED_TARGETS = ("linux-x86_64", "linux-arm64", "darwin-arm64", "darwin-x86_64")
+#: The one command that provides what each route needs, as root in the base container (R-INST-2),
+#: run there exactly as packaging/install.sh --routes prints it for the reader, less the sudo
+#: before each apt-get (PKG-14). Each apt-get refreshes the package lists itself: a base
+#: container starts with none.
+CURL = "apt-get update && apt-get install -y curl ca-certificates"
+PROVIDES = {"pip": "apt-get update && apt-get install -y python3-venv",
+            "pipx": "apt-get update && apt-get install -y pipx",
+            "uvx": "curl -LsSf https://astral.sh/uv/install.sh | sh",
+            "installer": CURL, "binary": CURL}
+CONTAINER_HOME = "/root"
+CONTAINER_PATH = "/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+#: The steps of a container run that are not part of the route, so not timed.
+UNTIMED = ("container", "curl", "bootstrap", "remove")
 #: The platforms GATE-9 names; the gate needs a CI record of each.
 REQUIRED_TARGETS = ("linux-x86_64", "darwin-arm64")
 MIN_RUNS = 3
@@ -100,6 +124,7 @@ class Step:
     expect_code: int = 0
     expect_text: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
+    timed: bool = True
 
 
 class UsageError(Exception):
@@ -145,8 +170,17 @@ def target() -> str:
     return t
 
 
+def container_target(machine: str | None = None) -> str:
+    """The release asset a Linux container on this machine runs."""
+    t = target_of("Linux", platform.machine() if machine is None else machine)
+    if t not in PUBLISHED_TARGETS:
+        raise ValueError(f"no Courant binary is published for {t} "
+                         f"(published: {', '.join(PUBLISHED_TARGETS)})")
+    return t
+
+
 def plan(route: str, version: str, *, home: Path, release_base: str,
-         tools: dict[str, str]) -> list[Step]:
+         tools: dict[str, str], asset_target: str | None = None) -> list[Step]:
     """The steps of one run of `route`, in order. Relative paths are under `home`, the cwd."""
     version = normalise_version(version)
     pin = f"{DIST}=={version}"
@@ -175,7 +209,7 @@ def plan(route: str, version: str, *, home: Path, release_base: str,
                 Step("version", [local_courant, "version"], 0, (f"courant {version} ",)),
                 ] + demo_verify([local_courant])
     if route == "binary":
-        asset = f"courant-{target()}"
+        asset = f"courant-{asset_target or target()}"
         return [Step("download", [tools["curl"], "-fsSL", "--fail-early",
                                   "-o", asset, f"{base}/{asset}",
                                   "-o", f"{asset}.sha256", f"{base}/{asset}.sha256"]),
@@ -183,6 +217,37 @@ def plan(route: str, version: str, *, home: Path, release_base: str,
                                   asset, f"{asset}.sha256", "--make-executable"])
                 ] + demo_verify([str(home / asset)])
     raise ValueError(f"unknown route {route!r}")
+
+
+def container_plan(route: str, version: str, *, image: str, name: str,
+                   release_base: str) -> tuple[list[Step], Step]:
+    """One run of `route` from a base container: (the steps in order, the removal that follows
+    them whatever happened). The setup and the bootstrap are not timed; the route's steps are
+    `plan`'s, run in the container."""
+    home = Path(CONTAINER_HOME)
+    tools = {"python3": "python3", "pipx": "pipx", "uvx": "uvx", "curl": "curl"}
+    asset = container_target() if route == "binary" else None
+    inner = plan(route, version, home=home, release_base=release_base, tools=tools,
+                 asset_target=asset)
+    if route == "binary":
+        f = f"courant-{asset}"
+        inner = [Step("checksum", ["sh", "-c", f"sha256sum -c {f}.sha256 && chmod +x {f}"])
+                 if s.name == "checksum" else s for s in inner]
+
+    def inside(cmd: str, env: dict[str, str] | None = None) -> list[str]:
+        extra = [a for k, v in sorted((env or {}).items()) for a in ("-e", f"{k}={v}")]
+        return ["docker", "exec", "-w", CONTAINER_HOME, "-e", f"PATH={CONTAINER_PATH}",
+                *extra, name, "sh", "-c", cmd]
+
+    steps = [Step("container", ["docker", "run", "-d", "--rm", "--name", name,
+                                "-e", "DEBIAN_FRONTEND=noninteractive", image,
+                                "sleep", "infinity"], timed=False),
+             Step("curl", inside(CURL), timed=False)]
+    if PROVIDES[route] != CURL:
+        steps.append(Step("bootstrap", inside(PROVIDES[route]), timed=False))
+    steps += [Step(s.name, inside(shlex.join(s.argv), s.env), s.expect_code, s.expect_text)
+              for s in inner]
+    return steps, Step("remove", ["docker", "rm", "-f", name], timed=False)
 
 
 def step_env(home: Path, base: dict[str, str]) -> dict[str, str]:
@@ -236,16 +301,18 @@ def run_step(step: Step, home: Path, env: dict[str, str], timeout: float) -> dic
 
 
 def run_route(route: str, *, version: str, release_base: str, runs: int, budget: float,
-              workdir: Path, step_timeout: float, base_env: dict[str, str]) -> dict:
+              workdir: Path, step_timeout: float, base_env: dict[str, str],
+              container: str | None = None) -> dict:
     res: dict = {"route": route, "runs": []}
-    tool = shutil.which(TOOL[route], path=base_env.get("PATH", ""))
+    need = "docker" if container else TOOL[route]
+    tool = shutil.which(need, path=base_env.get("PATH", ""))
     if tool is None:
-        res.update(passed=False, error=f"{TOOL[route]} is not on PATH", completed_runs=0,
+        res.update(passed=False, error=f"{need} is not on PATH", completed_runs=0,
                    **summarise([]))
         return res
     if route in ("installer", "binary"):
         try:
-            res["target"] = target()
+            res["target"] = container_target() if container else target()
         except ValueError as exc:
             res.update(passed=False, error=str(exc), completed_runs=0, **summarise([]))
             return res
@@ -253,15 +320,26 @@ def run_route(route: str, *, version: str, release_base: str, runs: int, budget:
     for i in range(runs):
         home = Path(tempfile.mkdtemp(prefix=f"{route}-{i + 1}-", dir=workdir))
         env = step_env(home, base_env)
-        steps = plan(route, version, home=home, release_base=release_base, tools=tools)
+        teardown = None
+        if container:
+            steps, teardown = container_plan(
+                route, version, image=container, release_base=release_base,
+                name=f"courant-smoke-{route}-{i + 1}-{os.getpid()}")
+        else:
+            steps = plan(route, version, home=home, release_base=release_base, tools=tools)
         recs = []
-        for step in steps:
-            rec = run_step(step, home, env, step_timeout)
-            recs.append(rec)
-            if not rec["ok"]:
-                break
-        seconds = round(sum(r["seconds"] for r in recs), 3)
-        completed = len(recs) == len(steps) and all(r["ok"] for r in recs)
+        try:
+            for step in steps:
+                rec = run_step(step, home, env, step_timeout)
+                recs.append(rec)
+                if not rec["ok"]:
+                    break
+        finally:
+            done = list(recs)
+            if teardown is not None:         # the container goes, whatever happened
+                recs.append(run_step(teardown, home, env, step_timeout))
+        seconds = round(sum(r["seconds"] for r, s in zip(done, steps) if s.timed), 3)
+        completed = len(done) == len(steps) and all(r["ok"] for r in done)
         run = {"run": i + 1, "home": str(home), "steps": recs, "seconds": seconds,
                "completed": completed, "under_budget": completed and seconds < budget}
         run["passed"] = run["under_budget"]
@@ -382,7 +460,9 @@ def check_records(directory: Path, version: str) -> int:
         if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
             continue
         env = doc.get("environment") or {}
-        t = target_of(str(env.get("os", "")), str(env.get("machine", "")))
+        # a base-container record shows the container's Linux, whatever host ran it
+        t = target_of("Linux" if env.get("container") else str(env.get("os", "")),
+                      str(env.get("machine", "")))
         found.setdefault(t, []).append((str(f.relative_to(directory)),
                                          record_problems(doc, version)))
     if not found:
@@ -421,6 +501,10 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--workdir", type=Path,
                     help="keep every run's HOME under DIR (default: a temporary directory, "
                          "removed at the end)")
+    ap.add_argument("--container", metavar="IMAGE",
+                    help="measure each route from a base container started from IMAGE "
+                         "(R-INST-2: the Ubuntu 24.04 base, by digest), with docker; the "
+                         "setup is not timed")
     ap.add_argument("--check", type=Path, metavar="DIR",
                     help="measure nothing: check the CI records in DIR (the gate)")
     return ap
@@ -469,11 +553,15 @@ def main(argv: list[str] | None = None) -> int:
            "runs_per_route": args.runs, "step_timeout_s": float(args.step_timeout),
            "environment": environment(base_env), "routes": {}, "passed": False,
            "complete": False}
+    if args.container:
+        doc["environment"]["container"] = {"image": args.container,
+                                           "untimed_steps": list(UNTIMED)}
     try:
         for route in routes:
             res = run_route(route, version=version, release_base=release_base, runs=args.runs,
                             budget=args.budget, workdir=workdir,
-                            step_timeout=args.step_timeout, base_env=base_env)
+                            step_timeout=args.step_timeout, base_env=base_env,
+                            container=args.container)
             doc["routes"][route] = res
             _write(args.out, doc)            # what was measured survives a later kill
             print(_line(res, args.budget, args.runs), flush=True)

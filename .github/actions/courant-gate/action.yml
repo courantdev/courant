@@ -1,13 +1,22 @@
 name: courant-gate
 description: >-
-  Verify the simulation runs a repository names with Courant: an independent, deterministic
-  accept, reject or insufficient for each, a per-run job summary, and an evidence pack per run
-  as a workflow artefact. Installs the published binary; the check itself uses no network.
+  Verify simulation runs with Courant: a deterministic accept, reject or insufficient for each
+  run, and its evidence pack.
+branding:
+  icon: activity
+  color: orange
 
-# TRD GATE-7, GATE-8. This file has no logic of its own: each input becomes an environment
-# variable of `courant gate`, which decides everything and is tested without GitHub
-# (tests/unit/test_action.py). Its public home is github.com/courantdev/courant (H-DISTRIBUTION):
+# GATE-7, GATE-8, GATE-25, SEC-8. This file has no logic of its own: each input becomes an
+# environment variable of `courant gate`, which decides everything and is tested without GitHub
+# in courantdev/courant. It has two public homes, and one source:
+#     uses: courantdev/courant-action@v1
 #     uses: courantdev/courant/.github/actions/courant-gate@v<version>
+# In courantdev/courant-action `courant-version` is empty by default, and the install step then
+# installs the release that action's tag was written for; in courantdev/courant it is 'latest'.
+# It asks for no secret and no token. The workflow that uses it needs only
+# `permissions: contents: read` (a composite action cannot declare permissions; its user does).
+# The network is used twice, to install the published binary and to upload the evidence; the
+# check itself uses none.
 
 inputs:
   paths:
@@ -32,6 +41,14 @@ inputs:
     description: The hash the specification was locked at before the run. Required with `spec`.
     required: false
     default: ""
+  log:
+    description: >-
+      The solver log of the one case directory `paths` names, relative to the repository root,
+      whatever it is called (a scheduler's slurm-*.out). courant.toml's `log` does the same. This
+      action always writes packs, so the log must lie inside the case: the pack names it and
+      re-checks with it, and a log outside the case is refused (exit 4).
+    required: false
+    default: ""
   fail-on:
     description: >-
       not-accept (the default) fails on anything but accept. reject lets an insufficient run
@@ -46,7 +63,12 @@ inputs:
     required: false
     default: ""
   courant-version:
-    description: The Courant version to install and to require ('latest' installs the newest).
+    description: >-
+      The Courant release to install, such as 1.0.0, or 'latest' for the newest. A release named
+      here is also required: the check refuses any other `courant`, with `install: false` too.
+      In courantdev/courant-action the default is empty, which installs the release the action's
+      tag or commit was written for and requires none, so `install: false` uses the `courant` on
+      PATH whatever its version; in courantdev/courant's copy it is 'latest'.
     required: false
     default: "latest"
   config:
@@ -63,14 +85,70 @@ inputs:
       repository's own CI installs the checkout).
     required: false
     default: "true"
+  checks:
+    description: >-
+      'default', or 'next', which also runs the checks that ship behind a flag for one minor
+      release before they are on by default; each verdict records which. Empty: the command's
+      default, as on the command line and the MCP server.
+    required: false
+    default: ""
+  timeout:
+    description: >-
+      Seconds to read one run before it is stopped (0: no limit). A run stopped at the limit has
+      no verdict and the check exits 4. Each run's HTML report is drawn after its verdict within
+      a limit of its own, the same number of seconds, so a run can take up to twice the timeout;
+      a report not drawn in time is missing alone, and its verdict stands. Empty: the command's
+      default, as on the command line and the MCP server. A value that is not a number of
+      seconds, 0 or more, is a usage error: the check exits 64 and nothing is judged.
+    required: false
+    default: ""
 
 outputs:
   exit-code:
-    description: "0 the check passes; 1 a run fails it; 4 something could not be judged."
+    description: >-
+      0 the check passes; 1 a run fails it; 4 something could not be judged; 64 an input the
+      command cannot take (a `timeout` that is not a number of seconds, 0 or more).
     value: ${{ steps.gate.outputs.exit-code }}
   packs:
     description: The directory the evidence packs were written to.
     value: ${{ steps.gate.outputs.packs }}
+  artefact:
+    description: >-
+      The name of the workflow artefact this use uploaded: courant-<job>-<six characters>, unique
+      in the workflow run, so a second use in a job or a matrix leg never overwrites it. It holds
+      the evidence packs (packs/), each judged run's HTML report (reports/) and the document
+      (courant-gate.json).
+    value: ${{ steps.gate.outputs.artefact }}
+  document:
+    description: >-
+      The path of the gate's document, courant.gate/1 (JSON): the counts and each run's verdict,
+      tier and zone. Empty when nothing could be judged at all. This output and the counts below
+      are written by `courant gate` itself, from Courant 1.0.0: under an older `courant-version`
+      they are empty.
+    value: ${{ steps.gate.outputs.document }}
+  accept:
+    description: The number of runs accepted.
+    value: ${{ steps.gate.outputs.accept }}
+  reject:
+    description: The number of runs rejected.
+    value: ${{ steps.gate.outputs.reject }}
+  insufficient:
+    description: >-
+      The number of runs judged insufficient, apart from those counted in insufficient-tier2. A
+      tier 2 run (a version Courant reads and has not measured) that is insufficient for another
+      reason (a log cut short, no residuals) is counted here.
+    value: ${{ steps.gate.outputs.insufficient }}
+  insufficient-tier2:
+    description: >-
+      The number of runs insufficient only because Courant reads their OpenFOAM version and has
+      not measured it (tier 2, insufficient.unsupported_version): nothing found, not measured.
+    value: ${{ steps.gate.outputs.insufficient-tier2 }}
+  unjudged:
+    description: The number of runs that could not be judged (no output, unreadable, stopped).
+    value: ${{ steps.gate.outputs.unjudged }}
+  total:
+    description: The number of runs named.
+    value: ${{ steps.gate.outputs.total }}
 
 runs:
   using: composite
@@ -84,12 +162,17 @@ runs:
         # (security review 0.7.0, SEC070-2).
         COURANT_REQUIRE_SIGNATURE: "1"
       # The one step that uses the network for Courant: the installer from this action's own
-      # repository and ref (packaging/install.sh) downloads the binary from the releases of
-      # github.com/courantdev/courant and checks it against the release's SHA256SUMS, and that
-      # file's Ed25519 signature (python3 with cryptography, or OpenSSL 3; GitHub's Linux
-      # runners have OpenSSL 3), before making it executable.
+      # repository and ref downloads the binary from the releases of github.com/courantdev/courant
+      # and checks it against the release's SHA256SUMS, and that file's Ed25519 signature
+      # (python3 with cryptography, or OpenSSL 3; GitHub's Linux runners have OpenSSL 3), before
+      # making it executable. In courantdev/courant-action the installer sits beside this file;
+      # in courantdev/courant it is packaging/install.sh. Both are the same script.
       run: |
-        sh "$GITHUB_ACTION_PATH/../../../packaging/install.sh"
+        if [ -f "$GITHUB_ACTION_PATH/install.sh" ]; then
+          sh "$GITHUB_ACTION_PATH/install.sh"
+        else
+          sh "$GITHUB_ACTION_PATH/../../../packaging/install.sh"
+        fi
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
     - name: Verify
@@ -101,16 +184,33 @@ runs:
         COURANT_GATE_OUTPUTS: ${{ inputs.outputs }}
         COURANT_GATE_SPEC: ${{ inputs.spec }}
         COURANT_GATE_SPEC_SHA256: ${{ inputs.spec-sha256 }}
+        COURANT_GATE_LOG: ${{ inputs.log }}
         COURANT_GATE_FAIL_ON: ${{ inputs.fail-on }}
         COURANT_GATE_PACK_STORE: ${{ inputs.pack-store }}
         COURANT_GATE_COURANT_VERSION: ${{ inputs.courant-version }}
         COURANT_GATE_CONFIG: ${{ inputs.config }}
-        COURANT_GATE_PACKS_DIR: ${{ runner.temp }}/courant-packs
+        COURANT_GATE_CHECKS: ${{ inputs.checks }}
+        COURANT_GATE_TIMEOUT: ${{ inputs.timeout }}
+      # This use's own directory under the runner's temporary one, named as its artefact
+      # (GATE-25): the packs, each judged run's HTML report and the gate's document,
+      # courant.gate/1, go there, so a second use in the job, a matrix leg or a re-run never
+      # overwrites or collides with this one. stdout (the step's log) and the job summary get the
+      # Markdown; `--annotate` adds an annotation for each run that fails the check.
       # A `courant` that cannot start (a missing dependency) exits 1 from Python, which would
-      # read as "a run fails the check"; it is 4, nothing was judged.
+      # read as "a run fails the check"; it is 4, nothing was judged. The command appends the
+      # counts and the document's path to the step's outputs itself, so a `courant` that does not
+      # know these variables leaves them empty, not wrong; this script adds the code, the packs
+      # and the artefact's name.
       run: |
         set +e
+        dir=$(mktemp -d "$RUNNER_TEMP/courant-$GITHUB_JOB-XXXXXX") || exit 1
+        echo "artefact=${dir##*/}" >> "$GITHUB_OUTPUT"
+        export COURANT_GATE_PACKS_DIR="$dir/packs"
+        export COURANT_GATE_HTML="$dir/reports"
+        export COURANT_GATE_DOCUMENT="$dir/courant-gate.json"
         export COURANT_GATE_SUMMARY="$GITHUB_STEP_SUMMARY"
+        export COURANT_GATE_GITHUB_OUTPUT="$GITHUB_OUTPUT"
+        export COURANT_GATE_ANNOTATE=1
         if courant version >/dev/null; then
           courant gate
           code=$?
@@ -122,12 +222,14 @@ runs:
         echo "packs=$COURANT_GATE_PACKS_DIR" >> "$GITHUB_OUTPUT"
         exit 0
 
+    # The other step that uses the network: this use's directory, uploaded under its own name
+    # (GATE-25). No token is passed; upload-artifact uses the runner's own.
     - name: Keep the evidence packs
-      if: always()
+      if: always() && steps.gate.outputs.artefact != ''
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: courant-evidence-packs
-        path: ${{ runner.temp }}/courant-packs
+        name: ${{ steps.gate.outputs.artefact }}
+        path: ${{ runner.temp }}/${{ steps.gate.outputs.artefact }}
         if-no-files-found: ignore
 
     - name: Fail the check
@@ -136,5 +238,5 @@ runs:
       env:
         CODE: ${{ steps.gate.outputs.exit-code }}
       run: |
-        echo "courant gate exited $CODE (1: a run fails the check; 4: something could not be judged). See the job summary."
+        echo "courant gate exited $CODE (1: a run fails the check; 4: something could not be judged; 64: an input the command cannot take). See the job summary."
         exit "${CODE:-4}"

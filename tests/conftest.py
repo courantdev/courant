@@ -35,6 +35,43 @@ NEXT_070_TAGGED_070 = frozenset({
     "log.post_process", "monitors.per_patch", "silentbench.executed.verdict_end"})
 
 
+#: The names 1.0.0 promoted that 0.8.0 shipped behind `--checks next` tagged "0.8.0"; every other
+#: name 1.0.0 promoted was added behind it for 1.0.0, tagged "1.0.0" (`checks_as_080`).
+NEXT_080_TAGGED_080 = frozenset({
+    "decide.applicability", "verdict.coverage", "version.unread", "version.banner_depth",
+    "case.foam_linear"})
+#: The names 1.0.0 keeps behind the flag that 0.8.0 tagged "0.8.0" (re-tagged "1.0.0" at 1.0.0).
+NEXT_080_RETAGGED = frozenset({"spec.baseline"})
+
+
+@pytest.fixture
+def checks_as_080(monkeypatch):
+    """0.8.0's default, for a test of the behaviour a name promoted at 1.0.0 had switched off
+    (GATE-13, GATE-17), as `checks_as_070` is for 0.8.0's promotions.
+
+    1.0.0 turned on by default the 14 names TRD GATE-17 lists (`courant.verify.checks.PROMOTED`,
+    tagged "1.0.0"). Each code path still asks `enabled` and still has its off branch; the tests
+    of that branch, and the tests of another behaviour written against 0.8.0's default, run with
+    those names put back in `NEXT` with the tag 0.8.0 gave them ("0.8.0", or "1.0.0" for a name
+    added behind the flag after 0.8.0) and `PROMOTED` as 0.8.0 had it
+    (`tests/unit/test_default_1_0.py` holds that `--checks 0.8.0`, the product's own mode, is
+    0.8.0's default byte for byte). The six names 1.0.0 keeps behind the flag stay there."""
+    apply_checks_as_080(monkeypatch)
+
+
+def apply_checks_as_080(monkeypatch) -> None:
+    """`checks_as_080`'s patch, for a fixture of a wider scope (`pytest.MonkeyPatch.context()`)."""
+    from courant.verify import checks
+
+    back = {name: ("0.8.0" if name in NEXT_080_TAGGED_080 else "1.0.0")
+            for name, v in checks.PROMOTED.items() if v == "1.0.0"}
+    kept = {name: ("0.8.0" if name in NEXT_080_RETAGGED else v)
+            for name, v in checks.NEXT.items()}
+    monkeypatch.setattr(checks, "NEXT", {**back, **kept})
+    monkeypatch.setattr(checks, "PROMOTED",
+                        {name: v for name, v in checks.PROMOTED.items() if v != "1.0.0"})
+
+
 @pytest.fixture
 def checks_as_070(monkeypatch):
     """0.7.x's default, for a test of the behaviour a name promoted at 0.8.0 had switched off
@@ -55,9 +92,12 @@ def checks_as_070(monkeypatch):
 
 
 def apply_checks_as_070(monkeypatch) -> None:
-    """`checks_as_070`'s patch, for a fixture of a wider scope (`pytest.MonkeyPatch.context()`)."""
+    """`checks_as_070`'s patch, for a fixture of a wider scope (`pytest.MonkeyPatch.context()`):
+    on top of `checks_as_080`'s, so the names 1.0.0 promoted are off too, as they were in 0.7.x,
+    where each was off or did not exist."""
     from courant.verify import checks
 
+    apply_checks_as_080(monkeypatch)
     back = {name: ("0.7.0" if name in NEXT_070_TAGGED_070 else "0.8.0")
             for name, v in checks.PROMOTED.items() if v == "0.8.0"}
     monkeypatch.setattr(checks, "NEXT", {**back, **checks.NEXT})
@@ -155,9 +195,42 @@ def without_version_unread(monkeypatch):
     Foundation-shaped log cannot take an ESI banner either: a read version 11 is outside the
     measured set (VER-5.10). VER-5.18 itself is tested in `tests/unit/test_banner_depth.py` and
     `tests/unit/test_banner_readers.py` (a search for `without_version_unread` lists each test
+    marked). `solvers.by_pair` (T-VER-TABLES, APL-8) is held off with it for the same reason: on a
+    log whose version is not read the tables answer "not known", so the same accept becomes
+    `insufficient` there too, by design (tested in `tests/unit/test_tables_by_pair.py`)."""
+    from courant.verify import checks
+
+    real = checks.enabled
+    off = {checks.VERSION_UNREAD, checks.SOLVERS_BY_PAIR}
+    monkeypatch.setattr(checks, "enabled", lambda name, mode="default": (
+        False if name in off else real(name, mode)))
+
+
+@pytest.fixture
+def without_rm40_gaps(monkeypatch):
+    """`--checks next` with `reader.rm40_gaps` (TRD VER-30, P-REGION-FIELDS) off, for a test of
+    another behaviour on the CHT plate with its `3000/<region>/` directories removed (so that the
+    regions' dictionaries, not their fields, decide): under the switch a region
+    `constant/regionProperties` names with no directory at the time read is not read whole, and
+    the run is insufficient, by design (the review of T-GATE-READERS-1, major 4;
+    `tests/unit/test_rm40_reader_gaps.py`; a search for `without_rm40_gaps` lists each test
     marked)."""
     from courant.verify import checks
 
     real = checks.enabled
     monkeypatch.setattr(checks, "enabled", lambda name, mode="default": (
-        False if name == checks.VERSION_UNREAD else real(name, mode)))
+        False if name == checks.READER_RM40_GAPS else real(name, mode)))
+
+
+@pytest.fixture
+def without_central_courant(monkeypatch):
+    """`--checks next` with `log.central_courant` (TRD VER-30, part 2, P-LOG-SECTIONS) off, for a
+    0.8.0 pin of the limit the switch closes (rhoCentralFoam's Courant line not read; a utility's
+    `Time = 0` opening the solver's series): under the switch the line is read and the sections
+    are closed, by design (`tests/unit/test_rm40_rejudged.py`; a search for
+    `without_central_courant` lists each test marked)."""
+    from courant.verify import checks
+
+    real = checks.enabled
+    monkeypatch.setattr(checks, "enabled", lambda name, mode="default": (
+        False if name == checks.LOG_CENTRAL_COURANT else real(name, mode)))

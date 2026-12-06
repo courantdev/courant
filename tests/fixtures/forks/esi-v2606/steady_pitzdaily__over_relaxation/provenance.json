@@ -1,0 +1,96 @@
+{
+ "cap_s": 900,
+ "case": "steady_pitzdaily",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2606-steady-pitzdaily--over-relaxation",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "-v",
+  "<tutorials>:/tutorials:ro",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2606/etc/bashrc 2>/dev/null || true\nexport FOAM_TUTORIALS=/tutorials\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/simpleFoam/pitzDaily\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 300 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 300 system/controlDict > /dev/null\nfoamDictionary -entry 'relaxationFactors/equations/U' -set '1.0' system/fvSolution > /dev/null\nfoamDictionary -entry 'relaxationFactors/equations/\".*\"' -set '1.0' system/fvSolution > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && simpleFoam > log.simpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T11:24:38+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'relaxationFactors/equations/U' -set '1.0' system/fvSolution > /dev/null",
+   "foamDictionary -entry 'relaxationFactors/equations/\".*\"' -set '1.0' system/fvSolution > /dev/null"
+  ],
+  "expects_code": "NUM.OVER_RELAXATION",
+  "id": "over_relaxation",
+  "override": null,
+  "silent": false
+ },
+ "files": {
+  "inputs.tar.gz": "a7d3b6588d0c33747a51646a8684f6d374504218f251fe9e7ba1bcce2bddaeb3",
+  "log.blockMesh.gz": "69271821bfc4651e95a71ecd2a19aa6e896ef4992faf09b6ca7ff52508df0a91",
+  "log.simpleFoam.gz": "330f6912bb7d257d824670b96272b84bf34e302dfd43cce28dd6110039eb000e"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
+  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "id": "sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.created": "2026-06-10T03:30:57.931695+00:00",
+   "org.opencontainers.image.description": "The Ubuntu container image maintained by Canonical\n\nUbuntu is a Debian-based Linux operating system that runs from the desktop to the cloud, to all your internet connected things.\nIt is the world's most popular operating system across public clouds and OpenStack clouds.\nIt is the number one platform for containers; from Docker to Kubernetes to LXD, Ubuntu can run your containers at scale.\nFast, secure and simple, Ubuntu powers millions of PCs worldwide.\n",
+   "org.opencontainers.image.title": "ubuntu",
+   "org.opencontainers.image.version": "26.04"
+  },
+  "lock_name": "openfoam-esi-2606",
+  "os": "linux",
+  "reference": "opencfd/openfoam-run:2606",
+  "repo_digests": [
+   "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "steady_pitzdaily__over_relaxation",
+ "schema": "courant.fork-fixture/1",
+ "solver": "simpleFoam",
+ "solver_version": "v2606",
+ "status": {
+  "error": null,
+  "run_exit": 136,
+  "seconds": 1.8,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/simpleFoam/pitzDaily",
+ "tutorials": {
+  "clean": true,
+  "commit": "481094fdf34f11ed6d0d603ee59a858a0124236d",
+  "commit_read_from": "git rev-parse HEAD",
+  "in_image": false,
+  "source": "gitlab.com/openfoam/core/openfoam, tag OpenFOAM-v2606, commit 481094fdf34f11ed6d0d603ee59a858a0124236d: its tutorials/ tree, fetched on the box and mounted read-only at /tutorials (--tutorials)",
+  "tree_sha256": "b56fd7c5830823c56e16449bec20b71d235624f3b9893d020d7f0db7ddcaf478"
+ },
+ "version": "esi-v2606"
+}

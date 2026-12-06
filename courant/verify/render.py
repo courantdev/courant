@@ -41,7 +41,7 @@ _LEAD_INDENT = re.compile(r"\A {4,}")
 def _md_name(text: str) -> str:
     """Any evidence string a verdict carries (a run's id, a file it holds, a reason, a note, a
     hash), as inert Markdown: the one Markdown escape for every string `render_markdown`,
-    `precheck.render_summary_md` and the Validation Report write (SEC070-6, GATE-15 R9).
+    `precheck.render_summary_md` and the Verification Report write (SEC070-6, GATE-15 R9).
 
     In order: `\\` as `\\\\` first, so no backslash in the evidence can undo an escape added
     after it; control characters as `\\xNN`, CR and LF as `\\r` and `\\n`, a tab as a space (one

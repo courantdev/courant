@@ -23,7 +23,12 @@ FIXTURES = ROOT / "tests" / "fixtures" / "real_openfoam"
 NAMES = ("no_output", "unrecognised_log", "no_residuals", "no_time_markers", "truncated_log",
          "spec_hash_mismatch", "spec_value_unreadable", "unsupported_version", "spec_invalid",
          "spec_extracted_mismatch", "spec_role_unresolved", "time_scheme_unreadable",
-         "reading_incomplete", "unread_version")
+         "reading_incomplete", "unread_version",
+         # D5 (S, 27 Nov 2026; T-APL-ZONE2): VER-5.19, a rule of practice outside its kinds.
+         "practice_unmeasured",
+         # R-IN-4, R-IN-5 (T-IN-REFUSE): VER-5.20, a collated decomposition; VER-5.21, a case
+         # dictionary that exists and could not be read.
+         "collated_decomposition", "dictionary_unread")
 
 
 @pytest.fixture
@@ -75,7 +80,8 @@ def test_existing_sentences_are_reused_where_one_exists():
 def test_cause_tags_follow_gate_4():
     fork = {n for n, e in sentences.INSUFFICIENT.items() if e.cause == "fork"}
     assert fork == {"unrecognised_log", "unsupported_version", "spec_role_unresolved",
-                    "time_scheme_unreadable", "reading_incomplete", "unread_version"}
+                    "time_scheme_unreadable", "reading_incomplete", "unread_version",
+                    "practice_unmeasured"}
     assert {e.cause for e in sentences.INSUFFICIENT.values()} <= set(sentences.CAUSES)
     assert set(sentences.NOT_CHECKED_CAUSE.values()) <= set(sentences.CAUSES)
     # every fixed sentence in the module has a cause tag
@@ -198,6 +204,7 @@ def test_the_reason_is_in_every_renderer(demo, tmp_path):
     assert "insufficient.no_output" in render_html(v, from_path(log))
 
 
+@pytest.mark.usefixtures("checks_as_080")
 def test_version_1_never_carries_an_insufficient_reason_and_the_round_trip_is_exact(tmp_path):
     log = tmp_path / "log.txt"
     log.write_text("nothing here\n")

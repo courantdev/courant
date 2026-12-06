@@ -1,0 +1,88 @@
+{
+ "cap_s": 900,
+ "case": "ras_cavity",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2412-ras-cavity--laminar-on-turbulent",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:1ba02114b1c025c370f2e269a07677c16c9bea8d990fcd75ac8378aff9d41b50",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2412/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/pisoFoam/RAS/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.5 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\nfoamDictionary -entry 'simulationType' -set 'laminar' constant/turbulenceProperties > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && topoSet > log.topoSet 2>&1 && pisoFoam > log.pisoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-11-30T16:26:06+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'simulationType' -set 'laminar' constant/turbulenceProperties > /dev/null"
+  ],
+  "expects_code": "PHYS.LAMINAR_TURBULENT",
+  "id": "laminar_on_turbulent",
+  "override": null,
+  "silent": false
+ },
+ "files": {
+  "inputs.tar.gz": "30f97a52b35d59ec607d90be9e0b5a3a07220b1cb97b3237f9085dbc43ca4c6b",
+  "log.blockMesh.gz": "43e4b7e52e5846c841888510503a4adb522ca1d48ba530dfbe879df8f84e39b9",
+  "log.pisoFoam.gz": "6ebd4990b5e44e41bbd7d1591a01bdaa55afcecd013f06c8cc45cf9c70e5326f",
+  "log.topoSet.gz": "11be318951ffc781ba40e4597fda39b8ec7b89c3a76f31602daea5580f0f0a7f"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "44de0786eee7c3d44b8966c20c6869ebf1c98a14db8d0040fabee93b90662c5a",
+  "commit": "cac98a5fbcb66cec3bb62e1c060e9f5a264b3b08",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:1ba02114b1c025c370f2e269a07677c16c9bea8d990fcd75ac8378aff9d41b50",
+  "id": "sha256:1ba02114b1c025c370f2e269a07677c16c9bea8d990fcd75ac8378aff9d41b50",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-esi-2412",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2412",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:1ba02114b1c025c370f2e269a07677c16c9bea8d990fcd75ac8378aff9d41b50"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "topoSet"
+ ],
+ "run": "ras_cavity__laminar_on_turbulent",
+ "schema": "courant.fork-fixture/1",
+ "solver": "pisoFoam",
+ "solver_version": "v2412",
+ "status": {
+  "error": null,
+  "run_exit": 136,
+  "seconds": 0.9,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/pisoFoam/RAS/cavity",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2412"
+}

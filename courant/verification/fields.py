@@ -66,6 +66,14 @@ class FieldData:
     #: internal-field reader does not read (`_fluid_reader.region_files`, the one listing);
     #: another reader may read some (`courant.verify.pipeline._regions_unread` subtracts them).
     regions_unread: tuple[str, ...] = ()
+    #: Behind `reader.rm40_gaps` (TRD VER-30, P-REGION-FIELDS): each region's fields at the time
+    #: read, {region: {field: per-cell values}}, kept per region (each region has its own mesh);
+    #: a file read here is not in `regions_unread`. Empty under the default.
+    regions: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)
+    #: The files read into `regions`, as `regions_unread` names files. Read is not judged: the
+    #: pipeline counts them unread again when no check that decided judged them
+    #: (`courant.verify.pipeline._regions_unread`; the review of T-GATE-READERS-1, major 5).
+    regions_read: tuple[str, ...] = ()
 
     def velocity_magnitude(self) -> np.ndarray | None:
         u = self.internal.get("U")
