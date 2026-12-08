@@ -22,14 +22,14 @@ gives the measured result with its bound, and states that choice. No version is 
 <!-- versions:begin -->
 | Tier | OpenFOAM | What Courant answers | Fixtures | Matrix | Healthy run |
 |---|---|---|---|---|---|
-| 1 | OpenFOAM v2406 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 12 runs (6 healthy, 6 faulted) | pass, 2026-12-05, `sha256:dd5aa20630a5` | INCONCLUSIVE (RRD RM-43): 3 of 47 rejected, upper bound 17.16%; bar B2 not met; the maintainers chose to release with the measured rate stated (5 Dec 2026) |
+| 1 | OpenFOAM v2406 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 12 runs (6 healthy, 6 faulted) | pass, 2026-12-07, `sha256:dd5aa20630a5` | INCONCLUSIVE (RRD RM-43) (measured at courant 1.0.0, not on this build's courant tree): 3 of 47 rejected, upper bound 17.16%; bar B2 not met; the maintainers chose to release with the measured rate stated (7 Dec 2026) |
+| 1 | OpenFOAM v2512 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-07, `sha256:33fb575aa998` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
+| 1 | OpenFOAM v2606 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-07, `sha256:4229997e74de` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
 | 2 | OpenFOAM v2212 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM v2306 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM v2312 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM v2412 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | 12 runs (6 healthy, 6 faulted) | none committed | none read |
 | 2 | OpenFOAM v2506 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
-| 2 | OpenFOAM v2512 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | 12 runs (6 healthy, 6 faulted) | none committed | none read |
-| 2 | OpenFOAM v2606 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | 12 runs (6 healthy, 6 faulted) | none committed | none read |
 | 2 | OpenFOAM 9 (Foundation) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM 10 (Foundation) | read and not measured: an accept is withheld (insufficient, VER-5.10) | 12 runs (6 healthy, 6 faulted) | none committed | none read |
 | 2 | OpenFOAM 11 (Foundation) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
@@ -40,9 +40,12 @@ gives the measured result with its bound, and states that choice. No version is 
 | none | the fork or the version could not be read | the fork or the version was not read | | | |
 <!-- versions:end -->
 
-OpenFOAM v2412 (ESI), OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI) are read and not measured
-in 1.0.0: a run on any of them is judged, and an accept is withheld. They are to be measured for
-1.0.1.
+OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI) are tier 1, measured in 1.0.1 (RRD RM-21
+version 2, a version-transfer check on cases Courant was built on, not an unseen-case rate).
+OpenFOAM v2212 (ESI), OpenFOAM v2306 (ESI), OpenFOAM v2312 (ESI), OpenFOAM v2412 (ESI) and
+OpenFOAM v2506 (ESI) are read and not measured in 1.0.1, as are the Foundation versions in tier 2
+in the table above: a run on them is judged, and an accept is withheld. Sources: `courant/data/versions.json` and
+`research/notes/release-1.0.1/tier-moves.json`.
 
 ## What each tier means
 

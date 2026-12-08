@@ -43,6 +43,25 @@ outside it is reported by default (a not-checked line); VER-5.10, behind `--chec
 read is said to be unread, and judged as before by default; VER-5.18, behind `--checks next`
 from 0.8.0 (`version.unread`), makes a provisional accept on it `insufficient` too.
 
+**A candidate pair** (TRD ADP-13, R-VER-15) joins the measured set and changes nothing else:
+`COURANT_CANDIDATE_PAIR=<fork>-<version>` (`CANDIDATE_ENV`), read once at import, adds that pair
+to `MEASURED` only when D3 names it in tier 1 (a tier 1b pair is refused until S's tier moves can
+move one, T-TIER1B-MOVES), the table does not already measure it, and
+the packaged envelope (`ENVELOPE`) holds kinds of it from its own runs (`candidate`, the one
+decision). Any other value is kept as `CANDIDATE_REFUSED`, one line saying why: the commands
+`courant.cli.main.JUDGING` names (`verify`, `audit`, `convergence`, `watch`, `precheck`, `gate`)
+exit 64 on it and the MCP server's start-up exits 4, so none of them judges under a value that was
+not admitted. `doctor <case>`, `test`, `demo` and `report` do not refuse it yet
+(T-CAND-REFUSE-ALL). A refused value never empties the set: `REFUSED` stays the table's own
+refusal. Unset, or set to the empty string, means no candidate. The candidate has no published
+error rate, so nothing states one for it: every output that names where the gate's error rates
+were measured (`measured_label`, `_against_the_set`, `courant doctor`'s rows, the MCP `version`
+tool) reads `rated`, the measured set without the candidate, and names the candidate apart, so
+a run of another pair gets the same verdict document with or without it. Open, on the candidate's
+own run only: the zone 1 line and the accept headline (`coverage.lines`, `coverage.headline`),
+`courant doctor`'s zone row and `courant gate`'s tier legend still say its kind is one the error
+rates were measured on (T-CAND-ZONE-WORDS, graph/proposals.yaml).
+
 **The tier** (D3, TRD VER-5.10 as amended 27 Nov 2026) is `tier`, the one place it is decided: 1
 for a measured pair, 2 for any other pair D3 names (`TIER_1`, `TIER_1B`, `TIER_2`), 3 for every
 other pair read (another fork, an old release, a `dev` or development build), none where the fork
@@ -119,19 +138,25 @@ CERTIFIED: frozenset[Pair] = frozenset({V2406})
 #: The table's schema (`courant.versions/1`): a table of another is refused, never read as this.
 VERSIONS_SCHEMA = "courant.versions/1"
 
+#: TRD ADP-13: the environment variable naming a candidate pair (`<fork>-<version>`), read once at
+#: import (`candidate`, `CANDIDATE_REFUSED`); the release's freeze addendum names it.
+CANDIDATE_ENV = "COURANT_CANDIDATE_PAIR"
+#: The packaged measured envelope (APL-6; written by `scripts/package_data.py`), read here only
+#: for which pairs hold kinds (`kinds_by_pair`); `courant.verify.applicability` reads the rest.
+ENVELOPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "envelope.json")
+#: The envelope file's schema id (APL-6, T-COVERAGE-SCHEMA); `applicability` imports it.
+ENVELOPE_SCHEMA = "courant.envelope/1"
 
-def measured_set(path: str | os.PathLike[str] | None = None) -> frozenset[Pair]:
-    """ADP-1, VER-5.10 (amended): the measured set, read from the generated table at `path`
-    (`VERSIONS`): its tier 1 rows. Never typed: no pair is added by hand. A table that cannot be
-    read as `VERSIONS_SCHEMA` (not JSON, another schema, a row without its fork, version or
-    tier), a row whose tier is not 1, 2 or 3, a tier 1 row whose pair D3 does not name in tier
-    1 or 1b (only those can meet its rule), or a pair named in two rows, is refused with
-    `ValueError`, never read past. With no table, `CERTIFIED`."""
+
+def _table(where: str) -> dict:
+    """The generated table at `where`, validated: the one loader of `VERSIONS`, shared by
+    `measured_set` and `healthy_runs`, so both refuse the same tables with the same message. A
+    table that cannot be read as `VERSIONS_SCHEMA` (not JSON, another schema, a row without its
+    fork, version or tier), a row whose tier is not 1, 2 or 3, a tier 1 row whose pair D3 does
+    not name in tier 1 or 1b, or a pair named in two rows, raises `ValueError`, rows checked in
+    the table's order. The caller decides what no table means."""
     import json
 
-    where = os.fspath(path) if path is not None else VERSIONS
-    if not os.path.isfile(where):
-        return CERTIFIED
     try:
         with open(where, encoding="utf-8") as fh:
             table = json.load(fh)
@@ -140,7 +165,6 @@ def measured_set(path: str | os.PathLike[str] | None = None) -> frozenset[Pair]:
     if not isinstance(table, dict) or table.get("schema") != VERSIONS_SCHEMA \
             or not isinstance(table.get("pairs"), list):
         raise ValueError(f"{where}: not a {VERSIONS_SCHEMA} table")
-    measured = set()
     named: set[Pair] = set()
     for row in table["pairs"]:
         if not isinstance(row, dict) or not {"fork", "version", "tier"} <= row.keys():
@@ -151,32 +175,177 @@ def measured_set(path: str | os.PathLike[str] | None = None) -> frozenset[Pair]:
         named.add(pair)
         if row["tier"] not in (1, 2, 3) or isinstance(row["tier"], bool):
             raise ValueError(f"{where}: {pair} has tier {row['tier']!r}, not 1, 2 or 3")
-        if row["tier"] == 1:
-            if pair not in TIER_1 + TIER_1B:
-                raise ValueError(f"{where}: {pair} is tier 1, and D3 names it in neither tier 1 "
-                                 "nor tier 1b")
-            measured.add(pair)
-    return frozenset(measured)
+        if row["tier"] == 1 and pair not in TIER_1 + TIER_1B:
+            raise ValueError(f"{where}: {pair} is tier 1, and D3 names it in neither tier 1 "
+                             "nor tier 1b")
+    return table
 
 
-def shipped(path: str | os.PathLike[str] | None = None) -> tuple[frozenset[Pair], str | None]:
+def _tier_1(table: dict) -> list[tuple[Pair, dict]]:
+    """The tier 1 rows of a table `_table` validated, each with its pair, in the table's order."""
+    return [(Pair(str(r["fork"]), str(r["version"])), r) for r in table["pairs"]
+            if r["tier"] == 1]
+
+
+def measured_set(path: str | os.PathLike[str] | None = None) -> frozenset[Pair]:
+    """ADP-1, VER-5.10 (amended): the measured set, read from the generated table at `path`
+    (`VERSIONS`): its tier 1 rows. Never typed: no pair is added by hand. A table that cannot be
+    read as `VERSIONS_SCHEMA` (not JSON, another schema, a row without its fork, version or
+    tier), a row whose tier is not 1, 2 or 3, a tier 1 row whose pair D3 does not name in tier
+    1 or 1b (only those can meet its rule), or a pair named in two rows, is refused with
+    `ValueError`, never read past (`_table`). With no table, `CERTIFIED`."""
+    where = os.fspath(path) if path is not None else VERSIONS
+    if not os.path.isfile(where):
+        return CERTIFIED
+    return frozenset(pair for pair, _row in _tier_1(_table(where)))
+
+
+def healthy_runs(path: str | os.PathLike[str] | None = None
+                 ) -> tuple[str | None, dict[Pair, dict | None]]:
+    """TRD GATE-12 (amended 7 Dec 2026): `(tree_sha256, {pair: healthy_run})` of the generated
+    table at `path` (`VERSIONS`): the tree the table was written for (its top-level
+    `tree_sha256`, None when it holds no string there) and each tier 1 row's `healthy_run` block
+    as the row carries it (None where the row holds none), read through the one loader
+    `measured_set` uses (`_table`), so a table it refuses raises the same `ValueError`. With no
+    table, `(None, {})`. Which of these pairs a published rate covers is `rated()`'s to say."""
+    where = os.fspath(path) if path is not None else VERSIONS
+    if not os.path.isfile(where):
+        return None, {}
+    table = _table(where)
+    tree = table.get("tree_sha256")
+    runs: dict[Pair, dict | None] = {}
+    for pair, row in _tier_1(table):
+        block = row.get("healthy_run")
+        runs[pair] = block if isinstance(block, dict) else None
+    return (tree if isinstance(tree, str) else None), runs
+
+
+def judged_on(run: dict, bound: str) -> str:
+    """TRD GATE-12 (amended 7 Dec 2026): what a row's healthy-run figures were judged on, in
+    words placed beside them, against `bound`, the tree they are stated for (the table's
+    `tree_sha256`, which `courant --about` states only when it is the results'
+    `courant_sha256`): nothing when the row's own `judged_at.tree_sha256` is `bound`; else the
+    courant version the row records (`judged_at.version`), or that the tree was another, or that
+    it is not recorded. A figure judged elsewhere is never stated as this tree's. The one
+    implementation of this rule: `courant/verify/about.py` (the about lines) and
+    `scripts/versions_table.py` `healthy_words` (docs/VERSIONS.md's cell and the release notes'
+    line) both call it (T-ABOUT-RM21)."""
+    at = run.get("judged_at") if isinstance(run, dict) else None
+    at = at if isinstance(at, dict) else {}
+    tree, version = at.get("tree_sha256"), at.get("version")
+    if isinstance(tree, str) and tree == bound:
+        return ""
+    if isinstance(tree, str) and tree:
+        if isinstance(version, str) and version:
+            return f" (measured at courant {version}, not on this build's courant tree)"
+        return " (judged on another courant tree than this build's)"
+    if isinstance(version, str) and version:
+        return f" (measured at courant {version}; the courant tree it was judged on not recorded)"
+    return " (the courant tree it was judged on not recorded)"
+
+
+def kinds_by_pair(path: str | os.PathLike[str] | None = None) -> dict[str, tuple[str, ...]]:
+    """TRD ADP-13: the kinds the packaged envelope at `path` (`ENVELOPE`) holds of each pair, by
+    pair id (`esi-v2406`), from its `pairs` block: the one reader of that file for which pairs
+    have kinds (`candidate`, `devtools/release.py` `envelope_status`). A file that cannot be read
+    as `ENVELOPE_SCHEMA` with a `pairs` block of `kinds` lists is refused with `ValueError`."""
+    import json
+
+    where = os.fspath(path) if path is not None else ENVELOPE
+    try:
+        with open(where, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError, RecursionError) as exc:    # absent, unreadable, not JSON
+        raise ValueError(f"{where}: not readable as JSON ({exc})") from exc
+    if not isinstance(doc, dict) or doc.get("schema") != ENVELOPE_SCHEMA \
+            or not isinstance(doc.get("pairs"), dict):
+        raise ValueError(f"{where}: not a {ENVELOPE_SCHEMA} document with a pairs block")
+    out: dict[str, tuple[str, ...]] = {}
+    for pid, block in doc["pairs"].items():
+        kinds = block.get("kinds") if isinstance(block, dict) else None
+        if not isinstance(kinds, (list, dict)) or not all(isinstance(k, str) for k in kinds):
+            raise ValueError(f"{where}: pair {pid!r} has no list of kinds")
+        out[str(pid)] = tuple(kinds)
+    return out
+
+
+#: How much of a refused value a refusal line shows (its `repr()`), so the line stays one line.
+_SHOWN = 80
+
+
+def candidate(value: str | None, *, versions: str | os.PathLike[str] | None = None,
+              envelope: str | os.PathLike[str] | None = None) -> tuple[Pair | None, str | None]:
+    """TRD ADP-13 (R-VER-15): the candidate pair `value` names (`CANDIDATE_ENV`), or why it is
+    refused, as `(pair, None)` or `(None, why)`. None or "" is no candidate, `(None, None)`.
+    Otherwise `value` must be exactly `<fork>-<version>` of a pair D3 names in tier 1
+    (`TIER_1`, read when called). Refused, in this order: the supported-versions table at
+    `versions` (`VERSIONS`) is refused (`measured_set`); no pair of tier 1 or 1b is so named; the
+    pair is in tier 1b (`TIER_1B`: no tier 1b pair is a candidate until S's tier moves can move
+    one, T-TIER1B-MOVES); the pair is already measured; the envelope at `envelope` (`ENVELOPE`)
+    cannot be read (`kinds_by_pair`); the envelope holds no kinds of the pair. `why` is one line naming the variable, the value shown by `repr()` and
+    cut to 80 characters, and no path."""
+    if value is None or value == "":
+        return None, None
+    shown = repr(value)
+    if len(shown) > _SHOWN:
+        shown = shown[:_SHOWN - 3] + "..."
+    said = f"{CANDIDATE_ENV}={shown}"
+    try:
+        measured = measured_set(versions)
+    except ValueError:
+        return None, (f"{said} is refused: the supported-versions table is refused "
+                      "(courant doctor says why)")
+    pair = next((p for p in TIER_1 + TIER_1B if f"{p.fork}-{p.version}" == value), None)
+    if pair is None:
+        return None, (f"{said} is refused: it names no pair D3 lists in tier 1 or 1b, exactly "
+                      "as <fork>-<version>")
+    if pair not in TIER_1:
+        return None, (f"{said} is refused: {value} is in D3's tier 1b, and no tier 1b pair is a "
+                      "candidate until S's tier moves can move one (T-TIER1B-MOVES)")
+    if pair in measured:
+        return None, f"{said} is refused: {value} is already measured"
+    try:
+        kinds = kinds_by_pair(envelope)
+    except ValueError:
+        return None, f"{said} is refused: the packaged envelope cannot be read"
+    if not kinds.get(f"{pair.fork}-{pair.version}"):
+        return None, (f"{said} is refused: the packaged envelope holds no kinds of {value} from "
+                      "its own runs")
+    return pair, None
+
+
+def shipped(path: str | os.PathLike[str] | None = None, *,
+            admitted: Pair | None = None) -> tuple[frozenset[Pair], str | None]:
     """The measured set as `courant.forks` holds it from import (`MEASURED`), and why the table
     was refused (`REFUSED`; None when it was read). A table `measured_set` refuses never stops
     the import (every command imports this module, `courant doctor` included): the measured set
     is then empty, so every pair is outside it and every accept is withheld (VER-5.10), and the
-    reason is kept for `courant doctor` to say."""
+    reason is kept for `courant doctor` to say. `admitted` is the candidate pair `candidate`
+    admitted (ADP-13), which joins the set read from the table."""
     try:
-        return measured_set(path), None
+        measured = measured_set(path)
     except ValueError as exc:
         return frozenset(), str(exc)
+    return (measured | {admitted} if admitted is not None else measured), None
 
 
-#: ADP-1, VER-5.10: the (fork, version) pairs the gate's error rates were measured on, read from
-#: the generated table (`measured_set`, through `shipped`). Every sentence that names the
-#: measured set, and the tier, read it here. `REFUSED` is why the table was refused, or None.
+#: ADP-13: the candidate pair `CANDIDATE_ENV` names, as admitted at import (`candidate`), and why
+#: its value was refused (one line), or None. A refused value makes each command
+#: `courant.cli.main.JUDGING` names exit 64 and the MCP server's start-up exit 4; it never empties
+#: `MEASURED`.
+CANDIDATE: Pair | None
+CANDIDATE_REFUSED: str | None
+CANDIDATE, CANDIDATE_REFUSED = candidate(os.environ.get(CANDIDATE_ENV))
+
+#: ADP-1, VER-5.10: the (fork, version) pairs judged as measured: the pairs the gate's error rates
+#: were measured on, read from the generated table (`measured_set`, through `shipped`), with an
+#: admitted candidate (ADP-13). The tier (`tier`), `SolverVersion.measured`, applicability's zones
+#: and the verdict cache's key read it here. Every output that states where the gate's error
+#: rates were measured reads `rated()` instead, which leaves the candidate out (it has no
+#: published error rate). `REFUSED` is why the table was refused, or None.
 MEASURED: frozenset[Pair]
 REFUSED: str | None
-MEASURED, REFUSED = shipped()
+MEASURED, REFUSED = shipped(admitted=CANDIDATE)
 
 
 def tier(fork: str | None, version: str | None) -> int | None:
@@ -282,12 +451,16 @@ class SolverVersion:
     def measured(self) -> bool | None:
         """VER-5.10's one question. True inside the measured set, False outside it, None when
         that cannot be told: nothing read, a fork the set holds with no version, a version it
-        holds with no fork, or only an input's header (`given`), which never counts."""
+        holds with no fork, or only an input's header (`given`), which never counts. Only the
+        full pair reads `MEASURED`: a read of the fork alone or the version alone is answered
+        from `rated()`, the set without an admitted candidate, so a candidate changes no partial
+        read's verdict (ADP-13 C2; T-REL-REVIEW-1-0-1 X1)."""
         if (self.fork, self.version) in MEASURED:
             return True
-        if self.fork is not None and self.fork not in {fork for fork, _ in MEASURED}:
+        known = rated()
+        if self.fork is not None and self.fork not in {fork for fork, _ in known}:
             return False
-        if self.version is not None and self.version not in {v for _, v in MEASURED}:
+        if self.version is not None and self.version not in {v for _, v in known}:
             return False
         return None
 
@@ -350,17 +523,32 @@ def label(fork: str | None, version: str | None) -> str | None:
     return f"OpenFOAM {version} ({name})" if version else f"OpenFOAM ({name}, version not read)"
 
 
+def rated() -> frozenset[Pair]:
+    """TRD ADP-13: the pairs a published error rate covers, the measured set (`MEASURED`) without
+    an admitted candidate (`CANDIDATE`). The candidate is judged as measured (`tier`,
+    `SolverVersion.measured`, applicability) but has no published rate, so every output that
+    states where the gate's error rates were measured reads this set: the verdict sentences
+    (`measured_label`, `_against_the_set`), `courant doctor`'s supported-versions, tier 1 and
+    case tier rows, and the MCP `version` tool's `supported_versions`, which name the candidate
+    apart. A candidate changes no other pair's verdict document (ADP-13 C2). Still open, on the
+    candidate's own run only: the zone 1 line, the accept headline (`coverage.lines`,
+    `coverage.headline`), doctor's zone row and the gate's tier legend say its kind is one the
+    error rates were measured on (T-CAND-ZONE-WORDS)."""
+    return MEASURED - {CANDIDATE} if CANDIDATE is not None else MEASURED
+
+
 def measured_label() -> str:
-    """The measured set, as a reader sees it: `OpenFOAM v2406 (ESI)`; when the set is empty,
-    says that no pair is in it, and why, from the same reasons the version lines give
-    (`sentences.MEASURED_NONE`: the table was refused, `REFUSED`, or it names no pair as
-    measured), so one verdict never gives two."""
-    if not MEASURED:
+    """The set the gate's error rates were measured on (`rated`), as a reader sees it:
+    `OpenFOAM v2406 (ESI)`; when the set is empty, says that no pair is in it, and why, from the
+    same reasons the version lines give (`sentences.MEASURED_NONE`: the table was refused,
+    `REFUSED`, or it names no pair as measured), so one verdict never gives two."""
+    stated = rated()
+    if not stated:
         from courant.verify import sentences
 
         why = sentences.MEASURED_NONE["refused" if REFUSED else "listed"]
         return f"no pair ({why}, so none is measured)"
-    return " and ".join(label(f, v) or "" for f, v in sorted(MEASURED))
+    return " and ".join(label(f, v) or "" for f, v in sorted(stated))
 
 
 # ---------------------------------------------------------------- ADP-12: the version cited
@@ -728,10 +916,10 @@ def _against_the_set(template: str, **values: object) -> str:
     """`template`, one of ADP-1's lines that name the measured set, filled with it; where the set
     is empty (a refused table, `REFUSED`, or one that names no pair tier 1), the template's own
     form for no pair measured (`sentences.VERSION_NONE_MEASURED`), saying why, so no line says a
-    run was measured on "no pair ... only"."""
+    run was measured on "no pair ... only". The set is `rated`'s: never an admitted candidate."""
     from courant.verify import sentences
 
-    if MEASURED:
+    if rated():
         return template.format(measured=measured_label(), **values)
     none = sentences.MEASURED_NONE["refused" if REFUSED else "listed"]
     return sentences.VERSION_NONE_MEASURED[template].format(none=none, **values)
@@ -801,6 +989,6 @@ __all__ = ["BANNER_AFTER", "BANNER_BEFORE", "BANNER_SCAN", "CERTIFIED", "CONTROL
            "LOG_BANNER", "LOG_HEAD", "MEASURED", "NPROCS_HEAD", "READ", "REFUSED", "TIER_1",
            "TIER_1B", "TIER_2", "V2406", "VERSIONS", "VERSIONS_SCHEMA", "Banner", "BannerRead",
            "Pair", "SolverVersion", "answered_by", "banner", "banners", "by_pair", "cited",
-           "elsewhere", "exec_program", "from_banner", "label", "measured_label", "measured_set",
-           "not_checked", "nprocs", "pair_label", "pair_of", "read", "run_label", "sections_line",
-           "shipped", "tables_by_pair", "tier", "v2406_words"]
+           "elsewhere", "exec_program", "from_banner", "healthy_runs", "label", "measured_label",
+           "measured_set", "not_checked", "nprocs", "pair_label", "pair_of", "rated", "read",
+           "run_label", "sections_line", "shipped", "tables_by_pair", "tier", "v2406_words"]

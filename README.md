@@ -18,7 +18,7 @@ With Python 3.11 or 3.12, pipx, uvx and pip work too
 ([every route](https://github.com/courantdev/courant/blob/main/docs/INSTALL.md)).
 
 <!-- measured:begin -->
-Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2406 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
+Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
 <!-- measured:end -->
 ([Supported versions](https://github.com/courantdev/courant/blob/main/docs/VERSIONS.md))
 
@@ -257,9 +257,9 @@ It also lives in this repository as
 pinned to a release by its tag and by `courant-version` (whose default there is `latest`):
 
 ```yaml
-- uses: courantdev/courant/.github/actions/courant-gate@v1.0.0
+- uses: courantdev/courant/.github/actions/courant-gate@v1.0.1
   with:
-    courant-version: 1.0.0
+    courant-version: 1.0.1
     paths: runs/*.log.gz
     spec: task/spec.json
     spec-sha256: ${{ vars.TASK_SPEC_SHA256 }}

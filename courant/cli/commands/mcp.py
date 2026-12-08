@@ -162,7 +162,7 @@ def mcp(
     timeout: float = typer.Option(None, "--timeout", callback=_limit, help=TIMEOUT_HELP),
 ) -> None:
     """Serve Courant's read-only tools to an AI agent over MCP (stdio)."""
-    from courant.mcp.server import NEEDS_EXTRA, extra_missing, unconfined_default
+    from courant.mcp.server import NEEDS_EXTRA, candidate_refused, extra_missing, unconfined_default
 
     if client is not None and client not in CLIENTS:
         raise typer.BadParameter(f"{client!r} is not one of {', '.join(CLIENTS)}",
@@ -176,6 +176,9 @@ def mcp(
         sys.stdout.write(client_config([str(Path(r).resolve()) for r in (root or ["."])],
                                        client))
         raise typer.Exit(exits.OK)
+    if (why := candidate_refused()) is not None:            # ADP-13: one line, judges nothing
+        print(f"courant mcp: {why}", file=sys.stderr)
+        raise typer.Exit(exits.UNREADABLE)
     if extra_missing():                                     # the optional extra (MCP-10)
         print(f"courant mcp {NEEDS_EXTRA}", file=sys.stderr)
         raise typer.Exit(exits.UNREADABLE)

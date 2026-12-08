@@ -22,11 +22,16 @@ import pytest
 
 from courant.events import EventKind
 from courant.verify import (
-    from_log, render_markdown, render_text, sentences, verify_inputs, verify_path,
+    from_log,
+    render_markdown,
+    render_text,
+    sentences,
+    verify_inputs,
+    verify_path,
 )
 from courant.watcher.exitcode import ends_in_end, infer_exit_code, run_exit_code
 from courant.watcher.parser import LogParser
-from tests.unit.test_forks import esi
+from tests.unit.fork_banners import esi
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "certification" / "corpus"
@@ -166,8 +171,8 @@ def test_a_run_stopped_from_outside_is_not_a_solver_failure(tmp_path):
 
 # ---------------------------------------------------------------- what still rejects a cut log
 @pytest.mark.parametrize("tail,value", [
-    ("--> FOAM FATAL ERROR: (openfoam-2406)\nMaximum number of iterations exceeded\n\n"
-     "    From Foam::solve\n\nFOAM exiting\n", "FOAM FATAL ERROR"),
+    (("--> FOAM FATAL ERROR: (openfoam-2406)\nMaximum number of iterations exceeded\n\n"
+      "    From Foam::solve\n\nFOAM exiting\n"), "FOAM FATAL ERROR"),
     ("[stack trace]\n=============\n#1  Foam::sigFpe::sigHandler(int) at ??:?\n", "SIGFPE"),
     ("bash: line 5:   741 Floating point exceptionicoFoam\n", "SIGFPE"),
     ("bash: line 5:   741 Segmentation fault      icoFoam\n", "SIGSEGV"),
@@ -255,9 +260,9 @@ def test_one_reading_of_the_end_serves_the_verdict_the_report_and_the_convergenc
     pipeline, the HTML report's series and `courant convergence` all parse the log with it, so
     none of them takes a utility's End for a cut run's under next while the verdict does not
     (the final review of 0.6.0, 21 Oct 2026, found `as_run.Run.ended` reading its own)."""
-    import courant.watcher.exitcode as exitcode
     from courant.converge import from_run_inputs
     from courant.verify.html import _series_from_inputs
+    from courant.watcher import exitcode
 
     utility = "Exec   : blockMesh\n\nEnd\n\n"
     cut = "Time = 1\nsmoothSolver:  Solving for Ux\n\nTime = 2\nsmoothSolver:  Solving for Ux\n"

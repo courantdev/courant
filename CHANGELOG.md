@@ -3,7 +3,26 @@
 Each release's full notes are published with the release, at
 https://github.com/courantdev/courant/releases.
 
-## Unreleased (1.0.0)
+## 1.0.1
+
+- **Two more OpenFOAM versions are measured, OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**, so
+  an accept is possible on them: each was admitted on its own committed fixtures, certification
+  matrix, healthy-run bar and kinds of case ([docs/VERSIONS.md](docs/VERSIONS.md)). An accept is
+  still given only on a measured version; OpenFOAM v2412 (ESI) and the other tier 2 versions stay
+  read and not measured ([docs/VERSIONS.md](docs/VERSIONS.md) has the tiers).
+- **Each measured ESI version reads its own solver tables**, generated from that version's
+  sources. OpenFOAM v2406's are unchanged.
+- **The error rates travel with the verdict by study.** The report footer, `courant verify
+  --about` and `courant precheck` state the healthy-run rates of each measured version, each
+  with its denominator and upper bound, and name the Courant each was measured on.
+- **`COURANT_CANDIDATE_PAIR`**, the setting the maintainers measure a candidate version with, is
+  refused with one line unless the release names that version as a candidate: exit 64 from
+  `verify`, `audit`, `convergence`, `watch`, `precheck` and `gate`, and exit 4 from the MCP
+  server's start-up.
+
+No exit code, verdict name or report name changes.
+
+## 1.0.0
 
 The contracts below are frozen for 1.x from 1.0.0.
 

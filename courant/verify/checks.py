@@ -124,7 +124,9 @@ PROMOTED: dict[str, str] = {
     # result (`PROMOTE_MASS_FLUX_PHI`; TRD GATE-13).
     MASS_FLUX_PHI: "0.7.0",
     # TRD VER-5.10 (ADP-1): a provisional accept on an OpenFOAM fork or version outside the set
-    # the error rates were measured on (`courant.forks.MEASURED`) is `insufficient`. A behaviour:
+    # judged as measured (`courant.forks.MEASURED`: the pairs the error rates were measured on, and
+    # an admitted candidate pair, ADP-13; the published set is `courant.forks.rated()`) is
+    # `insufficient`. A behaviour:
     # the policy's rule, asked here by the pipeline. ADP-1's reading (`run.fork`,
     # `run.solver_version`) and its not-checked line are reporting, and on by default.
     "version.unsupported": "0.7.0",

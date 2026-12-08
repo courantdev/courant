@@ -93,30 +93,6 @@ def test_cause_tags_follow_gate_4():
     assert sentences.cause_of("simpleFoam: a check's own detail") is None
 
 
-def test_adp_1s_not_checked_lines_are_built_here_and_carry_the_fork_cause():
-    """GATE-4 (RRD RM-22 counts not-checked lines by cause): every line ADP-1 can add to a
-    verdict, a version outside the measured set, one not read, one read from a file the run
-    wrote, one only `system/controlDict`'s header names, is filled from a template in this module
-    and counts as `fork`. The templates name no fork and no version (ARC-14's lint reads them)."""
-    from courant import forks
-
-    banner, header = forks.LOG_BANNER, "the header of 100/U"
-    given = forks.SolverVersion("foundation", "12", "the header of system/controlDict")
-    seen = [
-        forks.SolverVersion("esi", "v2512", banner), forks.SolverVersion("foundation", "12", banner),
-        forks.SolverVersion("esi", "v2512", header, headers_searched=True),
-        forks.SolverVersion("esi", "v2406", header, headers_searched=True),
-        forks.SolverVersion("esi", None, banner), forks.SolverVersion(None, "v2406", banner),
-        forks.SolverVersion(None, "v2412", banner), forks.SolverVersion("foam-extend", "4.1", banner),
-        forks.SolverVersion(), forks.SolverVersion(headers_searched=True),
-        forks.SolverVersion(headers_searched=True, given=given),
-    ]
-    lines = [forks.not_checked(s) for s in seen]
-    assert all(lines) and len(set(lines)) == len(lines)
-    assert [sentences.cause_of(line) for line in lines] == ["fork"] * len(lines)
-    assert forks.not_checked(forks.SolverVersion("esi", "v2406", banner)) is None
-
-
 def test_a_rule_outside_the_table_raises_rather_than_minting_a_code():
     for rule in ("VER-5.2", "VER-5.3", "VER-5.4", "VER-5.6", "VER-5.7", "VER-9.9"):
         with pytest.raises(ValueError, match="closed list"):

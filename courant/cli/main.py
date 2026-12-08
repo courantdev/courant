@@ -134,8 +134,16 @@ def _show_about(value: bool) -> None:
         raise typer.Exit(0)
 
 
+#: The commands that judge a run or apply a rule (TRD ADP-13): each exits 64 (usage error,
+#: R-CLI-1) and judges nothing when `COURANT_CANDIDATE_PAIR` holds a value that was refused.
+#: Not yet covered, though they compute verdicts: `doctor <case>`, `test`, `demo`, `report`
+#: (T-CAND-REFUSE-ALL, graph/proposals.yaml).
+JUDGING = ("verify", "audit", "convergence", "watch", "precheck", "gate")
+
+
 @app.callback()
-def _root(debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal "
+def _root(ctx: typer.Context,
+          debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal "
                                      "error instead of one line."),
           _version: bool = typer.Option(False, "--version", is_eager=True, callback=_show_version,
                                         help="Print the Courant version and exit (as `courant "
@@ -148,6 +156,14 @@ def _root(debug: bool = typer.Option(False, "--debug", help="Print the traceback
         import os
 
         os.environ["COURANT_DEBUG"] = "1"
+    from courant import forks
+
+    if forks.CANDIDATE_REFUSED is not None and ctx.invoked_subcommand in JUDGING:
+        import sys
+
+        print(f"courant {ctx.invoked_subcommand}: {forks.CANDIDATE_REFUSED}; nothing was judged",
+              file=sys.stderr)
+        raise typer.Exit(exits.USAGE)
 
 
 # --- the product ----------------------------------------------------------

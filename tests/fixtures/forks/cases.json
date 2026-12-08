@@ -15,7 +15,8 @@
     {"id": "compressible_cavity__healthy", "case": "compressible_cavity", "fault": null, "expect_end": true},
     {"id": "vof_dambreak__healthy", "case": "vof_dambreak", "fault": null, "expect_end": true},
     {"id": "vof_dambreak__max_co_too_high", "case": "vof_dambreak", "fault": "max_co_too_high", "expect_end": null},
-    {"id": "buoyant_hotroom__healthy", "case": "buoyant_hotroom", "fault": null, "expect_end": true}
+    {"id": "buoyant_hotroom__healthy", "case": "buoyant_hotroom", "fault": null, "expect_end": true},
+    {"id": "laminar_contraction__healthy", "case": "laminar_contraction", "fault": null, "expect_end": true, "versions": ["esi-v2512", "esi-v2606"]}
   ],
   "versions": {
     "esi-v2406": {
@@ -82,10 +83,11 @@
       },
       "bashrc": "/usr/lib/openfoam/openfoam2512/etc/bashrc",
       "tutorials": {"in_image": true},
-      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam"]},
+      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam", "pimpleFoam"]},
       "sources": [
         "the image's own sources (opencfd/openfoam-default:2512 as pulled on the box, under /usr/lib/openfoam/openfoam2512, read 2026-11-30): applications/solvers/incompressible/icoFoam/icoFoam.C:97 'Info<< \"Time = \" << runTime.timeName()'; the same `Info<< \"Time = \" << runTime.timeName()` in incompressible/pisoFoam/pisoFoam.C:105, incompressible/simpleFoam/simpleFoam.C:100, compressible/rhoPimpleFoam/rhoPimpleFoam.C:124, multiphase/interFoam/interFoam.C:107 and heatTransfer/buoyantPimpleFoam/buoyantPimpleFoam.C:122; src/OpenFOAM/global/argList/argList.C:1330 'Build  : '; META-INFO/api-info 'api=2512' and META-INFO/build-info 'build=_87ed40d2-20251219'; the bashrc at the path below",
         "the same image: the six tutorial directories below listed under its tutorials/, each as the v2406 matrix names it, with ESI's constant/ file names (transportProperties, turbulenceProperties, thermophysicalProperties) as in v2406",
+        "the image's own sources (opencfd/openfoam-default:2512 by the digest packaging/images.lock pins as openfoam-esi-2512, as taken on the box into ~/courant-data/esi-sources/v2512/sources.tar.gz on 2026-11-30, read 2026-12-06): applications/solvers/incompressible/pimpleFoam/pimpleFoam.C:138 'Info<< \"Time = \" << runTime.timeName() << nl << endl;'; the same image on the laptop (linux/arm64, --network none, 2026-12-06): fork_fixtures.py probe prints 'tutorial incompressible/pimpleFoam/laminar/planarContraction ok' and 'app pimpleFoam ok', and its tutorials/incompressible/pimpleFoam/laminar/planarContraction holds 0/ (U, p, sigma), constant/ (transportProperties, turbulenceProperties) and system/ (blockMeshDict, controlDict with application pimpleFoam, fvSchemes, fvSolution, graphs) and no Allrun, so blockMesh then pimpleFoam, as the v2406 matrix runs it (laminar_contraction, the matrix's seventh case, which the six above left out: v2512's entry and fixture are here, T-FORK-FIX-MESH; v2606's, T-FORK-CASE7; v2412 is not in 1.0.1, S, 6 Dec 2026)",
         "hub.docker.com/v2/repositories/opencfd/openfoam-default/tags (2512, last updated 2026-01-23; read 2026-11-30)"
       ],
       "cases": {
@@ -94,7 +96,8 @@
         "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
         "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": "100"},
         "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
-        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"}
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"},
+        "laminar_contraction": {"matrix_case": "pimpleFoam_planarContraction", "tutorial": "incompressible/pimpleFoam/laminar/planarContraction", "pre": ["blockMesh"], "solver": "pimpleFoam", "end_time": "0.2", "write_interval": "100"}
       },
       "faults": {}
     },
@@ -114,10 +117,11 @@
         "source": "gitlab.com/openfoam/core/openfoam, tag OpenFOAM-v2606, commit 481094fdf34f11ed6d0d603ee59a858a0124236d: its tutorials/ tree, fetched on the box and mounted read-only at /tutorials (--tutorials)",
         "commit": "481094fdf34f11ed6d0d603ee59a858a0124236d"
       },
-      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam"]},
+      "time_line": {"suffix": "", "form": "Time = 0.005", "read_in": ["icoFoam", "pisoFoam", "simpleFoam", "rhoPimpleFoam", "interFoam", "buoyantPimpleFoam", "pimpleFoam"]},
       "sources": [
         "gitlab.com/openfoam/core/openfoam @ OpenFOAM-v2606: applications/solvers/incompressible/icoFoam/icoFoam.C:97 'Info<< \"Time = \" << runTime.timeName()'; src/OpenFOAM/global/argList/argList.C:1330 'Build  : '; META-INFO/api-info 'api=2606'; the same `Info<< \"Time = \" << runTime.timeName()` in applications/solvers/incompressible/pisoFoam/pisoFoam.C, incompressible/simpleFoam/simpleFoam.C, compressible/rhoPimpleFoam/rhoPimpleFoam.C, multiphase/interFoam/interFoam.C and heatTransfer/buoyantPimpleFoam/buoyantPimpleFoam.C (read 2026-11-23)",
         "gitlab.com/openfoam/core/openfoam @ OpenFOAM-v2606: the six tutorial directories below listed through the repository tree API (2026-11-23), each as the v2406 matrix names it",
+        "gitlab.com/openfoam/core/openfoam @ OpenFOAM-v2606, commit 481094fdf34f11ed6d0d603ee59a858a0124236d, checked out on the box (4 Dec 2026): applications/solvers/incompressible/pimpleFoam/pimpleFoam.C:138 'Info<< \"Time = \" << runTime.timeName() << nl << endl;'; tutorials/incompressible/pimpleFoam/laminar/planarContraction holds 0/ (U, p, sigma), constant/ (transportProperties, turbulenceProperties) and system/ (blockMeshDict, controlDict with application pimpleFoam, fvSchemes, fvSolution, graphs) and no Allrun, so blockMesh then pimpleFoam, as the v2406 matrix runs it (laminar_contraction, the matrix's seventh case, which the six above left out: v2606's entry and fixture are here, T-FORK-CASE7; v2512's entry and fixture are here too, T-FORK-FIX-MESH; v2412 is not in 1.0.1, S, 6 Dec 2026)",
         "hub.docker.com/v2/repositories/opencfd/openfoam-run/tags (2606, 2026-06-23) and opencfd/openfoam-default/tags (newest 2512)"
       ],
       "cases": {
@@ -126,7 +130,8 @@
         "steady_pitzdaily": {"matrix_case": "simpleFoam_pitzDaily", "tutorial": "incompressible/simpleFoam/pitzDaily", "pre": ["blockMesh"], "solver": "simpleFoam", "end_time": "300", "write_interval": "300"},
         "compressible_cavity": {"matrix_case": "rhoPimpleFoam_RAS_cavity", "tutorial": "compressible/rhoPimpleFoam/RAS/cavity", "pre": ["blockMesh"], "solver": "rhoPimpleFoam", "end_time": "1", "write_interval": "100"},
         "vof_dambreak": {"matrix_case": "interFoam_damBreak", "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak", "pre": ["blockMesh", "setFields"], "solver": "interFoam", "end_time": "0.3", "write_interval": null},
-        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"}
+        "buoyant_hotroom": {"matrix_case": "buoyantPimpleFoam_hotRoom", "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom", "pre": ["blockMesh", "setFields"], "solver": "buoyantPimpleFoam", "end_time": null, "write_interval": "200"},
+        "laminar_contraction": {"matrix_case": "pimpleFoam_planarContraction", "tutorial": "incompressible/pimpleFoam/laminar/planarContraction", "pre": ["blockMesh"], "solver": "pimpleFoam", "end_time": "0.2", "write_interval": "100"}
       },
       "faults": {}
     },

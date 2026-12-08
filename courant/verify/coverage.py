@@ -46,7 +46,9 @@ from dataclasses import dataclass, field
 from courant.verify import kinds
 
 #: The zones of D7. Named ZONE_*: the measured set itself has one definition,
-#: `courant.forks.MEASURED` (tests/unit/test_forks.py).
+#: `courant.forks.MEASURED` (tests/unit/test_forks.py), which the zones read: an admitted candidate
+#: pair (ADP-13) is in it and is judged as measured. The set the published error rates cover is
+#: `courant.forks.rated()`, the measured set without the candidate.
 ZONE_MEASURED, ZONE_UNMEASURED, ZONE_UNREAD = 1, 2, 3
 #: Where a single-region case's `residualControl` is written (`CaseConfig.residual_control`).
 FV_SOLUTION = "system/fvSolution"

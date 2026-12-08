@@ -52,15 +52,20 @@
      "bar": "B2",
      "by": "S in chat",
      "choice": "release with the measured rate stated",
-     "decided_on": "2026-12-05",
+     "decided_on": "2026-12-07",
      "pair": "esi-v2406",
-     "record": "courant.tier-moves/1 for 1.0.0",
-     "record_sha256": "455ea4cb29d9f9256c96eed08fcda473250eb4d675810adb613dedcab6d4f700",
-     "release": "1.0.0",
+     "record": "courant.tier-moves/1 for 1.0.1",
+     "record_sha256": "238e2d924b72b1773c9dfeeec08d08f0f913575a0fd2938e7de91ad2c47e9c7f",
+     "release": "1.0.1",
      "result": "INCONCLUSIVE",
      "study": "RRD RM-43"
     },
     "coverage": "complete",
+    "describes": "The 1.0.0 release default on held-out tutorials: its reject rate and its non-accept rate",
+    "judged_at": {
+     "tree_sha256": "da9ad9be30596e2631452134af2c77b9ad3aba5275afb42f1c68ccdb74b26a71",
+     "version": "1.0.0"
+    },
     "non_accepts": {
      "n": 31,
      "of": 47,
@@ -78,8 +83,8 @@
    },
    "label": "OpenFOAM v2406 (ESI)",
    "matrix": {
-    "courant_sha256": "da9ad9be30596e2631452134af2c77b9ad3aba5275afb42f1c68ccdb74b26a71",
-    "date": "2026-12-05T23:13:14+00:00",
+    "courant_sha256": "9ac6c5f2187085e3f948d0295cc8c42157ed727550b15fecbfb8ce001d3e519f",
+    "date": "2026-12-07T23:13:01+00:00",
     "faulted_accepted": {
      "ci95": [
       0.0,
@@ -225,16 +230,16 @@
       "bar": "B2",
       "by": "S in chat",
       "choice": "release with the measured rate stated",
-      "decided_on": "2026-12-05",
+      "decided_on": "2026-12-07",
       "pair": "esi-v2406",
-      "record": "courant.tier-moves/1 for 1.0.0",
-      "record_sha256": "455ea4cb29d9f9256c96eed08fcda473250eb4d675810adb613dedcab6d4f700",
-      "release": "1.0.0",
+      "record": "courant.tier-moves/1 for 1.0.1",
+      "record_sha256": "238e2d924b72b1773c9dfeeec08d08f0f913575a0fd2938e7de91ad2c47e9c7f",
+      "release": "1.0.1",
       "result": "INCONCLUSIVE",
       "study": "RRD RM-43"
      },
      "met": false,
-     "why": "RRD RM-43's H1 is INCONCLUSIVE: 3 of 47 healthy runs rejected (R1), upper bound 0.1716 above the bar 0.1; B2 is not met, and the maintainers chose on 2026-12-05 to release with the measured rate stated (CERT-11)"
+     "why": "RRD RM-43's H1 is INCONCLUSIVE: 3 of 47 healthy runs rejected (R1), upper bound 0.1716 above the bar 0.1; B2 is not met, and the maintainers chose on 2026-12-07 to release with the measured rate stated (CERT-11)"
     },
     "kinds": {
      "met": true,
@@ -270,9 +275,9 @@
    "matrix": null,
    "moved": {
     "by": "S in chat",
-    "on": "2026-11-30",
-    "record": "courant.tier-moves/1 for 1.0.0",
-    "release": "1.0.0"
+    "on": "2026-12-06",
+    "record": "courant.tier-moves/1 for 1.0.1",
+    "release": "1.0.1"
    },
    "pair": "esi-v2412",
    "practice": {},
@@ -299,101 +304,387 @@
    "version": "v2412"
   },
   {
-   "answers": "read and not measured: an accept is withheld (insufficient, VER-5.10)",
-   "checks_off": [
-    {
-     "check": "rules of practice",
-     "reason": "its threshold is not measured on this OpenFOAM fork and version, which is outside the measured set"
-    }
-   ],
+   "answers": "a measured OpenFOAM version: the gate's error rates were measured on it",
+   "checks_off": [],
    "error_rates": null,
    "fixtures": {
-    "count": 12,
+    "count": 13,
     "dir": "tests/fixtures/forks/esi-v2512",
     "faulted": 6,
-    "healthy": 6
+    "healthy": 7
    },
    "fork": "esi",
-   "healthy_run": null,
-   "label": "OpenFOAM v2512 (ESI)",
-   "matrix": null,
-   "moved": {
-    "by": "S in chat",
-    "on": "2026-11-30",
-    "record": "courant.tier-moves/1 for 1.0.0",
-    "release": "1.0.0"
+   "healthy_run": {
+    "describes": "RM-21 version 2 is a version-transfer check on cases Courant was built on (the certification matrix's seven tutorials and the dev references drawn from them). Its rates are never to be quoted as unseen-case rates, on any pair.",
+    "judged_at": {
+     "tree_sha256": "9ac6c5f2187085e3f948d0295cc8c42157ed727550b15fecbfb8ce001d3e519f",
+     "version": null
+    },
+    "non_accepts": {
+     "n": 0,
+     "of": 36,
+     "upper": 0.096422
+    },
+    "rejects": {
+     "n": 0,
+     "of": 36,
+     "upper": 0.096422
+    },
+    "result": "met",
+    "study": "RRD RM-21 version 2"
    },
+   "label": "OpenFOAM v2512 (ESI)",
+   "matrix": {
+    "courant_sha256": "9ac6c5f2187085e3f948d0295cc8c42157ed727550b15fecbfb8ce001d3e519f",
+    "date": "2026-12-07T18:45:26+00:00",
+    "faulted_accepted": {
+     "ci95": [
+      0.0,
+      0.133196
+     ],
+     "n": 0,
+     "of": 25
+    },
+    "healthy_rejected": {
+     "ci95": [
+      0.0,
+      0.324416
+     ],
+     "n": 0,
+     "of": 8
+    },
+    "image": "opencfd/openfoam-default@sha256:33fb575aa9980d2bc42fd58c75ae698c489293ba30c991380fe3f899c622f319",
+    "misses": [],
+    "never_ran": [
+     {
+      "reason": "no solver log: the solver never ran (crashed); the run stopped at the pre-command 'blockMesh' (log.blockMesh). The gate is not asked: there is no solver output to judge",
+      "scenario_id": "icoFoam_cavity::negative_volume"
+     },
+     {
+      "reason": "no solver log: the solver never ran (crashed); the run stopped at the pre-command 'setFields' (log.setFields). The gate is not asked: there is no solver output to judge",
+      "scenario_id": "interFoam_damBreak::missing_dict"
+     },
+     {
+      "reason": "no solver log: the solver never ran (crashed); the run stopped at the pre-command 'setFields' (log.setFields). The gate is not asked: there is no solver output to judge",
+      "scenario_id": "buoyantPimpleFoam_hotRoom::missing_dict"
+     }
+    ],
+    "not_applicable": [],
+    "record": "certification/RESULTS-esi-v2512.json",
+    "result": "pass"
+   },
+   "moved": null,
    "pair": "esi-v2512",
-   "practice": {},
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "physics.laminar_regime": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "physics.nu": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "residual.growth": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2512.json"
+    ]
+   },
    "rules": {
     "fixtures": {
      "met": true,
-     "why": "all 12 runs cases.json names for esi-v2512 are committed and complete under tests/fixtures/forks/esi-v2512 (ADP-2)"
+     "why": "all 13 runs cases.json names for esi-v2512 are committed and complete under tests/fixtures/forks/esi-v2512 (ADP-2)"
     },
     "healthy_run": {
-     "met": false,
-     "why": "the healthy-run bar on esi-v2512 is B3 (RRD RM-21 version 2), and its record holds no block for esi-v2512 (CERT-11 B3)"
+     "met": true,
+     "why": "RRD RM-21 version 2's outcome on esi-v2512 is met (CERT-11 B3)"
     },
     "kinds": {
-     "met": false,
-     "why": "the envelope names no kind of esi-v2512 from its own runs (APL-6)"
+     "met": true,
+     "why": "the envelope names 7 kind(s) of esi-v2512 from its own runs (APL-6)"
     },
     "matrix": {
-     "met": false,
-     "why": "no certification/RESULTS-esi-v2512.json is committed (ADP-6, CERT-11 B1)"
+     "met": true,
+     "why": "certification/RESULTS-esi-v2512.json meets B1: 0 of 25 faulted cells accepted, 0 of 8 healthy cells rejected"
     }
    },
-   "tier": 2,
-   "tier_2_by": "moved",
+   "tier": 1,
+   "tier_2_by": null,
    "version": "v2512"
   },
   {
-   "answers": "read and not measured: an accept is withheld (insufficient, VER-5.10)",
-   "checks_off": [
-    {
-     "check": "rules of practice",
-     "reason": "its threshold is not measured on this OpenFOAM fork and version, which is outside the measured set"
-    }
-   ],
+   "answers": "a measured OpenFOAM version: the gate's error rates were measured on it",
+   "checks_off": [],
    "error_rates": null,
    "fixtures": {
-    "count": 12,
+    "count": 13,
     "dir": "tests/fixtures/forks/esi-v2606",
     "faulted": 6,
-    "healthy": 6
+    "healthy": 7
    },
    "fork": "esi",
-   "healthy_run": null,
-   "label": "OpenFOAM v2606 (ESI)",
-   "matrix": null,
-   "moved": {
-    "by": "S in chat",
-    "on": "2026-12-04",
-    "record": "courant.tier-moves/1 for 1.0.0",
-    "release": "1.0.0"
+   "healthy_run": {
+    "describes": "RM-21 version 2 is a version-transfer check on cases Courant was built on (the certification matrix's seven tutorials and the dev references drawn from them). Its rates are never to be quoted as unseen-case rates, on any pair.",
+    "judged_at": {
+     "tree_sha256": "9ac6c5f2187085e3f948d0295cc8c42157ed727550b15fecbfb8ce001d3e519f",
+     "version": null
+    },
+    "non_accepts": {
+     "n": 0,
+     "of": 36,
+     "upper": 0.096422
+    },
+    "rejects": {
+     "n": 0,
+     "of": 36,
+     "upper": 0.096422
+    },
+    "result": "met",
+    "study": "RRD RM-21 version 2"
    },
+   "label": "OpenFOAM v2606 (ESI)",
+   "matrix": {
+    "courant_sha256": "9ac6c5f2187085e3f948d0295cc8c42157ed727550b15fecbfb8ce001d3e519f",
+    "date": "2026-12-07T18:48:27+00:00",
+    "faulted_accepted": {
+     "ci95": [
+      0.0,
+      0.133196
+     ],
+     "n": 0,
+     "of": 25
+    },
+    "healthy_rejected": {
+     "ci95": [
+      0.0,
+      0.324416
+     ],
+     "n": 0,
+     "of": 8
+    },
+    "image": "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+    "misses": [],
+    "never_ran": [
+     {
+      "reason": "no solver log: the solver never ran (crashed); the run stopped at the pre-command 'blockMesh' (log.blockMesh). The gate is not asked: there is no solver output to judge",
+      "scenario_id": "icoFoam_cavity::negative_volume"
+     },
+     {
+      "reason": "no solver log: the solver never ran (crashed); the run stopped at the pre-command 'setFields' (log.setFields). The gate is not asked: there is no solver output to judge",
+      "scenario_id": "interFoam_damBreak::missing_dict"
+     },
+     {
+      "reason": "no solver log: the solver never ran (crashed); the run stopped at the pre-command 'setFields' (log.setFields). The gate is not asked: there is no solver output to judge",
+      "scenario_id": "buoyantPimpleFoam_hotRoom::missing_dict"
+     }
+    ],
+    "not_applicable": [],
+    "record": "certification/RESULTS-esi-v2606.json",
+    "result": "pass"
+   },
+   "moved": null,
    "pair": "esi-v2606",
-   "practice": {},
+   "practice": {
+    "bounding.<field>": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "bounding.<field>.startup": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "bounds.turbulence": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "cfl.absurd_at_start": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "cfl.climbing": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "cfl.max@default": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "cfl.max@own": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "convergence.residual@default": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "convergence.residual@stability": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "flow.reversed_outflow": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "mesh.aspect_ratio": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "mesh.non_orthogonality": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "mesh.skewness": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "physics.laminar_regime": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "physics.laminar_unstable": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "physics.nu": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "residual.growth": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "residual.not_converged@default": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "residual.plateau": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "residual.stalled": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "scheme.fixed_dt": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "scheme.relaxation": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "scheme.unbounded_div": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ],
+    "solver.loose_tolerance": [
+     "RRD RM-21 v2",
+     "certification/RESULTS-esi-v2606.json"
+    ]
+   },
    "rules": {
     "fixtures": {
      "met": true,
-     "why": "all 12 runs cases.json names for esi-v2606 are committed and complete under tests/fixtures/forks/esi-v2606 (ADP-2)"
+     "why": "all 13 runs cases.json names for esi-v2606 are committed and complete under tests/fixtures/forks/esi-v2606 (ADP-2)"
     },
     "healthy_run": {
-     "met": false,
-     "why": "the healthy-run bar on esi-v2606 is B3 (RRD RM-21 version 2), and its record holds no block for esi-v2606 (CERT-11 B3)"
+     "met": true,
+     "why": "RRD RM-21 version 2's outcome on esi-v2606 is met (CERT-11 B3)"
     },
     "kinds": {
-     "met": false,
-     "why": "the envelope names no kind of esi-v2606 from its own runs (APL-6)"
+     "met": true,
+     "why": "the envelope names 7 kind(s) of esi-v2606 from its own runs (APL-6)"
     },
     "matrix": {
-     "met": false,
-     "why": "no certification/RESULTS-esi-v2606.json is committed (ADP-6, CERT-11 B1)"
+     "met": true,
+     "why": "certification/RESULTS-esi-v2606.json meets B1: 0 of 25 faulted cells accepted, 0 of 8 healthy cells rejected"
     }
    },
-   "tier": 2,
-   "tier_2_by": "moved",
+   "tier": 1,
+   "tier_2_by": null,
    "version": "v2606"
   },
   {
@@ -841,28 +1132,44 @@
  "sources": [
   {
    "record": "RRD RM-01",
-   "sha256": "98f37289955510860350c181bac2a27f2e3f7e1a8dc33f120ddc7593c1663708"
+   "sha256": "97ed0f006d6b44f79b1eae8667afc31f3da233b111f8718b245b97d3668185e6"
+  },
+  {
+   "record": "RRD RM-21 version 2",
+   "sha256": "a08b9e663d7904725dfba9eb248d0d073ca94ca4560e98dce35a5b56845b98bb"
   },
   {
    "record": "RRD RM-43",
    "sha256": "455ea4cb29d9f9256c96eed08fcda473250eb4d675810adb613dedcab6d4f700"
   },
   {
-   "record": "certification/RESULTS-esi-v2406.json",
-   "sha256": "1f0a61529503a146f45ea6d55f742daa06cb1414904a62a4402aa61e3c8eb598"
+   "record": "RRD RM-43 re-judge",
+   "sha256": "238e2d924b72b1773c9dfeeec08d08f0f913575a0fd2938e7de91ad2c47e9c7f"
   },
   {
-   "record": "courant.tier-moves/1 for 1.0.0",
-   "sha256": "6ec43cdf903f2919ab0584db42adced6e904a07c0c2e4e951ff24dce5d095217"
+   "record": "certification/RESULTS-esi-v2406.json",
+   "sha256": "08e483c61ae29b16a5708381fc016a12f18a9d903f622f771fe93bfcdb18a748"
+  },
+  {
+   "record": "certification/RESULTS-esi-v2512.json",
+   "sha256": "cfec4d449c4db0a35d3ad70b67dd5a3f76c3602823436335621f8a504ca7f98e"
+  },
+  {
+   "record": "certification/RESULTS-esi-v2606.json",
+   "sha256": "92956a5c94187f574ed1516d0db6b6dbc240588597d1f06a327412f87c2a1187"
+  },
+  {
+   "record": "courant.tier-moves/1 for 1.0.1",
+   "sha256": "a0d412533d8db6b1073cd115bf069e49f66d1183157bdf95660ef0a50d0f2e25"
   },
   {
    "record": "courant/data/envelope.json",
-   "sha256": "a87fbf79a51892690694eda7e5bffd75fc814e49474febc055e12102ce1518be"
+   "sha256": "a4d18de565b077cd1437e8fa23fb764d67aafdb85910b3d4305865fd43de6ec3"
   },
   {
    "record": "tests/fixtures/forks/cases.json",
-   "sha256": "44de0786eee7c3d44b8966c20c6869ebf1c98a14db8d0040fabee93b90662c5a"
+   "sha256": "e8dba5702d81e6725cbf5f8a9ae02ab278aeba8bcab8b09cdac10ad625b4cd64"
   }
  ],
- "tree_sha256": "da9ad9be30596e2631452134af2c77b9ad3aba5275afb42f1c68ccdb74b26a71"
+ "tree_sha256": "9ac6c5f2187085e3f948d0295cc8c42157ed727550b15fecbfb8ce001d3e519f"
 }

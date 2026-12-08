@@ -10,8 +10,12 @@ checks never use the network; the few commands whose purpose is a network call (
 update`, `courant doctor --models`, and a language model you name) say what they contact first. [NETWORK.md](NETWORK.md)
 lists them.
 
-Version 1.0.0. Measured on OpenFOAM v2406. Every figure quoted below carries its denominator;
-`courant verify --about` prints the error rates measured for this version.
+Version 1.0.1. Every figure quoted below carries its denominator; `courant verify --about` prints
+the error rates measured for this version.
+
+<!-- measured:begin -->
+Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
+<!-- measured:end -->
 
 <!-- Every bash block below is run by tests/integration/test_docs_commands.py on the demo data
 that ships inside Courant and on a real run of each measured OpenFOAM version. A command exits

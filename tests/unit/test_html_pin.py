@@ -46,13 +46,26 @@ BLOWUP = CORPUS / "icoFoam_cavity__cfl_blowup"
 #: 0e96ed80): the hashes before were f46da0af…, 4a893346… and 0966e955…. On each page exactly
 #: two lines differ, the verdict's `tool.version` line and `about.footer()`, which now states
 #: 1.0.0's measured error rates; html.py did not change.
+#: Recorded again on 7 Dec 2026 by T-ABOUT-RM21 (C10), on 1.0.1 (RM-01 v14 in certification.json):
+#: `about.footer()` now states the non-accept rate on healthy runs by study from the packaged
+#: supported-versions table only when that table was written for the tree the error rates were
+#: measured on, and otherwise says it is not stated (on this tree's packaged files, the latter).
+#: The hashes before, b54795bd's, were 4cd64bc3…, 97e48543… and 6f34e551…, reproduced by
+#: rendering the three pages with `checks_as_080` in a detached worktree at b54795bd. On each page
+#: exactly two lines differ, the verdict's `tool.version` line (1.0.0 to 1.0.1) and
+#: `about.footer()`; html.py did not change.
+#: Recorded again on 7 Dec 2026 at RELEASE-1.0.1 step 16b, after S's relock and step 16's table
+#: (a987925c), written for the re-freeze's tree 9ac6c5f2: the footer now states the healthy-run
+#: rates by study (the hashes before were 11eee7e1…, 093c788b… and a949251f…). Against b54795bd's
+#: render (4cd64bc3…, 97e48543…, 6f34e551…, reproduced in a detached worktree) exactly two lines
+#: differ on each page, the verdict's `tool.version` line and `about.footer()`; html.py did not change.
 RENDER_HTML_AT_1_0_0 = {
     "demo case with its inputs":
-        "4cd64bc3626879fedddd3e30658d73532c0484f8640c8605257dc6a4db8dac06",
+        "43ef0ce0a17ebd7b4fc8578646e06eb425a1f645f5535c00420b74643f23e3ea",
     "cfl_blowup corpus log with its inputs":
-        "97e48543e72dceab300af21322190bdb768c92604491c0bffbef53e290a2e474",
+        "86532192550dae44232b3f4ecd815064ee18ef3b7f7f292dd90778a82ed399f8",
     "demo case with a non-matching spec":
-        "6f34e55161377ee067f35b11a6e81ba6ef4f74653fdb5ea8520103377c7e9713",
+        "5db46907217f71d81d5056eeb4c4774db443ad5cfa5e13863a02508f8dfb4c6a",
 }
 
 

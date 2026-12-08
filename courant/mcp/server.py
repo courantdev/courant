@@ -57,6 +57,15 @@ def extra_missing() -> bool:
         return True
 
 
+def candidate_refused() -> str | None:
+    """Why the server will not start because `COURANT_CANDIDATE_PAIR` holds a refused value, or
+    None (TRD ADP-13): `courant.forks.CANDIDATE_REFUSED`, one line. Its tools judge, so a value
+    that was not admitted judges nothing; the start-up exits 4."""
+    from courant import forks
+
+    return forks.CANDIDATE_REFUSED
+
+
 def unconfined_default(roots: list[str]) -> str | None:
     """Why the server will not start, or None (MCP-3). With no --root the root is the working
     directory, and MCP hosts often start their servers in / or in the home directory, where that
@@ -352,6 +361,9 @@ def main() -> None:
         sys.stdout.write(client_config([str(Path(r).resolve()) for r in args.root or ["."]],
                                        args.client))
         raise SystemExit(exits.OK)
+    if (why := candidate_refused()) is not None:                # ADP-13: one line, judges nothing
+        print(f"courant-mcp: {why}", file=sys.stderr)
+        raise SystemExit(exits.UNREADABLE)
     if extra_missing():                                         # MCP-10: one line, no traceback
         print(f"courant-mcp {NEEDS_EXTRA}", file=sys.stderr)
         raise SystemExit(exits.UNREADABLE)

@@ -28,9 +28,9 @@ The Action also lives in this repository and keeps working there. Its tag pins t
 steps; its `courant-version` defaults to `latest`, so name the release too to pin what it installs:
 
 ```yaml
-- uses: courantdev/courant/.github/actions/courant-gate@v1.0.0
+- uses: courantdev/courant/.github/actions/courant-gate@v1.0.1
   with:
-    courant-version: 1.0.0
+    courant-version: 1.0.1
     paths: runs/*.log.gz
     spec: task/spec.json
     spec-sha256: ${{ vars.TASK_SPEC_SHA256 }}
@@ -50,7 +50,7 @@ job, keeps its output as an artefact, and verifies it in the next (`outputs` nam
 | `log` | The solver log of the one case `paths` names, whatever it is called; it must lie inside the case |
 | `fail-on` | `not-accept` (the default) fails on anything but accept; `reject` lets an insufficient run pass |
 | `pack-store` | A path in the repository where each evidence pack is also kept |
-| `courant-version` | The Courant release to install, such as `1.0.0`, or `latest` for the newest. A release named here is also required: the check refuses any other `courant`, with `install: false` too. In courantdev/courant-action the default is empty, which installs the release the action's tag or commit was written for; in this repository's copy the default is `latest`, so set `courant-version` there to pin the release |
+| `courant-version` | The Courant release to install, such as `1.0.1`, or `latest` for the newest. A release named here is also required: the check refuses any other `courant`, with `install: false` too. In courantdev/courant-action the default is empty, which installs the release the action's tag or commit was written for; in this repository's copy the default is `latest`, so set `courant-version` there to pin the release |
 | `config` | The settings file, when it is not `courant.toml` at the repository root |
 | `working-directory` | The directory the globs are relative to |
 | `install` | `false` uses the `courant` already on `PATH` |

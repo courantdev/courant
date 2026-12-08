@@ -31,12 +31,13 @@ ones a wrong answer costs us.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from pathlib import Path
 
-if TYPE_CHECKING:
-    from courant.forks import Pair
+from courant.data import DATA
+from courant.forks import Pair
 
 #: Solvers that read `adjustTimeStep`, verified against v2406 sources.
 ADAPTIVE_TIMESTEP_SOLVERS = frozenset({
@@ -471,6 +472,32 @@ def is_known(solver: str | None, checks: str = "default", *,
 # `relTol` per field) only to end the outer-corrector loop of the time step (`return false`, never
 # `writeAndEnd`), so it ends no run; `Time::run` (Time.C) ends every time loop at `endTime`; no
 # file of v2406 reads `outerCorrectorResidualControl` (OpenFOAM.org's keyword).
+
+_SOLUTION_CONTROL = "src/finiteVolume/cfdTools/general/solutionControl/"
+
+#: v2406's solution controls (generated `controls`, APL-16): the three sections of the `controls`
+#: section of `tests/fixtures/solvers/v2406.json` the time march is read by, each as the scan
+#: writes it without its `source` citation (`pimpleControl`: pimpleControl/pimpleControl.C;
+#: `simpleControl`: simpleControl/simpleControl.C, both under
+#: src/finiteVolume/cfdTools/general/solutionControl/; `Time`: src/OpenFOAM/db/Time/Time.C),
+#: and the facts the march's reading also depends on (T-REL-REVIEW-1-0-1 X4): the fvSolution
+#: dictionary each control reads (`dictionaries`), and the files that read
+#: `outerCorrectorResidualControl` (none on v2406) and `residualControl`, sorted.
+#: A pair whose table records these is read as v2406 is (`controls_as_v2406`).
+V2406_CONTROLS: dict[str, object] = {
+    "pimpleControl": {"loop_checks_residual_control": True, "loop_ends_outer_correctors": True,
+                      "loop_ends_run": False},
+    "simpleControl": {"loop_checks_residual_control": True, "loop_ends_run": True},
+    "Time": {"run_ends_at_endTime": True},
+    "dictionaries": {"pimpleControl": "PIMPLE", "pisoControl": "PISO",
+                     "simpleControl": "SIMPLE"},
+    "outerCorrectorResidualControl_read_in": (),
+    "residualControl_read_in": (
+        _SOLUTION_CONTROL + "pimpleControl/pimpleControl.C",
+        _SOLUTION_CONTROL + "simpleControl/simpleControl.C",
+        _SOLUTION_CONTROL + "solutionControl/solutionControl.C",
+        _SOLUTION_CONTROL + "solutionControl/solutionControl.H"),
+}
 
 #: Per v2406 solver, the fields its own equations solve (generated `solves.fields`).
 V2406_SOLVES: dict[str, tuple[str, ...]] = {
@@ -1035,6 +1062,8 @@ class Tables:
     prescribed_flow: dict[str, tuple[str, str, str]] | None = None  # V2406_PRESCRIBED_FLOW
     #: V2406_PHASE_FRACTION_PRINTED
     phase_fraction_printed: dict[str, tuple[tuple[str, str], ...]] | None = None
+    non_flow_families: dict[str, tuple[str, ...]] | None = None  # NON_FLOW_FAMILIES
+    controls: dict[str, object] | None = None               # V2406_CONTROLS
 
 
 def _read(t: Tables, *names: str) -> bool:
@@ -1059,7 +1088,8 @@ _V2406_TABLES = Tables(
     multi_region_multiphase=V2406_MULTI_REGION_MULTIPHASE,
     no_turbulence_model=V2406_NO_TURBULENCE_MODEL, region_fields=V2406_REGION_FIELDS,
     region_loop=V2406_REGION_LOOP, prescribed_flow=V2406_PRESCRIBED_FLOW,
-    phase_fraction_printed=V2406_PHASE_FRACTION_PRINTED,
+    phase_fraction_printed=V2406_PHASE_FRACTION_PRINTED, non_flow_families=NON_FLOW_FAMILIES,
+    controls=V2406_CONTROLS,
 )
 
 #: What a pair with no generated table gets under `solvers.by_pair`: no table, so every lookup
@@ -1067,11 +1097,179 @@ _V2406_TABLES = Tables(
 #: default, never v2406's").
 UNKNOWN_TABLES = Tables()
 
+
+# ------------------------------------------------------------------ tables from a version's scan
+#
+# TRD APL-15 (T-VER-TABLES-WIRE): a version's tables are built from its own committed scan
+# (`tests/fixtures/solvers/<fork>-<version>.json`, `scripts/esi_solvers.py`, VER-21 as amended),
+# packaged under `courant/data/` by `scripts/package_data.py` and read from there, never from
+# `tests/`. One builder, `_tables_from`, which `tests/unit/test_solver_tables_pair.py` holds to
+# building v2406's tables equal to the typed constants above (production keeps the constants).
+
+#: The pairs whose generated tables are packaged (`courant/data/solvers-<fork>-<version>.json`):
+#: the one list, which `scripts/package_data.py` imports.
+PACKAGED_TABLES: tuple[Pair, ...] = (Pair("esi", "v2512"), Pair("esi", "v2606"))
+
+#: The schema each fork's packaged scan is written in (`scripts/esi_solvers.py`).
+_TABLE_SCHEMA = {"esi": "esi-solvers/1"}
+
+#: The `Tables` fields the scan does not read, carried from v2406's constants, each with why. A
+#: document carries them only when its `against_v2406` lists no solver difference (`_carries`);
+#: otherwise they are None and the pair is not whole.
+_CARRIED: tuple[str, ...] = (
+    "adaptive_default",         # v0.5.0's hand list, which the default `--checks` reads
+    "fixed_default",            # v0.5.0's hand list, which the default `--checks` reads
+    "steady_default",           # v0.5.0's hand list, which the default `--checks` reads
+    "steady",                   # curated: steady by construction, beyond a loop and a ddt
+    "not_steady",               # curated: v0.5.0's steady names the sources contradict
+    "solenoidal",               # a judgement on each solver's flux, not scanned
+    "pimple_convergence",       # OpenFOAM.org's foamRun family, in no ESI scan
+    "multi_run",                # OpenFOAM.org's foamMultiRun, in no ESI scan
+    "multi_region",             # read from createMeshes.H by hand, not scanned
+    "multi_region_multiphase",  # read by hand, not scanned
+    "no_turbulence_model",      # read from each solver's directory by hand, not scanned
+    "region_fields",            # each region kind's MUST_READ fields, read by hand
+    "region_loop",              # each CHT solver's region control files, read by hand
+)
+
+#: What `against_v2406` lists of a solver that differs; any one of them stops the carry.
+_SOLVER_DIFFERENCES = ("solvers_added", "solvers_removed", "solvers_changed", "unknown")
+
+#: The time-step files that read `adjustTimeStep` (`honours_adjust_time_step`).
+_DELTA_T_FILES = frozenset({"setDeltaT.H", "setMultiRegionDeltaT.H"})
+
+
+def _carries(doc: dict) -> bool:
+    """Whether `doc` may carry v2406's hand-read facts: it is v2406's own (no `against_v2406`),
+    or its `against_v2406` lists no solver added, removed, changed or not read."""
+    against = doc.get("against_v2406")
+    if against is None:
+        return True
+    return not any(against.get(key) for key in _SOLVER_DIFFERENCES)
+
+
+def _names_of(section: dict) -> tuple[str, ...]:
+    return tuple(x["name"] for x in section["fields"])
+
+
+#: The sections of a scan's `controls` the time march is read by (APL-16).
+_CONTROL_SECTIONS = ("pimpleControl", "simpleControl", "Time")
+#: The further facts of a scan's `controls` the march's reading depends on (T-REL-REVIEW-1-0-1
+#: X4): which fvSolution dictionary each control reads, and the files that read each keyword.
+_CONTROL_DICTIONARIES = "dictionaries"
+_CONTROL_READ_IN = ("outerCorrectorResidualControl_read_in", "residualControl_read_in")
+
+
+def _controls_of(doc: dict) -> dict[str, object]:
+    """What APL-16 compares of `doc["controls"]`, as `V2406_CONTROLS` holds it: the three
+    sections, each without its `source`; the `dictionaries` each control reads; and the files
+    that read `outerCorrectorResidualControl` and `residualControl`, as a sorted tuple."""
+    controls = doc["controls"]
+    out: dict[str, object] = {section: {k: v for k, v in controls[section].items()
+                                        if k != "source"}
+                              for section in _CONTROL_SECTIONS}
+    out[_CONTROL_DICTIONARIES] = dict(controls[_CONTROL_DICTIONARIES])
+    for key in _CONTROL_READ_IN:
+        out[key] = tuple(sorted(controls[key]))
+    return out
+
+
+def _families_of(doc: dict) -> dict[str, tuple[str, ...]]:
+    """The non-flow families of `doc` (`Tables.non_flow_families`): each family the scan holds,
+    by the names it resolved. A family its `against_v2406.open` lists (names the scan could not
+    resolve on the pair: not named, passed in by reference), as opposed to one it removed, is not
+    whole, so it keeps v2406's templates for that family (`NON_FLOW_FAMILIES`) after its own:
+    a film field placed apart from the flow on v2406 is placed so on the pair too
+    (T-REL-REVIEW-1-0-1 X3). A family the scan does not hold is not one of the pair's."""
+    opened = (doc.get("against_v2406") or {}).get("open") or {}
+    out: dict[str, tuple[str, ...]] = {}
+    for family, section in doc["families"].items():
+        names = _names_of(section)
+        if f"families/{family}" in opened:
+            names += tuple(n for n in NON_FLOW_FAMILIES.get(family, ()) if n not in names)
+        out[family] = names
+    return out
+
+
+def _tables_from(doc: dict) -> Tables:
+    """A version's `Tables` from its scan, the committed output of the source scan (v2406's own,
+    or `scripts/esi_solvers.py`'s, which never rescans here). Every field the scan reads is computed
+    from it, the v2406-relative sets against the v0.5.0 lists (`ADAPTIVE_TIMESTEP_SOLVERS`,
+    `FIXED_TIMESTEP_SOLVERS`, `STEADY_SOLVERS`) as the typed v2406 sets are; the `_CARRIED`
+    fields are v2406's when `_carries(doc)`, else None. Pure: one document, equal tables."""
+    facts: dict[str, dict] = doc["solvers"]
+    names = frozenset(facts)
+    reads = frozenset(n for n, f in facts.items() if _DELTA_T_FILES & set(f["delta_t"]))
+    simple = frozenset(n for n, f in facts.items() if f["time_loop"] == "simple.loop")
+    ddt = frozenset(n for n, f in facts.items() if f["fvm_ddt"])
+    top = {n: f["dir"].split("/")[0] for n, f in facts.items()}
+    defaults = doc["defaults"]
+    built = {
+        "adaptive": reads - ADAPTIVE_TIMESTEP_SOLVERS,
+        "not_adaptive": (ADAPTIVE_TIMESTEP_SOLVERS & names) - reads,
+        "fixed": (names - reads) - FIXED_TIMESTEP_SOLVERS,
+        "simple_loop": (simple - ddt) - STEADY_SOLVERS,
+        "transient_simple_loop": (simple & ddt) - STEADY_SOLVERS,
+        "no_simple_loop": (STEADY_SOLVERS & names) - simple,
+        "solves": {n: _names_of(f["solves"]) for n, f in facts.items()},
+        "solves_open": {n: tuple(f"{r}()" for r in f["solves"]["library"])
+                        + tuple(f["solves"]["unresolved"])
+                        for n, f in facts.items() if not f["solves"]["complete"]},
+        "turbulent": frozenset(n for n, f in facts.items() if f["solves"]["turbulence"]),
+        "loop_unread": frozenset(n for n, f in facts.items() if f["loop_unread"] is not None),
+        "no_time_loop": frozenset(n for n, f in facts.items() if f["time_loop"] is None),
+        "pimple_outer": frozenset(n for n, f in facts.items()
+                                  if f["outer_loop"] == "pimple.loop"),
+        "lagrangian": frozenset(n for n, d in top.items() if d == "lagrangian"),
+        "combustion": frozenset(n for n, d in top.items() if d == "combustion"),
+        "multiphase": frozenset(n for n, d in top.items() if d == "multiphase"),
+        "momentum_predictor": {n: f["momentum_predictor"] for n, f in facts.items()
+                               if f["momentum_predictor"]},
+        "defaults": {k: (REQUIRED if v["required"] else UNBOUNDED if v["default"] is None
+                         else v["default"], v["source"])
+                     for k, v in defaults["values"].items()},
+        "alpha_controls_general": frozenset(n for n, at in defaults["alpha_controls"].items()
+                                            if at == _INC + "alphaControls.H"),
+        "max_alpha_co": frozenset(defaults["max_alpha_co"]),
+        "baseline_citations": dict(defaults["citations"]),
+        "prescribed_flow": {n: (f["dictionary"], "frozenFlow", f["at"])
+                            for n, f in doc["frozen_flow"]["solvers"].items()},
+        "phase_fraction_printed": {n: tuple((line, at) for line, at in lines)
+                                   for n, lines in doc["phase_fraction"]["solvers"].items()},
+        "non_flow_families": _families_of(doc),
+        "controls": _controls_of(doc),
+    }
+    carried = ({name: getattr(_V2406_TABLES, name) for name in _CARRIED} if _carries(doc)
+               else dict.fromkeys(_CARRIED))
+    return Tables(**built, **carried)
+
+
+def _packaged_tables(data_dir: Path) -> dict[tuple[str, str], Tables]:
+    """The tables of each pair of `PACKAGED_TABLES`, built from its packaged scan
+    (`<data_dir>/solvers-<fork>-<version>.json`). A scan that is missing, not JSON, of another
+    schema than its fork's, of another version than its pair's, or that the builder cannot read
+    gives that pair no entry, so it answers "not known" (APL-8), never v2406's. Raises nothing."""
+    out: dict[tuple[str, str], Tables] = {}
+    for pair in PACKAGED_TABLES:
+        path = Path(data_dir) / f"solvers-{pair.fork}-{pair.version}.json"
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            if (not isinstance(doc, dict) or doc.get("schema") != _TABLE_SCHEMA.get(pair.fork)
+                    or doc.get("version") != pair.version):
+                continue
+            out[tuple(pair)] = _tables_from(doc)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            continue
+    return out
+
+
 #: The tables generated for each pair, by (fork, version) as `courant.forks.Pair` holds it: v2406's
-#: whole, and Foundation 12's defaults alone (its solver tables were not read).
+#: whole (the typed constants), Foundation 12's defaults alone (its solver tables were not read),
+#: and each packaged pair's, built from its own scan (`_packaged_tables`, read once at import).
 _GENERATED: dict[tuple[str, str], Tables] = {
     ("esi", "v2406"): _V2406_TABLES,
     ("foundation", "12"): Tables(defaults=FOUNDATION_12_DEFAULTS),
+    **_packaged_tables(DATA),
 }
 
 
@@ -1085,6 +1283,23 @@ def _table(pair: Pair | None) -> Tables:
     if not tables_by_pair():
         return _V2406_TABLES
     return _GENERATED.get(tuple(pair), UNKNOWN_TABLES) if pair is not None else UNKNOWN_TABLES
+
+
+def controls_as_v2406(*, pair: Pair | None) -> bool:
+    """Whether the table generated for `pair` records v2406's solution controls
+    (`Tables.controls == V2406_CONTROLS`), so that its time march is read as v2406's (TRD
+    APL-16). False for None, for a pair with no generated table, and for a table whose `controls`
+    is None or differs.
+
+    Read through `_table` under `forks.by_pair(True)`, whatever the caller's mode, so the answer
+    does not depend on who asks: the gate under the default and under `--checks 0.8.0`, and the
+    envelope writer (`scripts/package_data.py`), read the same membership (as
+    `pipeline.parser_for` asks `is_multi_run` under `by_pair(False)`)."""
+    from courant import forks
+
+    with forks.by_pair(True):
+        t = _table(pair)
+    return t.controls is not None and t.controls == V2406_CONTROLS
 
 
 def _solver_names() -> frozenset[str]:
@@ -1224,6 +1439,16 @@ def region_loop(solver: str | None, *, pair: Pair | None) -> str | None:
 PAIR_FREE = frozenset({"solver_exec", "exec_lines", "same_solver", "_base", "names_field",
                        "names_a_solver", "judged_exec"})
 
+#: The pair-taking predicates that answer the same in every mode (`forks.by_pair` on or off),
+#: because each asks whether a pair's own generated table is shown equal to v2406's in one part,
+#: and so is not a lookup that falls back to v2406's tables under the default or to "not known"
+#: under `by_pair`. Each returns a bool, never None, and answers False, never True, wherever
+#: the equality is not shown: for None, a pair with no generated table, and a table that lacks
+#: or differs in that part. False there reads no more than today (`controls_as_v2406`: no time
+#: march past a steady one, APL-16). The enumeration of lookups in `test_tables_by_pair` and
+#: `test_solver_tables_pair` skips these; `test_fingerprint_march_pair` pins the set.
+MODE_FREE = frozenset({"controls_as_v2406"})
+
 #: How a log names each component of a field of a type: `psi.name() +
 #: pTraits<Type>::componentNames[cmpt]` (src/finiteVolume/fvMatrices/fvMatrix/fvMatrixSolve.C).
 COMPONENTS: dict[str, tuple[str, ...]] = {
@@ -1338,7 +1563,7 @@ def residual_kind(solver: str | None, name: str, *, pair: Pair | None, phases=No
             return SOLVED
     if fields.turbulence and any(names_field(t, name, phases) for t in TURBULENCE_FIELDS):
         return TURBULENCE
-    for family, templates in NON_FLOW_FAMILIES.items():
+    for family, templates in (_table(pair).non_flow_families or {}).items():
         if family in REGION_FAMILIES and family not in region_families:
             continue
         for template in templates:
@@ -1374,16 +1599,30 @@ def stops_on(solver: str | None, *, pair: Pair | None) -> frozenset[str] | None:
     condition (`V2406_LOOP_UNREAD`). For OpenFOAM.org's `foamRun` and `foamMultiRun`
     (`PIMPLE_CONVERGENCE_SOLVERS`), `END_TIME` and `PIMPLE_RESIDUAL_CONTROL`. The residual
     criterion is always `residual_control_loop`'s, the one reading of that fact. None for any
-    other solver, and for every solver of a pair with no table."""
+    other solver, and for every solver of a pair with no table.
+
+    For a solver of the pair's own, both rules are read from the pair's own `controls` (APL-16),
+    the facts `controls_as_v2406` compares, so that the fingerprint's march and this contract
+    never read two different stopping rules: `END_TIME` only where `Time.run_ends_at_endTime`,
+    the residual criterion only where `simpleControl.loop_ends_run`; None, "not known", for one
+    that loops on `pimple.loop()` where `pimpleControl.loop_ends_run` (a run-level PIMPLE
+    criterion `residual_control_loop` does not attribute), and for every solver of a table with
+    no `controls`."""
     t = _table(pair)
-    if not solver or not _read(t, "solves", "loop_unread", "no_time_loop", "pimple_convergence"):
+    if not solver or not _read(t, "solves", "loop_unread", "no_time_loop", "pimple_convergence",
+                               "pimple_outer", "controls"):
         return None
     base = _base(solver)
     loop = residual_control_loop(base, pair=pair)
     if base in t.solves:
         if base in t.loop_unread:
             return None
-        criteria = set() if base in t.no_time_loop else {END_TIME}
+        if base in t.pimple_outer and t.controls["pimpleControl"]["loop_ends_run"]:
+            return None
+        ends_at_end_time = t.controls["Time"]["run_ends_at_endTime"]
+        criteria = set() if base in t.no_time_loop or not ends_at_end_time else {END_TIME}
+        if loop == "SIMPLE" and not t.controls["simpleControl"]["loop_ends_run"]:
+            loop = None
     elif base in t.pimple_convergence:
         criteria = {END_TIME}
     else:
@@ -1396,12 +1635,16 @@ def stops_on(solver: str | None, *, pair: Pair | None) -> frozenset[str] | None:
 def outer_stops_on(solver: str | None, *, pair: Pair | None) -> frozenset[str] | None:
     """The criteria that end the outer-corrector loop of a time step of `solver`, and not the
     run: `PIMPLE_RESIDUAL_CONTROL` for a solver that loops on `pimple.loop()`
-    (`pimpleControl::loop`). None for a solver v2406 does not build, and for every solver of a
-    pair with no table."""
+    (`pimpleControl::loop`), where the pair's own `controls` say that loop ends the outer
+    correctors (`pimpleControl.loop_ends_outer_correctors`, APL-16). None for a solver v2406 does
+    not build, and for every solver of a pair with no table or a table with no `controls`."""
     t = _table(pair)
-    if not solver or not _read(t, "solves", "pimple_outer") or _base(solver) not in t.solves:
+    if (not solver or not _read(t, "solves", "pimple_outer", "controls")
+            or _base(solver) not in t.solves):
         return None
-    return frozenset({PIMPLE_RESIDUAL_CONTROL} if _base(solver) in t.pimple_outer else ())
+    ends_outer = t.controls["pimpleControl"]["loop_ends_outer_correctors"]
+    return frozenset({PIMPLE_RESIDUAL_CONTROL} if ends_outer and _base(solver) in t.pimple_outer
+                     else ())
 
 
 def stops_on_criterion(solver: str | None, criterion: str, *,

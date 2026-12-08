@@ -14,7 +14,9 @@ a shared, throw-away machine, and the cache is a convenience for a person's own.
   development tree that changes a rule without changing the version cannot serve a stale
   answer), the platform, the Python version, the versions of the libraries the readers parse with
   (a parser upgrade can change what a file means), the verdict schema major, the specification's
-  bytes and its lock hash, and the rules files (OVR-3, none yet);
+  bytes and its lock hash, the rules files (OVR-3, none yet), and the measured set
+  (`courant.forks.MEASURED` by pair id, TRD ADP-13: a candidate pair admitted through
+  `COURANT_CANDIDATE_PAIR` changes which rules decide);
 - the run's fingerprint, taken before the run is verified: the VER-14 manifest (the hashes of the
   files the readers read) and a snapshot of the run's tree: every directory (an empty `1000/`
   that appears or goes changes which time directory a reader takes), every file with its size and
@@ -72,16 +74,27 @@ def default_dir() -> Path:
 
 @lru_cache(maxsize=1)
 def policy_digest() -> str:
-    """SHA-256 over every source file of the `courant` package, by relative path.
+    """SHA-256 over every source file of the `courant` package, and the runtime data it
+    packages, by relative path (`_digest`).
 
     The version alone cannot say which rules decided: between releases the tree changes under
     one version string. Keying on the source makes the cache wrong-answer-proof by construction.
     """
     import courant
 
-    root = Path(courant.__file__).parent
+    return _digest(Path(courant.__file__).parent)
+
+
+def _digest(root: Path) -> str:
+    """`policy_digest` over the package at `root`: every `*.py`, and every JSON file
+    `scripts/package_data.py` packages at the top of `data/`, which decides verdicts as code
+    does: the solver tables (`solvers-*.json`, TRD APL-15), `versions.json` (the measured and
+    refused pairs, VER-5.10), `envelope.json` (zones and practice rules, APL-6),
+    `certification.json` and `certified_codes.json`. A verdict cached before one of them is
+    regenerated is never served after it. Hashing more only invalidates more often."""
     h = hashlib.sha256()
-    for p in sorted(root.rglob("*.py")):
+    files = [*root.rglob("*.py"), *(root / "data").glob("*.json")]
+    for p in sorted(files):
         if "__pycache__" in p.parts:
             continue
         h.update(p.relative_to(root).as_posix().encode() + b"\0")
@@ -116,7 +129,8 @@ def _dist_version(name: str) -> str:
 def context(*, spec: str | Path | None = None, spec_locked_sha256: str | None = None,
             rules: Iterable[str | Path] = ()) -> dict:
     """The run-independent part of the key."""
-    from courant import __version__
+    from courant import __version__, forks
+    from courant.case.fingerprint import pair_id
 
     try:
         spec_sha = _sha_of(Path(spec)) if spec is not None else None
@@ -132,6 +146,7 @@ def context(*, spec: str | Path | None = None, spec_locked_sha256: str | None = 
         "spec_sha256": spec_sha,
         "spec_locked_sha256": spec_locked_sha256.strip().lower() if spec_locked_sha256 else None,
         "rules": sorted(_sha_of(Path(r)) or "" for r in rules),
+        "measured": sorted(pair_id(p) for p in forks.MEASURED),
     }
 
 

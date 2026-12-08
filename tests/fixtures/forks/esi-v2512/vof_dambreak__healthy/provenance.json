@@ -14,7 +14,7 @@
   "--name",
   "courant-forkfix-esi-v2512-vof-dambreak--healthy",
   "--user",
-  "1002:1002",
+  "1000:1000",
   "-v",
   "<work>:/work",
   "--entrypoint",
@@ -24,27 +24,27 @@
   "source /usr/lib/openfoam/openfoam2512/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/multiphase/interFoam/laminar/damBreak/damBreak\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.3 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && interFoam > log.interFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
  ],
  "cores": 2.0,
- "date": "2026-11-30T16:26:16+00:00",
+ "date": "2026-12-06T22:19:24+00:00",
  "expect_end": true,
  "fault": null,
  "files": {
-  "inputs.tar.gz": "6320306a678731a4f01cf25cc22ff7f287d11c73b65a3e23a59a24459cc8aa0a",
-  "log.blockMesh.gz": "a645259028f92fbaff866f5feb21f9b2a0d7b9bcedbae55ce27a60f4fe6be347",
-  "log.interFoam.gz": "39b84210bebf84a1ed249def3788be871751d9378cca4cfdb6aad0b910e43c67",
-  "log.setFields.gz": "51baa006922bd17504f738d1c8d2207d2ab1afcad932a49324f3652d50f6d427"
+  "inputs.tar.gz": "678917e2c839b3769dd5672d10bdbd373a5bf4e8dcdc2edb4c9f09a799e17278",
+  "log.blockMesh.gz": "177df5a840aed4f42317d5d8036537709adadc4e3487e1208eea64297aa8360e",
+  "log.interFoam.gz": "2442e975ae82bd6900345a6cb31b508ce0fb2b1d74f626713277874a408e6d1c",
+  "log.setFields.gz": "d4855dd37b42ab69ae4e41e4b05f316598e29ddaf35475b1db5c06eb0ae5c11c"
  },
  "fork": "esi",
  "generator": {
-  "cases_sha256": "44de0786eee7c3d44b8966c20c6869ebf1c98a14db8d0040fabee93b90662c5a",
-  "commit": "cac98a5fbcb66cec3bb62e1c060e9f5a264b3b08",
+  "cases_sha256": "e8dba5702d81e6725cbf5f8a9ae02ab278aeba8bcab8b09cdac10ad625b4cd64",
+  "commit": "ce47dd1d88eab3d8311da08254a36d34036a1df1",
   "script": "scripts/fork_fixtures.py",
-  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
  },
  "healthy": true,
  "image": {
-  "architecture": "amd64",
+  "architecture": "arm64",
   "given": "opencfd/openfoam-default@sha256:33fb575aa9980d2bc42fd58c75ae698c489293ba30c991380fe3f899c622f319",
-  "id": "sha256:33fb575aa9980d2bc42fd58c75ae698c489293ba30c991380fe3f899c622f319",
+  "id": "sha256:24205c9677d39c95221eb903988094dd7a228fc41a2054df3eaa13f80e465fcb",
   "kind": "digest",
   "labels": {
    "org.opencontainers.image.ref.name": "ubuntu",
@@ -68,7 +68,7 @@
  "status": {
   "error": null,
   "run_exit": 0,
-  "seconds": 1.6,
+  "seconds": 1.2,
   "stage_exit": 0,
   "timed_out": false
  },

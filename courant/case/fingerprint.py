@@ -529,9 +529,11 @@ class _Reading:
         (`solvers.honours_adjust_time_step`), `transient_fixed` when not (a known solver that
         ignores it included).
 
-        These are v2406's semantics. On a run the log or its files say another fork or version
-        produced (`fork` not `esi-v2406`; OpenFOAM.org's `foamRun` ends the run on PIMPLE's
-        `residualControl`), only a steady march is read; the rest is `unknown`. A multi-region
+        These are v2406's semantics, read on a run whose `fork` is not read, or names a pair whose
+        generated solver table records v2406's solution controls (`pimpleControl`,
+        `simpleControl`, `Time`: `solvers.controls_as_v2406`, APL-16). On any other pair
+        (OpenFOAM.org's `foamRun` ends the run on PIMPLE's `residualControl`; a pair with no
+        table), only a steady march is read; the rest is `unknown`. A multi-region
         case's `ddtSchemes` are its regions' and are not read: steady when its solver is steady
         by construction, `unknown` otherwise.
 
@@ -545,9 +547,7 @@ class _Reading:
         march = self._declared_march(region_names)
         if march == "steady":
             return "steady"
-        from courant import forks
-
-        if self.fork not in (pair_id(forks.V2406), UNKNOWN):
+        if self.fork != UNKNOWN and not solvers.controls_as_v2406(pair=pair_of_fact(self.fork)):
             raise _NotRead("log")
         if march == "lts":
             return "lts"

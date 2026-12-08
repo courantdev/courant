@@ -54,11 +54,12 @@ import json
 from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 
+from courant.forks import ENVELOPE_SCHEMA
 from courant.verify import kinds
 
 #: The envelope file's schema id (APL-6, T-COVERAGE-SCHEMA: per measured kind, the rules of
-#: practice admitted there and the measurements that admit each).
-ENVELOPE_SCHEMA = "courant.envelope/1"
+#: practice admitted there and the measurements that admit each) is `courant.forks`'s
+#: `ENVELOPE_SCHEMA`, the one definition (T-CAND-PAIR), imported above and exported here.
 #: Where the packaged envelope lives (written by `scripts/package_data.py` from each pair's
 #: committed records and the registry, `envelope_document`; never read from `tests/`).
 ENVELOPE_FILE = "envelope.json"

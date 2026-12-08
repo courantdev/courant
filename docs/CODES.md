@@ -702,7 +702,7 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 **Means.** This OpenFOAM fork or version is outside the set the gate's error rates were measured on.
 
-**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2406 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
+**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
 
 **Not checked.** Whether the gate's error rates hold for this fork or version: they were not measured on it. The run's own evidence was judged and gave no reject. Read: solver log banner, or the header of a file the run wrote, by banner reader against the measured set (ADP-1).
 
@@ -724,7 +724,7 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 **Means.** The verdict is insufficient, insufficient.unsupported_version: This OpenFOAM fork or version is outside the set the gate's error rates were measured on.
 
-**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2406 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
+**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
 
 **Not checked.** Whether the gate's error rates hold for this fork or version: they were not measured on it. The run's own evidence was judged and gave no reject. Read: solver log banner, or the header of a file the run wrote, by banner reader against the measured set (ADP-1).
 

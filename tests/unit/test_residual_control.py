@@ -119,7 +119,7 @@ def _verify(log: Path, config: dict, tmp_path: Path, checks: str = CHECKS):
     from courant import forks
     from courant.verify.ingest import from_log
     from courant.verify.pipeline import verify_inputs_v1
-    from tests.unit.test_forks import esi
+    from tests.unit.fork_banners import esi
 
     meta = json.loads((CORPUS / "simpleFoam_pitzDaily__healthy.case.json").read_text())
     meta["config"] = config
@@ -313,12 +313,12 @@ def _multi_solve_log() -> str:
     lines = ["Exec   : simpleFoam"]
     for i, first_p in ((1, "0.5"), (2, "3e-3")):
         lines += [f"Time = {i}",
-                  "smoothSolver:  Solving for Ux, Initial residual = 1e-4, "
-                  "Final residual = 1e-6, No Iterations 2",
-                  f"GAMG:  Solving for p, Initial residual = {first_p}, "
-                  "Final residual = 1e-7, No Iterations 5",
-                  "GAMG:  Solving for p, Initial residual = 2e-4, "
-                  "Final residual = 1e-7, No Iterations 5"]
+                  ("smoothSolver:  Solving for Ux, Initial residual = 1e-4, "
+                   "Final residual = 1e-6, No Iterations 2"),
+                  (f"GAMG:  Solving for p, Initial residual = {first_p}, "
+                   "Final residual = 1e-7, No Iterations 5"),
+                  ("GAMG:  Solving for p, Initial residual = 2e-4, "
+                   "Final residual = 1e-7, No Iterations 5")]
     return "\n".join(lines + ["End"]) + "\n"
 
 
@@ -488,8 +488,8 @@ class TestTheStalledResidualDetector:
         lines = ["Exec   : simpleFoam"]
         for i in range(1, steps + 1):
             lines += [f"Time = {i}",
-                      "smoothSolver:  Solving for k, Initial residual = 9e-4, "
-                      "Final residual = 1e-6, No Iterations 2"]
+                      ("smoothSolver:  Solving for k, Initial residual = 9e-4, "
+                       "Final residual = 1e-6, No Iterations 2")]
         events = LogParser(run_id="r").parse_text("\n".join(lines + ["End"]) + "\n")
         cfg = CaseConfig.model_validate(_pitz_config(relaxation=0.05))
         assert (judge_residuals(events, cfg).stall is not None) is stalls

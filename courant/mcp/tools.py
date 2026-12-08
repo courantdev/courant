@@ -314,13 +314,19 @@ def draft_spec(reference_case: str, *, confine: Confinement,
 
 def version() -> dict:
     """The gate's version and the OpenFOAM versions it supports: each (fork, version) pair its
-    error rates were measured on, with its tier (1: measured)."""
+    error rates were measured on (`forks.rated()`), with its tier (1: measured). An admitted
+    candidate pair (TRD ADP-13) is judged as measured but has no published error rate: it is not
+    listed there, and is named apart as `candidate` (`<fork>-<version>`), a key present only
+    when one is admitted."""
     from courant import __version__, forks
 
-    seen = [forks.SolverVersion(fork, ver) for fork, ver in sorted(forks.MEASURED)]
-    return {"courant_version": __version__,
-            "supported_versions": [{"fork": s.fork, "version": s.version, "label": s.label,
-                                    "tier": s.tier} for s in seen]}
+    seen = [forks.SolverVersion(fork, ver) for fork, ver in sorted(forks.rated())]
+    out = {"courant_version": __version__,
+           "supported_versions": [{"fork": s.fork, "version": s.version, "label": s.label,
+                                   "tier": s.tier} for s in seen]}
+    if forks.CANDIDATE is not None:
+        out["candidate"] = f"{forks.CANDIDATE.fork}-{forks.CANDIDATE.version}"
+    return out
 
 
 def explain_code(code: str) -> dict:

@@ -25,6 +25,11 @@ def pytest_configure(config):
 # "no provider is configured" tests depend on whether the machine running them
 # happened to have keys.
 os.environ["COURANT_NO_DOTENV"] = "1"
+# Never judge under the shell's candidate pair (TRD ADP-13, TST-3): `courant.forks` reads
+# COURANT_CANDIDATE_PAIR once at import and fixes `MEASURED` and `CANDIDATE` from it, so it is
+# removed before anything imports `courant`. A test that needs a candidate sets it in a child's
+# environment or patches `forks.MEASURED` and `forks.CANDIDATE` (T-REL-REVIEW-1-0-1 X2).
+os.environ.pop("COURANT_CANDIDATE_PAIR", None)
 
 
 #: The names 0.7.x shipped behind `--checks next` tagged "0.7.0" (on 24 Nov 2026, 10); every other
@@ -122,6 +127,8 @@ def checks_as_060(checks_as_070, monkeypatch):
 
     monkeypatch.setattr(checks, "NEXT", {**{name: "0.6.0" for name in checks.PROMOTED},
                                          **checks.NEXT})
+
+
 
 
 #: The wheel identity `released_wheel` stands in for (`courant.verify.checks.wheel_sha256`).

@@ -51,9 +51,9 @@ More OpenFOAM v2406 tutorials, outside the list above and named nowhere in Coura
 
 ## Healthy tutorials, the 1.0.0 default
 
-75 more cases, OpenFOAM v2406 tutorials outside both lists above, were run unmodified, with courant 1.0.0's default and no specification as the judge. Of the 47 the pre-registered count includes, Courant rejected 3 of 47 (2.19%–17.16%), accepted 16 and found 28 insufficient: 31 of 47 were not accepted. The pre-registered bar was an upper bound of rejects under 10%: it is not met (inconclusive), and the maintainers chose on 5 Dec 2026 to release with the measured rate stated. Healthy means as shipped: a reject is disagreement with the settings OpenCFD ships, not an error found.
+75 more cases, OpenFOAM v2406 tutorials outside both lists above, were run unmodified, with courant 1.0.0's default and no specification as the judge. Of the 47 the pre-registered count includes, Courant rejected 3 of 47 (2.19%–17.16%), accepted 16 and found 28 insufficient: 31 of 47 were not accepted. The pre-registered bar was an upper bound of rejects under 10%: it is not met (inconclusive), and the maintainers chose on 7 Dec 2026 to release with the measured rate stated. Healthy means as shipped: a reject is disagreement with the settings OpenCFD ships, not an error found.
 
-## The Courant Test (31 runs, courant 0.8.0)
+## The Courant Test (31 runs, courant 1.0.1)
 
 Judged correctly 31 of 31; wrong results accepted 0 of 23; good results rejected 0 of 8.
 

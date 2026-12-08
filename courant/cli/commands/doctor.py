@@ -49,6 +49,10 @@ TIER_WORDS: dict[int | None, str] = {
     None: "the fork or the version was not read",
 }
 TIER_MARK: dict[int | None, bool | None] = {1: True, 2: None, 3: False, None: None}
+#: An admitted candidate pair's tier (TRD ADP-13, `courant.forks.CANDIDATE`): judged as measured,
+#: with no published error rate. Both rows that name it say this.
+CANDIDATE_WORDS = ("tier 1 (candidate pair under measurement for this release: no published "
+                   "error rate)")
 
 
 def doctor(
@@ -343,14 +347,16 @@ def _pair_order(pair) -> tuple[str, int, str]:
 def versions_rows() -> list[Row]:
     """The supported-versions table as `courant.forks` read it at import (ADP-6): the measured
     set and where it came from, or why there is none (a refused table, `forks.REFUSED`, or one
-    naming no pair measured: every accept is then withheld), then each tier's pairs."""
+    naming no pair measured: every accept is then withheld), then each tier's pairs. The set the
+    gate's error rates were measured on is `forks.rated()`; an admitted candidate pair (ADP-13)
+    is named apart, in its own `candidate` row."""
     from courant import forks
 
     if forks.REFUSED is not None:
         head: Row = ("supported versions", False,
                      (f"the shipped table was refused: {forks.REFUSED}; measured: "
                       f"{forks.measured_label()}; every accept is withheld (VER-5.10)"))
-    elif not forks.MEASURED:
+    elif not forks.rated():
         head = ("supported versions", False,
                 f"measured: {forks.measured_label()}; every accept is withheld (VER-5.10)")
     else:
@@ -359,10 +365,15 @@ def versions_rows() -> list[Row]:
         head = ("supported versions", True, f"measured: {forks.measured_label()}, from {source}")
     tier2 = [forks.label(*p) or "" for p in sorted(forks.READ, key=_pair_order)
              if forks.tier(*p) == 2]
-    return [
+    rows = [
         head,
-        ("tier 1", True if forks.MEASURED else None,
-         f"{forks.measured_label()}: {TIER_WORDS[1]}" if forks.MEASURED else "none"),
+        ("tier 1", True if forks.rated() else None,
+         f"{forks.measured_label()}: {TIER_WORDS[1]}" if forks.rated() else "none"),
+    ]
+    if forks.CANDIDATE is not None:
+        rows.append(("candidate", None, f"{forks.label(*forks.CANDIDATE)}: {CANDIDATE_WORDS}"))
+    return [
+        *rows,
         ("tier 2", None, f"{', '.join(tier2) or 'none'}: {TIER_WORDS[2]}"),
         ("tier 3", None, ("every other version read (another fork, an older release, a dev "
                           f"build): {TIER_WORDS[3]}")),
@@ -422,7 +433,8 @@ def read_case(case: str, mode: str, log: str | None, seconds: float):
 def case_rows(case: str, verdict, mode: str) -> list[Row]:
     """The fork and version the gate read in `case` (`verdict`, from `read_case` under `mode`),
     D3's tier (`forks.tier`, the one decider) and the zone the verdict states (its `zone`, else
-    its coverage's: never recomputed)."""
+    its coverage's: never recomputed). A run of an admitted candidate pair (ADP-13) is tier 1
+    with the candidate's words, `CANDIDATE_WORDS`: no published error rate covers it."""
     from courant import forks
     from courant.verify import coverage
     from courant.verify.checks import DECIDE_APPLICABILITY, enabled
@@ -433,6 +445,8 @@ def case_rows(case: str, verdict, mode: str) -> list[Row]:
         ("case", True, case),
         ("fork and version", True if fork and version else None,
          forks.label(fork, version) or "not read"),
+        ("tier", None, CANDIDATE_WORDS) if forks.CANDIDATE is not None
+        and (fork, version) == forks.CANDIDATE else
         ("tier", TIER_MARK[tier],
          f"{tier}: {TIER_WORDS[tier]}" if tier is not None else TIER_WORDS[None]),
     ]

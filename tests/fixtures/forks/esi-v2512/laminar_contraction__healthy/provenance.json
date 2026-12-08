@@ -1,0 +1,78 @@
+{
+ "cap_s": 900,
+ "case": "laminar_contraction",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2512-laminar-contraction--healthy",
+  "--user",
+  "1000:1000",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:33fb575aa9980d2bc42fd58c75ae698c489293ba30c991380fe3f899c622f319",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2512/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/pimpleFoam/laminar/planarContraction\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.2 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && pimpleFoam > log.pimpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-06T22:20:14+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "28d2561f553df75460a19ecbb46002691e7719f2644b67ec4cb1ab02d4d25361",
+  "log.blockMesh.gz": "4f59cd7fa85cca7a79dcbcaef9ff64a760b77ad788b8044d3fa03209b2ed9e6d",
+  "log.pimpleFoam.gz": "973cdc39eb5e5ac7ac70ca05cf1861ad39bf271960b5861e95db2bfb40a4459f"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "e8dba5702d81e6725cbf5f8a9ae02ab278aeba8bcab8b09cdac10ad625b4cd64",
+  "commit": "ce47dd1d88eab3d8311da08254a36d34036a1df1",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "arm64",
+  "given": "opencfd/openfoam-default@sha256:33fb575aa9980d2bc42fd58c75ae698c489293ba30c991380fe3f899c622f319",
+  "id": "sha256:24205c9677d39c95221eb903988094dd7a228fc41a2054df3eaa13f80e465fcb",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-esi-2512",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2512",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:33fb575aa9980d2bc42fd58c75ae698c489293ba30c991380fe3f899c622f319"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "laminar_contraction__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "pimpleFoam",
+ "solver_version": "v2512",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 37.2,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/pimpleFoam/laminar/planarContraction",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2512"
+}

@@ -741,8 +741,10 @@ SPEC_EXTRACTED = ("Conformance was checked against an unconfirmed extracted spec
 
 # ---------------------------------------------------------------- ADP-1: the fork and version
 #: ADP-1's not-checked lines, templates of cause `fork` (GATE-4). `courant.forks.not_checked`
-#: fills them with the OpenFOAM it read and the measured set (`courant.forks.MEASURED`), so
-#: none names a fork or a version here (ARC-14). Default-on: reporting, no verdict change.
+#: fills them with the OpenFOAM it read and the set the error rates were measured on
+#: (`courant.forks.rated()`, through `_against_the_set`: the measured set without an admitted
+#: candidate, ADP-13), so none names a fork or a version here (ARC-14). Default-on: reporting,
+#: no verdict change.
 #: A version outside the measured set, read from the log's banner or a file the run wrote.
 VERSION_UNMEASURED = ("The gate's error rates were measured on {measured} only; {where} names "
                       "{label}, which they do not cover.")

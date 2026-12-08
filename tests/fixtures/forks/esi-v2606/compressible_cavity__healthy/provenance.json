@@ -14,7 +14,7 @@
   "--name",
   "courant-forkfix-esi-v2606-compressible-cavity--healthy",
   "--user",
-  "1002:1002",
+  "1000:1000",
   "-v",
   "<work>:/work",
   "-v",
@@ -26,29 +26,29 @@
   "source /usr/lib/openfoam/openfoam2606/etc/bashrc 2>/dev/null || true\nexport FOAM_TUTORIALS=/tutorials\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/compressible/rhoPimpleFoam/RAS/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 1 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && rhoPimpleFoam > log.rhoPimpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
  ],
  "cores": 2.0,
- "date": "2026-11-30T11:24:40+00:00",
+ "date": "2026-12-06T22:20:28+00:00",
  "expect_end": true,
  "fault": null,
  "files": {
-  "inputs.tar.gz": "c142ae4cc4c001dc7d5dc26beae315bb5ab0df7ad165265577da96b3bb833806",
-  "log.blockMesh.gz": "399b32dd1c52eb95f1b03e770ed4eb4a5f5bbeadbb36d1de41f07ad37680deff",
-  "log.rhoPimpleFoam.gz": "ea6ed9794b41996bc10c7c5cfdadf40dcbce5b11d880b3d723fc5b488205281d"
+  "inputs.tar.gz": "508b937100f87c8d863ae18e6032805a3ea660568bccf3bd62445f082704fc98",
+  "log.blockMesh.gz": "02cbcee4ac1cc24c34f3140a5acfe603e9fd3cd9f1a6ec1b99b3ee27329c09b3",
+  "log.rhoPimpleFoam.gz": "6295af851b46a17c92db6a114a5a5499a5b591bdd574283a8fda49dc3e8e55a8"
  },
  "fork": "esi",
  "generator": {
-  "cases_sha256": "0a5c925dae4afd9ba22c91f238f06ce3c981ae7f1a2e17f2a24dc8202946f7ad",
-  "commit": "00fb79bd0a878eec95c0fb351fea3395a05e080d",
+  "cases_sha256": "e8dba5702d81e6725cbf5f8a9ae02ab278aeba8bcab8b09cdac10ad625b4cd64",
+  "commit": "ce47dd1d88eab3d8311da08254a36d34036a1df1",
   "script": "scripts/fork_fixtures.py",
-  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
  },
  "healthy": true,
  "image": {
-  "architecture": "amd64",
+  "architecture": "arm64",
   "given": "opencfd/openfoam-run@sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
-  "id": "sha256:4229997e74defb81548222d511b8e3b95b98305e5df41b8e88b031813fe47eeb",
+  "id": "sha256:479ee5223a8201e2992a42eb8877fcf37852404eb63efe766ddf4e3ee47ce690",
   "kind": "digest",
   "labels": {
-   "org.opencontainers.image.created": "2026-06-10T03:30:57.931695+00:00",
+   "org.opencontainers.image.created": "2026-06-10T03:33:03.035505+00:00",
    "org.opencontainers.image.description": "The Ubuntu container image maintained by Canonical\n\nUbuntu is a Debian-based Linux operating system that runs from the desktop to the cloud, to all your internet connected things.\nIt is the world's most popular operating system across public clouds and OpenStack clouds.\nIt is the number one platform for containers; from Docker to Kubernetes to LXD, Ubuntu can run your containers at scale.\nFast, secure and simple, Ubuntu powers millions of PCs worldwide.\n",
    "org.opencontainers.image.title": "ubuntu",
    "org.opencontainers.image.version": "26.04"
@@ -70,7 +70,7 @@
  "status": {
   "error": null,
   "run_exit": 0,
-  "seconds": 1.6,
+  "seconds": 0.8,
   "stage_exit": 0,
   "timed_out": false
  },
