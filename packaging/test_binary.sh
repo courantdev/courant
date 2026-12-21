@@ -195,9 +195,10 @@ elif [[ -z "$SINK_PYTHON" ]]; then
 else
     USAGE="$WORK/usage-sender"
     mkdir -p "$USAGE/home" "$USAGE/posts"
-    "$SINK_PYTHON" - "$USAGE/posts" <<'PY' &
+    "$SINK_PYTHON" - "$USAGE/posts" 2>"$USAGE/sink.err" <<'PY' &
 import http.server
 import os
+import socketserver
 import sys
 import time
 from pathlib import Path
@@ -219,7 +220,17 @@ class Sink(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.HTTPServer(("127.0.0.1", 0), Sink)
+class Server(http.server.HTTPServer):
+    def server_bind(self):
+        # HTTPServer's own server_bind asks socket.getfqdn("127.0.0.1"), a reverse DNS lookup
+        # that macOS sends to the network. On CI's macOS runners the sink never wrote its port
+        # (release.yml trial build, 21 Dec 2026), probably because the lookup outlasted the wait
+        # below. The sink needs no server name, so it binds without the lookup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
+server = Server(("127.0.0.1", 0), Sink)
 server.timeout = 0.5
 (out / ".port").write_text(str(server.server_address[1]))
 os.replace(out / ".port", out / "port")
@@ -228,10 +239,11 @@ while time.monotonic() < end:
     server.handle_request()
 PY
     SINK=$!
-    for _ in $(seq 1 100); do [[ -s "$USAGE/posts/port" ]] && break; sleep 0.1; done
+    for _ in $(seq 1 300); do [[ -s "$USAGE/posts/port" ]] && break; sleep 0.1; done
     if [[ ! -s "$USAGE/posts/port" ]]; then
         kill "$SINK" 2>/dev/null || true
         echo "  FAIL  the loopback sink for the usage sender never started" >&2
+        cat "$USAGE/sink.err" >&2
         exit 1
     fi
     PORT="$(cat "$USAGE/posts/port")"
@@ -273,7 +285,11 @@ PY
 )"
     code=$?
     set -e
-    [[ $code -eq 0 ]] || { echo "  FAIL  the usage sender from the binary: $verdict" >&2; exit 1; }
+    if [[ $code -ne 0 ]]; then
+        echo "  FAIL  the usage sender from the binary: $verdict" >&2
+        cat "$USAGE/sink.err" >&2
+        exit 1
+    fi
     echo "  ok    the usage sender runs from the binary: one POST after the CLI exited ($verdict)"
     pass=$((pass + 1))
 fi
