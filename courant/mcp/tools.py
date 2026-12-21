@@ -1,7 +1,8 @@
 """The MCP tools as plain functions (TRD MCP-2), testable without a transport.
 
-Read-only by construction (MCP-4): no tool writes a file, runs a process or
-opens a socket. Paths are confined to the roots the user allows (MCP-3): the paths a tool is
+Read-only by construction (MCP-4): no tool writes to a case, runs a solver or opens a
+socket; a case is read in a child process ended at the time limit (`courant.verify.limit`). The
+server, not the tools, records usage counts per call (docs/NETWORK.md). Paths are confined to the roots the user allows (MCP-3): the paths a tool is
 given, every file its readers open under them, and every link in the case
 (`courant.case.reads.confined`).
 
@@ -92,15 +93,16 @@ def _run_root(target: Path) -> Path:
 
 
 def _verdict_of(target: Path, sidecar: Path | None, spec_path: Path | None,
-                spec_sha256: str | None, schema: int, checks: str, log: Path | None) -> dict:
-    """The verdict `courant verify` reads (`from_path` with `--checks` and `--log`, then the
-    specification), as the JSON `--json` prints."""
+                spec_sha256: str | None, schema: int, checks: str, log: Path | None,
+                log_read_limit: int | None = None) -> dict:
+    """The verdict `courant verify` reads (`from_path` with `--checks`, `--log` and
+    `--log-read-limit`, then the specification), as the JSON `--json` prints."""
     from courant.verify import InputError, verify_path
     from courant.verify.verdict2 import in_schema
 
     try:
         verdict = verify_path(target, sidecar, spec=spec_path, spec_locked_sha256=spec_sha256,
-                              checks=checks, log=log)
+                              checks=checks, log=log, log_read_limit=log_read_limit)
     except InputError as exc:
         raise Refused(str(exc)) from exc
     return json.loads(in_schema(verdict, schema).to_json())
@@ -108,8 +110,8 @@ def _verdict_of(target: Path, sidecar: Path | None, spec_path: Path | None,
 
 def verify_run(path: str, case_json: str | None = None, spec: str | None = None,
                spec_sha256: str | None = None, schema: int = 2, log: str | None = None,
-               checks: str = "default", timeout: float | None = None, *,
-               confine: Confinement) -> dict:
+               checks: str = "default", timeout: float | None = None,
+               log_read_limit: str | int | None = None, *, confine: Confinement) -> dict:
     """Verify a completed simulation (a case directory or a solver log).
 
     Returns the verdict JSON (schema courant.verdict/2 by default, courant.verdict/1 with
@@ -123,9 +125,15 @@ def verify_run(path: str, case_json: str | None = None, spec: str | None = None,
     `log`, `checks` and `timeout` are `courant verify`'s `--log`, `--checks` and `--timeout`
     (MCP-7), read by the same code: the solver log of the case directory `path`, wherever it is
     inside the roots; the checks mode; the limit on the reading (`PastLimit` past it).
+    `log_read_limit` is `--log-read-limit` (GATE-10 as amended 19 Dec 2026): the most of the
+    solver log to read, such as "4GiB", only above the default; the verdict states it.
     """
     from courant.cli.commands.verify import checks_problem
-    from courant.verify import verify_path  # noqa: F401 - imported here, before the child forks
+    from courant.verify import (
+        InputError,
+        verify_path,  # noqa: F401 - imported here, before the child forks
+    )
+    from courant.verify.ingest import log_read_limit as limit_of_log
 
     _schema_check(schema)
     if (problem := checks_problem(checks)) is not None:
@@ -135,12 +143,17 @@ def verify_run(path: str, case_json: str | None = None, spec: str | None = None,
                       "nothing without the specification (courant verify: --spec-sha256 needs "
                       "--spec)")
     _seconds(timeout)
+    try:
+        read_limit = limit_of_log(log_read_limit)       # as the CLI refuses it (MCP-8)
+    except InputError as exc:
+        raise Refused(str(exc)) from exc
     target = confine.check(path)
     sidecar = confine.check(case_json) if case_json else None
     spec_path = confine.check(spec) if spec else None
     log_path = confine.check(log) if log else None
     return _read_limited(confine, target, timeout, _verdict_of, target, sidecar, spec_path,
-                         spec_sha256, schema, checks, log_path, root=_run_root(target))
+                         spec_sha256, schema, checks, log_path, read_limit,
+                         root=_run_root(target))
 
 
 #: GATE-5 / SB-18: said with every score, because the score is advice and not a certification.
@@ -157,7 +170,7 @@ def _scored(target: Path, spec_path: Path, spec_sha256: str | None,
             reported_success: bool | None, schema: int) -> dict:
     """`score_agent_output`'s reading and score, in the reading child."""
     from courant.verify import InputError, from_path, verify_inputs, with_spec
-    from courant.verify.schema import executed_in_log, outcome_of
+    from courant.verify.schema import executed_read, outcome_of
     from courant.verify.verdict2 import in_schema
 
     try:
@@ -165,7 +178,8 @@ def _scored(target: Path, spec_path: Path, spec_sha256: str | None,
         verdict = verify_inputs(inputs)
     except InputError as exc:
         raise Refused(str(exc)) from exc
-    executed = executed_in_log(inputs.log_text, inputs.checks, given=inputs.exit_code)
+    executed = executed_read(inputs.log_text, inputs.checks, given=inputs.exit_code,
+                             cut=inputs.log_cut)
     scored = outcome_of(verdict, executed=executed,
                         executed_source="agent_log", reported_success=reported_success
                         ).model_dump(include=_SCORED)
@@ -305,7 +319,8 @@ def draft_spec(reference_case: str, *, confine: Confinement,
                timeout: float | None = None) -> dict:
     """`courant spec init`'s draft of the reference case a task is written against: `spec`, the
     courant.spec/1 document, and `sha256`, the hash the file `courant spec init -o` writes would
-    have (the lock). Writes nothing: review the draft, save it, and lock it."""
+    have (the lock). The tool itself writes nothing; usage counts may be recorded and sent after
+    it (docs/NETWORK.md). Review the draft, save it, and lock it."""
     import courant.spec.command  # noqa: F401 - imported here, before the child forks
 
     target = confine.check(reference_case)

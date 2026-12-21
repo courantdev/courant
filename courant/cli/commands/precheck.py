@@ -68,7 +68,7 @@ def precheck(
     check: str = typer.Option(None, "--check", help="Check a pre-check archive: its manifest, its verdicts and its summary. Exit 5 on any difference."),
     debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal error instead of one line."),
 ) -> None:
-    """Verify every run under DIR and write one archive to send to Courant. Sends nothing."""
+    """Verify every run under DIR and write one archive to send to Courant. Sends no file: you send it."""
     from courant.verify import precheck as pc
 
     if check:
@@ -165,8 +165,9 @@ def precheck(
           "summary.md and MANIFEST.sha256"
           + (", and the solver logs listed above" if include_logs else
              "; no log, deck, mesh or field file") + ".")
-    print("This command sends nothing and opens no network connection: the archive stays on "
-          "this machine until you send it.")
+    print("This command itself sends nothing of the archive and opens no network connection: "
+          "the archive stays on this machine until you send it. Usage counts may be sent after "
+          "it (docs/NETWORK.md).")
 
     if out is None:
         path = Path.cwd() / pc.default_name(members, pc.utc_today())

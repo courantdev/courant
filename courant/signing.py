@@ -10,12 +10,45 @@ lies inside a repository, and never logged, printed or copied: only its public h
 
 from __future__ import annotations
 
+import hashlib
+import importlib
 import os
 from pathlib import Path
 
 
 class SignatureError(ValueError):
     """A key or a signature that cannot be used. The message never contains key material."""
+
+
+def require_cryptography(what: str) -> None:
+    """Refuse, in one line, when this install has no `cryptography`: it is not a base dependency
+    of courant-dev (the binary carries it; a plain `pip install courant-dev` may not), and
+    without this the first signing call ends in a ModuleNotFoundError (T-PACK-SIGN review)."""
+    try:
+        importlib.import_module("cryptography.hazmat.primitives.asymmetric.ed25519")
+    except ImportError:
+        raise SignatureError(f"{what} needs the `cryptography` package, which this install does "
+                             "not have: pip install 'cryptography>=42' into Courant's own "
+                             "environment") from None
+
+
+def file_entry(path: str | Path, label: str, key: str) -> dict:
+    """One file of a signed directory: `{key: label, "bytes", "sha256"}`. The one rule both
+    signed directories use, a private evaluation's `signature.json` (keyed by `path`) and an
+    evidence pack's `pack.sig` (`courant.verify.packsig`, keyed by `name`)."""
+    data = Path(path).read_bytes()
+    return {key: label, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def changed_files(then: object, now: dict, key: str) -> str:
+    """What differs between a signed block (`then`, as read from the signature file, so of any
+    shape) and the block the files give now: the entries added, removed or changed, by `key`,
+    comma-separated; "the signed block" when only the block's other fields differ."""
+    listed = {f.get(key): f for f in then.get("files", []) if isinstance(f, dict)} \
+        if isinstance(then, dict) and isinstance(then.get("files"), list) else {}
+    held = {f[key]: f for f in now["files"]}
+    names = sorted(str(n) for n in set(listed) | set(held) if listed.get(n) != held.get(n))
+    return ", ".join(names) or "the signed block"
 
 
 def repository_root(path: str | Path) -> Path | None:
@@ -108,5 +141,6 @@ def verify_bytes(data: bytes, signature_hex: str, public_key: str) -> bool:
     return True
 
 
-__all__ = ["SignatureError", "load_private", "public_bytes", "public_bytes_hex", "public_key_hex",
-           "repository_root", "sign_bytes", "sign_with", "verify_bytes"]
+__all__ = ["SignatureError", "changed_files", "file_entry", "load_private", "public_bytes",
+           "public_bytes_hex", "public_key_hex", "repository_root", "require_cryptography",
+           "sign_bytes", "sign_with", "verify_bytes"]

@@ -461,7 +461,7 @@
   },
   "CoverageBlock": {
    "additionalProperties": false,
-   "description": "TRD APL-5 (docs/specs/spec-applicability.md D5, D7): what the verdict rests on. The case's\nfingerprint (`courant.fingerprint/1`, or `{\"source\": \"view\"}` with no case directory); the\nzone (3: the reading incomplete; else null where applicability was not assessed, which\n`not_assessed` says; else 1, a measured kind, or 2, the reading complete and the kind not\nmeasured); the measured kind, why (`envelope_reason`, the reason every rule of practice the\nenvelope kept from deciding gives), whose membership facts it was asked of\n(`membership_source`: the run's, or a binding specification's pinned ones) and which of the\nkind's facts were not read and matched as wildcards (`membership_unread`); the checks that\ndecided and those that abstained with their reasons; the reading.",
+   "description": "TRD APL-5 (the applicability design, D5 and D7): what the verdict rests on. The case's\nfingerprint (`courant.fingerprint/1`, or `{\"source\": \"view\"}` with no case directory); the\nzone (3: the reading incomplete; else null where applicability was not assessed, which\n`not_assessed` says; else 1, a measured kind, or 2, the reading complete and the kind not\nmeasured); the measured kind, why (`envelope_reason`, the reason every rule of practice the\nenvelope kept from deciding gives), whose membership facts it was asked of\n(`membership_source`: the run's, or a binding specification's pinned ones) and which of the\nkind's facts were not read and matched as wildcards (`membership_unread`); the checks that\ndecided and those that abstained with their reasons; the reading.",
    "properties": {
     "abstained": {
      "items": {
@@ -626,6 +626,78 @@
     "bar"
    ],
    "title": "CoverageItem",
+   "type": "object"
+  },
+  "CredibilityBlock": {
+   "additionalProperties": false,
+   "description": "TRD REP-9, under `report.credibility` only: the crosswalk's rows on this verdict, and the\nplacard (null inside the measured envelope or where no zone was assigned).",
+   "properties": {
+    "placard": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Placard"
+    },
+    "rows": {
+     "items": {
+      "$ref": "#/$defs/CredibilityRow"
+     },
+     "title": "Rows",
+     "type": "array"
+    }
+   },
+   "required": [
+    "placard",
+    "rows"
+   ],
+   "title": "CredibilityBlock",
+   "type": "object"
+  },
+  "CredibilityRow": {
+   "additionalProperties": false,
+   "description": "TRD REP-9: one item of a standard (`courant.verify.credibility.CROSSWALK`) against this\nverdict's evidence: `measured` when a check it names decided, or the input its finding-only\nchecks judge was read (the mesh, the case configuration), or, for the envelope, a zone was\nassigned, or, for use error, a locked specification was compared with the run; those are in\n`evidence`. Else `not measured`. `note` says why not, names each abstention, and says what\nCourant does not measure of the item.",
+   "properties": {
+    "evidence": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Evidence",
+     "type": "array"
+    },
+    "item": {
+     "title": "Item",
+     "type": "string"
+    },
+    "note": {
+     "title": "Note",
+     "type": "string"
+    },
+    "standard": {
+     "title": "Standard",
+     "type": "string"
+    },
+    "status": {
+     "enum": [
+      "measured",
+      "not measured"
+     ],
+     "title": "Status",
+     "type": "string"
+    }
+   },
+   "required": [
+    "standard",
+    "item",
+    "status",
+    "evidence",
+    "note"
+   ],
+   "title": "CredibilityRow",
    "type": "object"
   },
   "Criterion": {
@@ -1007,6 +1079,18 @@
      "default": null,
      "title": "Foamlib"
     },
+    "log_read_limit": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Log Read Limit"
+    },
     "name": {
      "default": "courant",
      "title": "Name",
@@ -1080,6 +1164,17 @@
    "anyOf": [
     {
      "$ref": "#/$defs/CoverageBlock"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "credibility": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/CredibilityBlock"
     },
     {
      "type": "null"

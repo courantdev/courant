@@ -28,7 +28,6 @@ import multiprocessing
 import os
 import pickle
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -40,13 +39,19 @@ from typer.testing import CliRunner
 from courant.cli.main import app
 from courant.data import DEMO
 
+# The demo's runs and `courant verify`'s outputs on them: one list, shared with
+# tests/unit/test_usage_bytes.py (T-USAGE-RECORD, fixture F2).
+from tests.unit.demo_invocations import (
+    BLOWUP,
+    BLOWUP_CASE,
+    HEALTHY,
+    HEALTHY_CASE,
+    VERDICT_EXITS,
+    build_work,
+)
+from tests.unit.demo_invocations import verify_invocations as _verify_invocations
+
 ROOT = Path(__file__).resolve().parents[2]
-HEALTHY = DEMO / "icoFoam_cavity__healthy.log.gz"
-HEALTHY_CASE = DEMO / "icoFoam_cavity__healthy.case.json"
-BLOWUP = DEMO / "icoFoam_cavity__cfl_blowup.log.gz"
-BLOWUP_CASE = DEMO / "icoFoam_cavity__cfl_blowup.case.json"
-UNITS = DEMO / "icoFoam_cavity__transport_units.log.gz"
-UNITS_CASE = DEMO / "icoFoam_cavity__transport_units.case.json"
 FAKE_KEY = "test-value-not-a-key"          # a test value: no request ever leaves this file
 INTERNET = (socket.AF_INET, socket.AF_INET6)
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -275,53 +280,10 @@ def test_the_guard_sees_into_the_reading_child(watch, no_processes, tmp_path):
 # ------------------------------------------------------------------ the inputs
 @pytest.fixture
 def work(tmp_path):
-    from courant.data import extract_demo_case
-    from courant.spec import draft_spec
-
-    case = extract_demo_case(tmp_path / "demo")
-    spec = tmp_path / "spec.json"
-    spec.write_text(draft_spec(case).to_json())
-    runs = tmp_path / "runs"
-    runs.mkdir()
-    for log, sidecar in ((HEALTHY, HEALTHY_CASE), (BLOWUP, BLOWUP_CASE), (UNITS, UNITS_CASE)):
-        shutil.copy(log, runs / log.name)
-        shutil.copy(sidecar, runs / sidecar.name)
-    task = tmp_path / "task.txt"
-    task.write_text("Run the pitzDaily tutorial with an inlet velocity of 10 m/s.")
-    return {"case": case, "spec": spec, "runs": runs, "task": task, "tmp": tmp_path}
+    return build_work(tmp_path)
 
 
 # ------------------------------------------------------------------ 1. courant verify
-VERDICT_EXITS = {0, 2, 3}      # accept, reject, insufficient
-
-
-def _verify_invocations(w: dict) -> list[tuple[list[str], set[int]]]:
-    """`courant verify` on the demo, in each of its outputs. (args, the exit codes it may have)."""
-    from courant.spec import load_spec
-
-    case, spec, tmp = str(w["case"]), str(w["spec"]), w["tmp"]
-    _, spec_sha = load_spec(w["spec"])
-    pack, record = str(tmp / "pack"), str(tmp / "record.json")
-    return [
-        ([str(HEALTHY), "--case-json", str(HEALTHY_CASE), "--json"], {0}),
-        ([str(BLOWUP), "--case-json", str(BLOWUP_CASE)], {2}),
-        ([str(UNITS), "--case-json", str(UNITS_CASE), "--report", "md"], VERDICT_EXITS),
-        ([case], VERDICT_EXITS),
-        ([case, "--json"], VERDICT_EXITS),
-        ([case, "--report", "md"], VERDICT_EXITS),
-        ([case, "--html", str(tmp / "r.html")], VERDICT_EXITS),
-        ([case, "--spec", spec, "--spec-sha256", spec_sha], VERDICT_EXITS),
-        ([case, "--spec", spec, "--spec-sha256", "0" * 64], VERDICT_EXITS),   # a changed spec
-        ([case, "--pack", pack], VERDICT_EXITS),
-        (["--check-pack", pack, "--root", case], {0}),
-        ([case, "--record", record], VERDICT_EXITS),
-        (["--check-record", record, "--root", case], {0}),
-        (["--batch", str(w["runs"]), "--junit", str(tmp / "j.xml")], VERDICT_EXITS),
-        (["--about"], {0}),
-        (["--about", "--json"], {0}),
-    ]
-
-
 def test_courant_verify_on_the_demo_opens_no_socket_and_starts_no_process(watch, no_processes,
                                                                           work):
     """Not even a local socket: verification reads files and prints, and that is all it does."""
@@ -358,6 +320,7 @@ def _offline_invocations(w: dict) -> dict[str, list[list[str]]]:
     """Every visible command, each subcommand and the main options, on the demo data."""
     case, spec, runs, tmp = str(w["case"]), str(w["spec"]), str(w["runs"]), w["tmp"]
     return {
+        "usage": [["status"], ["show"], ["off"], ["on"], ["reset"], ["flush"]],
         # (courant verify in all its outputs is held to more, by the first test above)
         "verify": [[case], [str(HEALTHY), "--case-json", str(HEALTHY_CASE), "--json"],
                    [case, "--spec", spec], ["--about"]],
@@ -382,6 +345,8 @@ def _offline_invocations(w: dict) -> dict[str, list[list[str]]]:
         "report": [[str(tmp / "p.zip"), "-o", str(tmp / "r.html")]],
         "explain": [["cfl.max"], ["VER-5.10", "--json"], ["nope"]],
         "history": [[str(tmp)], [str(tmp), "--html", str(tmp / "history.html")]],
+        # REC-4: verified offline against a public key; an unsigned or absent pack is exit 5.
+        "pack": [["check", str(tmp / "pack"), "--root", case, "--public-key", "00" * 32]],
     }
 
 
@@ -435,11 +400,20 @@ def test_mcp_tools_open_no_network_connection(watch, work):
 
 
 # ------------------------------------------------------------------ 3. the network commands
+def _says_it_itself_contacted_nothing(output: str) -> None:
+    """T-REL-REVIEW-1-0-2 C5 (TRD USE-7, 10 Dec 2026): a recorded command that opened no
+    connection says it is its own ("itself contacted nothing"), not the bare "Nothing was
+    contacted": with usage on, the usage sender may start after it."""
+    flat = " ".join(output.split())
+    assert "itself contacted nothing" in flat, output
+    assert "nothing was contacted" not in flat.lower(), output
+
+
 def test_update_contacts_nothing_unless_it_downloads(watch):
     res = _run("update")                      # a pip installation: prints the pip command
     assert res.exit_code == 0 and watch.connections == []
     assert "pip install --upgrade courant-dev" in res.output
-    assert "Nothing was contacted" in res.output
+    _says_it_itself_contacted_nothing(res.output)
 
 
 def test_update_names_github_and_reports_cleanly_when_blocked(watch, monkeypatch, tmp_path):
@@ -449,7 +423,8 @@ def test_update_names_github_and_reports_cleanly_when_blocked(watch, monkeypatch
     monkeypatch.setattr(update, "target_triple", lambda: "darwin-arm64")
     res = _run("update", "--check")
     assert res.exit_code == 0 and watch.connections == []
-    assert "github.com" in res.output and "Nothing was contacted" in res.output
+    assert "github.com" in res.output
+    _says_it_itself_contacted_nothing(res.output)
 
     monkeypatch.setattr(update.sys, "executable", str(tmp_path / "courant"))
     res = _run("update")
@@ -483,7 +458,7 @@ def test_a_model_judge_no_model_may_take_contacts_nothing(watch, monkeypatch):
     assert res.exit_code == 3, res.output         # a stop: nothing is scored or written
     assert watch.connections == [], watch.connections
     assert "not measured for judge (ARC-12)" in res.output
-    assert "Nothing was contacted" in res.output
+    _says_it_itself_contacted_nothing(res.output)
     assert "contacting" not in res.output and FAKE_KEY not in res.output
 
 
@@ -515,7 +490,7 @@ def test_spec_extract_no_model_may_take_contacts_nothing(watch, monkeypatch, wor
     _no_traceback(res)
     assert res.exit_code == 4
     assert watch.connections == []
-    assert "Nothing was contacted" in res.output
+    _says_it_itself_contacted_nothing(res.output)
     assert "contacting" not in res.output and FAKE_KEY not in res.output
 
     monkeypatch.delenv("OPENROUTER_API_KEY")
@@ -523,12 +498,35 @@ def test_spec_extract_no_model_may_take_contacts_nothing(watch, monkeypatch, wor
     assert res.exit_code == 4 and watch.connections == []
 
 
+def test_usage_flush_names_its_host_and_reports_cleanly_when_blocked(watch, monkeypatch,
+                                                                      tmp_path):
+    """T-USAGE-SEND C9, test 22: with usage on, a spool and an allowed endpoint, `courant usage
+    flush` names the host before it contacts it, the guard sees the attempt (and only that host),
+    and it exits 0 with no traceback, the events kept for a later send."""
+    from tests.unit.usage_sink import make_events, point_at, write_spool
+
+    roots = point_at(monkeypatch, tmp_path / "usage",
+                     COURANT_USAGE_ENDPOINT="https://usage.example.test/v1/events")
+    events = make_events(2)
+    write_spool(roots, events)
+    res = _run("usage", "flush")
+    _no_traceback(res)
+    assert res.exit_code == 0, (res.exit_code, res.output[-800:])
+    lines = [ln for ln in res.output.splitlines() if ln.strip()]
+    assert lines and "contacting usage.example.test" in lines[0], res.output
+    assert watch.connections, "flush sends; the guard should have seen it try"
+    hosts = {str(a[1][0] if isinstance(a[1], tuple) else a[1]) for a in watch.connections}
+    assert all("usage.example.test" in h for h in hosts), hosts
+    assert sorted(e["event"] for e in roots.events()) == sorted(e["event"] for e in events)
+
+
 # ------------------------------------------------------------------ 4. the document
 def test_network_md_lists_every_command_that_contacts_anything():
     text = (ROOT / "docs" / "NETWORK.md").read_text()
     for needle in ("courant update", "github.com", "courant doctor --models", "openrouter.ai",
                    "courant test run --judge llm:", "courant spec extract",
-                   "api.anthropic.com", "github.com/courantdev/courant/releases"):
+                   "api.anthropic.com", "github.com/courantdev/courant/releases",
+                   "courant usage flush", "`courant/usage/send.py`"):
         assert needle in text, needle
 
 

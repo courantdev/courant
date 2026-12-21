@@ -59,21 +59,41 @@ Solver log ({log_name}{truncated}):
 """
 
 
+def log_truncated(n_chars: int) -> bool:
+    """Whether judge/1 and judge/2 cut out the middle of a log of ``n_chars`` characters: the
+    one rule, read by ``_truncate`` and by RM-44's ``agent.rm36_log_truncated``."""
+    return int(n_chars) > MAX_LOG_CHARS
+
+
 def _truncate(text: str) -> tuple[str, str]:
-    if len(text) <= MAX_LOG_CHARS:
+    if not log_truncated(len(text)):
         return text, ""
     half = MAX_LOG_CHARS // 2
     return text[:half] + "\n[... middle of log truncated ...]\n" + text[-half:], ", truncated in the middle"
 
 
-def render_prompt(task: Task) -> str:
+def taxonomy_text() -> str:
+    """The failure-mode codes as judge/1 lists them: one ``- CODE: title`` line each, sorted."""
     from courant.taxonomy import TAXONOMY
 
+    return "\n".join(f"- {code}: {entry.title}" for code, entry in sorted(TAXONOMY.items()))
+
+
+def config_text(task: Task) -> str:
+    """The case configuration as judge/1 gives it: sorted JSON, indent 1, cut at 20,000
+    characters. The one string judge/1's prompt and RM-44's case file are made of."""
+    return json.dumps(task.config_view or {}, sort_keys=True, indent=1)[:20_000]
+
+
+def mesh_text(task: Task) -> str:
+    """The mesh metrics as judge/1 gives them: sorted JSON on one line."""
+    return json.dumps(task.mesh_view or {}, sort_keys=True)
+
+
+def render_prompt(task: Task) -> str:
     log, note = _truncate(task.log_text)
-    taxonomy = "\n".join(f"- {code}: {entry.title}" for code, entry in sorted(TAXONOMY.items()))
-    return PROMPT.format(taxonomy=taxonomy, solver=task.solver,
-                         config=json.dumps(task.config_view or {}, sort_keys=True, indent=1)[:20_000],
-                         mesh=json.dumps(task.mesh_view or {}, sort_keys=True),
+    return PROMPT.format(taxonomy=taxonomy_text(), solver=task.solver,
+                         config=config_text(task), mesh=mesh_text(task),
                          log_name=task.log_name, truncated=note, log=log)
 
 

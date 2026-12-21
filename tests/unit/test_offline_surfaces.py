@@ -13,7 +13,7 @@ INV-8; CERT-11 B8; docs/NETWORK.md).
    a network library imported, a socket-level call, a process started with curl, wget or
    `docker pull`. `docs/NETWORK.md` lists exactly those files, each with what it reaches, when and
    why. A new site is a failing test until the document says what it is for.
-3. No telemetry: no module imports a telemetry or analytics client, the package depends on none,
+3. No third-party telemetry or analytics client: no module imports one, the package depends on none,
    the public package loads no network library when it is imported, and no public module reaches
    for the previous product's account.
 
@@ -38,6 +38,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.unit.usage_sink import needs_route
 
 ROOT = Path(__file__).resolve().parents[2]
 NETWORK_MD = ROOT / "docs" / "NETWORK.md"
@@ -130,7 +132,7 @@ class _Absent:
 sys.meta_path.insert(0, _Absent())
 sys.addaudithook(_hook)
 atexit.register(_loaded)
-_record(("armed", sys.executable))
+_record(("armed", sys.executable, list(getattr(sys, "orig_argv", sys.argv))))
 '''
 
 
@@ -178,9 +180,33 @@ class Guarded:
                 except EOFError:
                     return out
 
-    def kind(self, kind: str) -> list[tuple]:
-        """The records of one kind, without the process id and the kind."""
-        return [r[2:] for r in self.records() if r[1] == kind]
+    def kind(self, kind: str, pids: set[int] | None = None) -> list[tuple]:
+        """The records of one kind, without the process id and the kind; only those of `pids`
+        when given."""
+        return [r[2:] for r in self.records()
+                if r[1] == kind and (pids is None or r[0] in pids)]
+
+    def by_process(self) -> dict[int, list[tuple]]:
+        """{pid: that process's records, without the pid}, in the order they were written
+        (T-USAGE-SEND C10: the surface's processes and the usage sender are held apart)."""
+        out: dict[int, list[tuple]] = {}
+        for r in self.records():
+            out.setdefault(r[0], []).append(r[1:])
+        return out
+
+    def senders(self) -> set[int]:
+        """The pids of the usage sender (C2's argv, unfrozen or frozen), by the command line its
+        guard recorded when it armed."""
+        out = set()
+        for pid, recs in self.by_process().items():
+            for r in recs:
+                if r[0] != "armed" or len(r) < 3:
+                    continue
+                argv = list(r[2])
+                if argv[1:3] == ["-m", "courant.usage.send"] or \
+                        argv[-3:] == ["usage", "flush", "--background"]:
+                    out.add(pid)
+        return out
 
     def network(self) -> list[tuple]:
         return self.kind("network")
@@ -190,20 +216,25 @@ class Guarded:
                               cwd=cwd or self.where, capture_output=True, text=True,
                               timeout=TIMEOUT, check=False)
 
-    def assert_offline(self, *, loads: bool = False, may_load: tuple[str, ...] = ()) -> None:
+    def assert_offline(self, *, loads: bool = False, may_load: tuple[str, ...] = (),
+                       pids: set[int] | None = None) -> None:
         """Armed in every Python process, and nothing attempted: no connection, no lookup, no
         internet socket, no process but Python, no credentials read. And no HTTP client or
-        model SDK loaded but `may_load`, unless `loads` (what the extension point adds may)."""
+        model SDK loaded but `may_load`, unless `loads` (what the extension point adds may).
+        With `pids`, only those processes' records are held to it (C10: the surface's own)."""
         armed = self.kind("armed")
         assert armed, "the guard never armed: the child ran unguarded"
-        assert self.network() == [], f"a network attempt: {self.network()}"
-        assert self.kind("credentials") == [], self.kind("credentials")
-        assert self.kind("socket") == [], f"an internet socket: {self.kind('socket')}"
+        network = self.kind("network", pids)
+        assert network == [], f"a network attempt: {network}"
+        assert self.kind("credentials", pids) == [], self.kind("credentials", pids)
+        sockets = self.kind("socket", pids)
+        assert sockets == [], f"an internet socket: {sockets}"
         pythons = {a[0] for a in armed} | {sys.executable}
-        others = [p for p in self.kind("process") if p[0] not in pythons]
+        others = [p for p in self.kind("process", pids) if p[0] not in pythons]
         assert others == [], f"a process was started: {others}"
         if not loads:
-            loaded = sorted({m for r in self.kind("loaded") for m in r[0]} - set(may_load))
+            loaded = sorted({m for r in self.kind("loaded", pids) for m in r[0]}
+                            - set(may_load))
             assert loaded == [], f"a network library was loaded: {loaded}"
 
 
@@ -314,6 +345,109 @@ def test_the_guard_keeps_the_child_keyless_and_sees_a_key_file_read(guarded):
 
 
 # ------------------------------------------------------------------ 1. the three surfaces
+# Each surface runs twice (T-USAGE-SEND C10; SEC-1, CERT-11 B8 and B9):
+# - usage off: `COURANT_TELEMETRY=0` is the only change to the guarded empty environment, and
+#   every assertion is B8's, over every process (0 attempts);
+# - usage on: `COURANT_USAGE_ENDPOINT` names a loopback sink the test starts. The guard's records
+#   are split by process: the surface's own processes (the reading child included) hold B8's
+#   assertions; any other process is the usage sender (C2), Python and armed, whose only network
+#   records name 127.0.0.1, which reads no credentials file, starts nothing, and loads nothing but
+#   httpx and what httpx imports. The CLI's run sets `GITHUB_ACTIONS=true`, so a send is due from
+#   its first run, and it must show the sender's attempt: the check is never vacuous.
+USAGE_HOST = "127.0.0.1"
+
+
+def _httpx_loads() -> set[str]:
+    """What `import httpx` loads of the guard's network modules, measured in a guarded child:
+    "httpx and what httpx imports" (C10), read from the library and not written here."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        g = Guarded(Path(d) / "probe")
+        subprocess.run([sys.executable, "-c", "import httpx"], env=g.env, capture_output=True,
+                       timeout=TIMEOUT, check=False)
+        return {m for r in g.kind("loaded") for m in r[0]}
+
+
+#: The usage-on run needs its guarded children to record, and they read the host's own `/proc`:
+#: on a Linux host with no default route usage is off in every child (TRD USE-4), so it skips
+#: there as every other recording child test does (`needs_route`; X8, C2 and C6).
+@pytest.fixture(params=["usage-off", pytest.param("usage-on", marks=needs_route)])
+def usage(request, guarded):
+    """The guarded environment's usage switch for this run (C10)."""
+    from tests.unit.usage_sink import Sink
+
+    if request.param == "usage-off":
+        env = {"COURANT_TELEMETRY": "0"}
+        guarded.env.update(env)
+        yield {"on": False, "env": env, "sink": None}
+        return
+    with Sink() as sink:
+        env = {"COURANT_USAGE_ENDPOINT": sink.url}
+        guarded.env.update(env)
+        yield {"on": True, "env": env, "sink": sink}
+
+
+def _settle_senders(g: Guarded) -> None:
+    """Wait (at most 15 s) for every usage sender the guard saw to end, then kill what is left
+    and assert that none remains (T-USAGE-SEND §4)."""
+    import time
+
+    from tests.unit.usage_sink import Roots, Senders
+
+    roots = Roots(config=g.home / ".config", cache=g.home / ".cache")
+    watch = Senders(roots)
+    try:
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            watch.pids |= g.senders()
+            if watch.settle(timeout=0.2):
+                time.sleep(0.2)                   # a sender started last may arm just now
+                watch.pids |= g.senders()
+                if watch.settle(timeout=0.2):
+                    return
+    finally:
+        watch.pids |= g.senders()
+        watch.kill()
+
+
+def assert_surface(g: Guarded, usage: dict, *, loads: bool = False,
+                   may_load: tuple[str, ...] = (), needs_sender: bool = False) -> None:
+    """B8 with usage off; B9 with usage on (C10)."""
+    if not usage["on"]:
+        g.assert_offline(loads=loads, may_load=may_load)
+        return
+    from tests.unit.usage_sink import SENDER_ARGV
+
+    _settle_senders(g)
+    senders = g.senders()
+    surface = set(g.by_process()) - senders
+    # B9: the verifying process, 0, on every surface (its reading child included).
+    g.assert_offline(loads=loads, may_load=may_load, pids=surface)
+    starts = [list(p[1]) for p in g.kind("process", surface)]
+    assert all(a == SENDER_ARGV for a in starts), (
+        f"the surface started a process that is not the usage sender: {starts}")
+    # B9: its one child, the usage sender: only the usage host.
+    allowed = _httpx_loads()
+    pythons = {a[0] for a in g.kind("armed")} | {sys.executable}
+    for pid in senders:
+        armed = g.kind("armed", {pid})
+        assert armed and armed[0][0] in pythons, f"sender {pid} is not an armed Python: {armed}"
+        net = g.kind("network", {pid})
+        assert all(USAGE_HOST in str(r[1]) for r in net), (
+            f"the sender {pid} reached for something other than {USAGE_HOST}: {net}")
+        assert g.kind("credentials", {pid}) == [], g.kind("credentials", {pid})
+        assert g.kind("process", {pid}) == [], g.kind("process", {pid})
+        loaded = {m for r in g.kind("loaded", {pid}) for m in r[0]}
+        assert loaded <= allowed, f"the sender loaded {sorted(loaded - allowed)} beyond httpx's"
+    if needs_sender:
+        assert senders, (
+            "usage on, GITHUB_ACTIONS=true and an allowed endpoint: the CLI started no usage "
+            "sender, so B9's check of the sender is vacuous")
+        assert any(g.kind("network", {pid}) for pid in senders), (
+            f"the usage sender {sorted(senders)} never attempted {USAGE_HOST}")
+
+
 @pytest.fixture
 def inputs(tmp_path):
     from courant.data import DEMO, extract_demo_case
@@ -336,8 +470,10 @@ def inputs(tmp_path):
             "case": case, "spec": spec, "lock": spec_sha256(spec), "repo": repo}
 
 
-def test_the_cli_verifies_with_the_network_blocked(guarded, inputs, tmp_path):
+def test_the_cli_verifies_with_the_network_blocked(guarded, inputs, tmp_path, usage):
     w = inputs
+    if usage["on"]:
+        guarded.env["GITHUB_ACTIONS"] = "true"     # C10: a send is due from the first run
     pack = w["dir"] / "pack"
     runs = [
         (["verify", str(w["healthy"]), "--case-json", str(w["healthy_case"]), "--json"], {0}),
@@ -368,21 +504,28 @@ def test_the_cli_verifies_with_the_network_blocked(guarded, inputs, tmp_path):
     assert (json.loads(here)["verdict"], json.loads(here)["rule"]) == ("accept", "VER-5.6")
     assert "cfl.max" in guarded.courant("gate", "--root", str(w["repo"]), "--packs-dir",
                                         str(w["dir"] / "packs2")).stdout
-    guarded.assert_offline()
+    assert_surface(guarded, usage, needs_sender=True)
 
     # With whatever the extension point adds (nothing, where it is absent): still no attempt.
     full = Guarded(tmp_path / "full", published=False)
+    full.env.update(usage["env"])
+    if usage["on"]:
+        full.env["GITHUB_ACTIONS"] = "true"
     r = full.courant("verify", str(w["healthy"]), "--case-json", str(w["healthy_case"]), "--json")
     assert r.returncode == 0 and '"accept"' in r.stdout, r.stderr[-1500:]
-    full.assert_offline(loads=True)
+    assert_surface(full, usage, loads=True)
 
 
-def test_the_mcp_server_verifies_with_the_network_blocked(guarded, inputs):
+def test_the_mcp_server_verifies_with_the_network_blocked(guarded, inputs, usage):
     pytest.importorskip("mcp")
     from mcp import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     w = inputs
+    if usage["on"]:
+        # T-USAGE-MCP C2: a send would be due from the first recorded call; the server starts
+        # nothing all the same (the `courant-mcp` entry sends before serving, never the server).
+        guarded.env["GITHUB_ACTIONS"] = "true"
     params = StdioServerParameters(command=sys.executable,
                                    args=["-m", "courant.mcp.server", "--root", str(w["dir"])],
                                    env=guarded.env, cwd=str(guarded.where))
@@ -422,7 +565,18 @@ def test_the_mcp_server_verifies_with_the_network_blocked(guarded, inputs):
     # The server talks over stdio: no socket of the network, no account, no token. The MCP SDK
     # itself imports the standard library's HTTP modules for transports Courant does not offer
     # (stdio is the one, MCP-10); Courant's own HTTP client and the model SDKs stay unloaded.
-    guarded.assert_offline(may_load=("http.client", "urllib.request"))
+    assert_surface(guarded, usage, may_load=("http.client", "urllib.request"))
+    if usage["on"]:
+        # T-USAGE-MCP C2: the server process starts no process, not even the usage sender, and
+        # it did record (the guard's home holds a spool), so the check is not vacuous.
+        from tests.unit.usage_sink import Roots
+
+        surface = set(guarded.by_process()) - guarded.senders()
+        assert guarded.kind("process", surface) == [], guarded.kind("process", surface)
+        assert guarded.senders() == set(), f"a usage sender ran: {sorted(guarded.senders())}"
+        spooled = Roots(config=guarded.home / ".config", cache=guarded.home / ".cache").events()
+        assert spooled, ("usage on, the MCP server spooled no event for its tool calls, so "
+                         "`starts no process` is not shown of a server that records")
 
 
 def _step(name: str) -> dict:
@@ -436,7 +590,7 @@ def _filled(value: str, inputs: dict[str, str], runner_temp: Path) -> str:
     return value.replace("${{ runner.temp }}", str(runner_temp))
 
 
-def test_the_actions_verify_step_verifies_with_the_network_blocked(guarded, inputs):
+def test_the_actions_verify_step_verifies_with_the_network_blocked(guarded, inputs, usage):
     """The Verify step's own script and environment, read from the action, run after an install
     step that did not happen: `courant` on PATH is this checkout, guarded. The repository is the
     Action's fixture, whose check fails citing `cfl.max`."""
@@ -454,6 +608,9 @@ def test_the_actions_verify_step_verifies_with_the_network_blocked(guarded, inpu
     output, summary = guarded.where / "github-output", guarded.where / "step-summary.md"
     env = dict(guarded.env)
     env["PATH"] = os.pathsep.join((str(bindir), env["PATH"]))
+    # The Action always runs in GitHub Actions (T-USAGE-ACTION C1, C2): there the Verify step
+    # records with `surface: "action"` and starts no sender.
+    env["GITHUB_ACTIONS"] = "true"
     env.update({"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
                 "RUNNER_TEMP": str(runner_temp)})
     env.update({k: _filled(str(v), given, runner_temp) for k, v in verify["env"].items()})
@@ -470,7 +627,15 @@ def test_the_actions_verify_step_verifies_with_the_network_blocked(guarded, inpu
              if line.startswith("packs=")]
     assert len(packs) == 1 and Path(packs[0]).is_relative_to(runner_temp), packs
     assert list(Path(packs[0]).rglob("verdict.json")), "no evidence pack"
-    guarded.assert_offline()
+    assert_surface(guarded, usage)
+    if usage["on"]:
+        # T-USAGE-ACTION C2: the Verify step starts no usage sender (the Usage counts step sends),
+        # and it did record, so `no sender` is not shown of a step that records nothing.
+        from tests.unit.usage_sink import Roots
+
+        assert guarded.senders() == set(), f"a usage sender ran: {sorted(guarded.senders())}"
+        spooled = Roots(config=guarded.home / ".config", cache=guarded.home / ".cache").events()
+        assert [e["surface"] for e in spooled] == ["action"], spooled
 
 
 def test_the_action_asks_for_no_secret_and_no_token():
@@ -625,7 +790,7 @@ def test_no_public_network_import_runs_at_import_time():
     assert at_import == [], at_import
 
 
-def test_no_telemetry_client_is_imported_or_required():
+def test_no_third_party_telemetry_client_is_imported_or_required():
     used = [(path, name) for path, text in _modules().items()
             for node in ast.walk(ast.parse(text)) for name in _imports(node)
             if name.split(".")[0] in TELEMETRY]
@@ -679,3 +844,157 @@ def test_network_md_names_this_test_and_the_three_surfaces():
     assert "`tests/unit/test_offline_surfaces.py`" in text
     for needle in ("no account", "no token", "`courant-mcp`", "Action"):
         assert needle in text, needle
+
+
+# ------------------------------------------------------------------ 3b. usage counts (T-USAGE-DOCS)
+#: The README of the public repository: `public/README.md` here, `README.md` in the export
+#: (chosen as tests/unit/test_mcp_tools.py chooses it).
+def _readme() -> Path:
+    return next(p for p in (ROOT / "public" / "README.md", ROOT / "README.md") if p.exists())
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _section(text: str, heading: str) -> str:
+    """The body of the `## ` section whose heading line starts with `heading`, up to the next
+    `## ` heading ("" if there is none)."""
+    lines, out, inside = text.splitlines(), [], False
+    for line in lines:
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = line[3:].strip().startswith(heading)
+            continue
+        if inside:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _units(text: str) -> list[str]:
+    """Paragraphs, list items and table rows of `text`, each with its white space collapsed."""
+    units, cur = [], []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("- ", "* ", "|")):
+            if cur:
+                units.append(_flat(" ".join(cur)))
+            cur = [s] if s else []
+            if s.startswith("|"):
+                units.append(_flat(s))
+                cur = []
+            continue
+        cur.append(s)
+    if cur:
+        units.append(_flat(" ".join(cur)))
+    return units
+
+
+def test_network_md_quotes_each_notice_as_printed():
+    """C2 (USE-2): NETWORK.md quotes the two notices byte for byte, from the one code copy of each
+    (`courant.usage.notice`), each on one line of its own: an inline code span, or a fenced block
+    that is not `bash`."""
+    from courant.usage import notice
+
+    lines = NETWORK_MD.read_text(encoding="utf-8").splitlines()
+    for name in ("CLI_NOTICE", "ACTION_NOTICE"):
+        line = getattr(notice, name)
+        where = [i for i, ln in enumerate(lines) if line in ln]
+        assert len(where) == 1, (
+            f"NETWORK.md quotes notice.{name} {len(where)} times on one line; wanted once: "
+            f"{line!r}")
+        i = where[0]
+        s = lines[i].strip()
+        spans = {f"{t}{p}{line}{p}{t}" for t in ("`", "``") for p in ("", " ")}
+        if s in spans:
+            continue
+        assert s == line, f"notice.{name} shares its line with other text: {lines[i]!r}"
+        fences = [ln.strip() for ln in lines[:i] if ln.strip().startswith("```")]
+        assert len(fences) % 2 == 1, f"notice.{name} stands alone but not in a fenced block"
+        assert fences[-1][3:].strip() != "bash", f"notice.{name} is in a bash block"
+
+
+def test_network_md_says_what_an_event_holds_and_how_to_turn_it_off():
+    """C3 (USE-1 as documented): a section on usage counts names every field the packaged schema
+    has, every route, what `binary` means, one example that passes the validator, the switches,
+    the inspection commands and deletion on request."""
+    from courant.usage import validate
+
+    text = NETWORK_MD.read_text(encoding="utf-8")
+    body = _section(text, "Usage counts")
+    assert body.strip(), "NETWORK.md has no `## Usage counts` section"
+    flat = _flat(body)
+
+    missing = [f for f in validate.fields() if f"`{f}`" not in flat]
+    assert missing == [], f"the usage section does not name these fields: {missing}"
+
+    schema = json.loads(Path(validate.SCHEMA_FILE).read_text(encoding="utf-8"))
+    routes = schema["properties"]["route"]["enum"]
+    missing = [r for r in routes if f"`{r}`" not in flat and f'"{r}"' not in flat]
+    assert missing == [], f"the usage section does not name these routes: {missing}"
+
+    binary = [u for u in _units(body) if "`binary`" in u and "courant update" in u]
+    assert binary, "no sentence says `binary` covers installs updated with `courant update`"
+    assert any(("1.0.0" in u or "1.0.1" in u) and "by hand" in u for u in binary), binary
+
+    blocks = re.findall(r"^```json\n(.*?)^```", text, re.DOTALL | re.MULTILINE)
+    assert len(blocks) == 1, f"NETWORK.md has {len(blocks)} ```json blocks; wanted one"
+    event = json.loads(blocks[0])
+    assert validate.problems(event) == [], validate.problems(event)
+    assert sorted(event) == sorted(validate.fields())
+
+    for needle in ("COURANT_TELEMETRY=0", "DO_NOT_TRACK=1", "courant usage off", "usage: false",
+                   "courant usage show", "courant usage status", "courant usage reset"):
+        assert needle in flat, f"the usage section does not name {needle!r}"
+    asked = [u for u in _units(body) if "hello@courant.dev" in u]
+    assert any("delete" in u for u in asked), \
+        "the usage section does not say an install id's events are deleted on request"
+
+
+def test_network_md_says_the_action_sends_usage_counts_unless_switched_off():
+    """C4 (SEC-8): the Action bullet of "Outside the commands" names its usage step's exception."""
+    body = _section(NETWORK_MD.read_text(encoding="utf-8"), "Outside the commands")
+    bullets = [u for u in _units(body) if u.startswith("- ") and "GitHub Action" in u]
+    assert len(bullets) == 1, bullets
+    (bullet,) = bullets
+    assert "usage counts" in bullet and "usage: false" in bullet, bullet
+    assert not bullet.endswith("contacts nothing."), bullet
+
+
+def test_the_readme_quickstart_and_help_say_how_to_turn_usage_off():
+    """C8 (SEC-1): the README's network section, the quickstart, `courant --help` and the CLI's
+    docstring say what is sent and how to turn it off."""
+    from typer.testing import CliRunner
+
+    import courant.cli.main as cli_main
+
+    readme = _readme().read_text(encoding="utf-8")
+    body = _section(readme, "Configuration and the network")
+    assert body.strip(), "the README has no `## Configuration and the network` section"
+    flat = _flat(body)
+    for needle in ("COURANT_TELEMETRY=0", "DO_NOT_TRACK=1", "courant usage off",
+                   "usage.courant.dev", "NETWORK.md"):
+        assert needle in flat, f"the README's network section does not name {needle!r}"
+    rows = [u for u in _units(body) if u.startswith("|")]
+    for name in ("COURANT_TELEMETRY", "DO_NOT_TRACK"):
+        assert any(r.startswith(f"| `{name}") for r in rows), \
+            f"the README's settings table has no row for {name}"
+    closing = [u for u in _units(body) if "contacts something" in u]
+    assert closing and all("usage" in u for u in closing), \
+        f"the README's closing network sentence does not name the usage sender: {closing}"
+
+    quick = (NETWORK_MD.parent / "QUICKSTART.md").read_text(encoding="utf-8")
+    opening = next(u for u in _units(quick) if not u.startswith("#"))
+    assert "usage counts" in opening, f"QUICKSTART's opening paragraph: {opening!r}"
+
+    res = CliRunner().invoke(cli_main.app, ["--help"], env={"COLUMNS": "400"})
+    assert res.exit_code == 0, res.output
+    said = _flat(res.output)
+    for needle in ("usage counts", "usage.courant.dev", "COURANT_TELEMETRY=0", "DO_NOT_TRACK=1",
+                   "courant usage off"):
+        assert needle in said, f"`courant --help` does not name {needle!r}"
+
+    doc = _flat(cli_main.__doc__ or "")
+    assert "usage counts" in doc, "courant/cli/main.py's docstring does not name usage counts"
+    assert "none opens a network connection unless" not in doc, doc

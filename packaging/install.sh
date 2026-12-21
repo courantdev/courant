@@ -10,6 +10,9 @@
 #                                   THIRD-PARTY-LICENSES-<target>.txt, SHA256SUMS and
 #                                   SHA256SUMS.sig.json copied from one release
 #
+# Beside the binary it writes .courant-route, holding `installer`: how `courant` tells the
+# installer's binary from another copy of it (courant/install_route.py).
+#
 # POSIX sh, not bash: this has to run on HPC login nodes, minimal containers,
 # and whatever the customer's cluster considers /bin/sh. No arrays, no [[ ]], no
 # `local` outside functions.
@@ -515,6 +518,10 @@ Please report it with the output of 'uname -a':
     # different mount, which is normal on a cluster.
     mv "$tmp/$BINARY" "$INSTALL_DIR/$BINARY" 2>/dev/null \
         || { cp "$tmp/$BINARY" "$INSTALL_DIR/$BINARY" && chmod +x "$INSTALL_DIR/$BINARY"; }
+    # Mark the binary as the installer's, so its install route reads `installer` and not
+    # `binary` (courant/install_route.py, MARKER; TRD USE-6). A failed write is ignored and says
+    # nothing: the braces put the redirection's own error under 2>/dev/null.
+    { printf 'installer\n' > "$INSTALL_DIR/.courant-route"; } 2>/dev/null || :
     if [ -f "$tmp/$licences" ]; then
         cp "$tmp/$licences" "$INSTALL_DIR/$licences"
     fi

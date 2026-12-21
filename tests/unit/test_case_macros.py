@@ -41,6 +41,7 @@ from courant.case._foam_reader import read_case_config
 from courant.diagnosis.checkers import UNREAD_VALUES_TITLE
 from courant.verify import verify_path
 from courant.verify.preflight import preflight_path
+from tests.conftest import WITHOUT_SETTLED_SRC
 
 ROOT = Path(__file__).resolve().parents[2]
 CAVITY = ROOT / "tests" / "fixtures" / "real_openfoam" / "cavity_extreme_aspect_ratio"
@@ -655,6 +656,7 @@ def test_many_residual_control_keywords_are_named_once_under_next(tmp_path):
     assert anchor in text
     fv.write_text(text.replace(anchor, anchor + keys, 1))
     out = _bounded(
+        WITHOUT_SETTLED_SRC +  # CONV-15 off: pitzDaily as shipped is held under it
         "from courant.verify import verify_path\n"
         f"v = verify_path({str(case)!r}, checks='next')\n"
         f"print(v.verdict, sum(s.startswith({KEYWORD_SENTENCE!r}) for s in v.not_assessed))",

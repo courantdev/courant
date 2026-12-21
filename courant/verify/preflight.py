@@ -331,10 +331,12 @@ def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str 
     `checks="next"` (GATE-13) a case with no checkMesh log has its aspect ratio computed from
     `constant/polyMesh` (VER-7a)."""
     from courant.verify.checks import (
+        CASE_BRACED_VALUES,
         CASE_MERGE_WITH_VALUE,
         DECIDE_APPLICABILITY,
         FOAM_GUARD,
         FOAM_LINEAR,
+        NEIGHBOUR_PADDING,
         enabled,
     )
     from courant.verify.ingest import InputError, read_sidecar, refuse_path
@@ -355,11 +357,13 @@ def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str 
     from courant.case.config import CaseConfig
     from courant.case.foamguard import guarded
     from courant.case.mesh import read_mesh_quality, regions_checkmesh_partial
+    from courant.case.polymesh import as_init_mesh
     from courant.case.reads import recording
 
     fingerprint = None
     with recording(path) as reads, guarded(enabled(FOAM_GUARD, checks),  # VER-14's recorder
-                                           linear=enabled(FOAM_LINEAR, checks)):
+                                           linear=enabled(FOAM_LINEAR, checks)), \
+            as_init_mesh(enabled(NEIGHBOUR_PADDING, checks)):   # VER-41: `neighbour` as read
         try:
             config_view = CaseConfig.from_foam(
                 str(path), buoyancy=enabled("physics.laminar_regime", checks),
@@ -371,6 +375,7 @@ def _path(path: str | Path, case_json: str | Path | None = None, *, checks: str 
                 compressed=enabled("case.zero_compressed", checks),  # VER-3f, behind next
                 patches=enabled("case.boundary_patches", checks),   # VER-3g, behind next
                 pair=None,                      # before the solve: no log, no pair read (APL-8)
+                braced=enabled(CASE_BRACED_VALUES, checks),         # VER-34, behind next
             ).model_dump(mode="json")
         except Exception:                               # noqa: BLE001
             config_view = None

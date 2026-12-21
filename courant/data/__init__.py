@@ -10,7 +10,7 @@
 - `schemas/` holds the JSON Schemas (draft 2020-12) of what the gate writes and reads: the
   verdicts and the case's fingerprint their coverage refers to, the task specification,
   preflight, convergence, the audit, the batch cache, the record, the support bundle, the error
-  rates, the release signature, the gate's document and the pre-check summary.
+  rates, the release signature, the gate's document, the pre-check summary and the usage event.
 - `solvers-<fork>-<version>.json` is a byte-for-byte copy of each committed scan of a version's
   solver sources (`tests/fixtures/solvers/`, TRD APL-15), for the pairs
   `courant.case.solvers.PACKAGED_TABLES` names; `courant.case.solvers` builds their tables from it.

@@ -1,5 +1,5 @@
-"""What a verdict rests on: its advisories and its coverage (TRD APL-5; docs/specs/
-spec-applicability.md D5, D7).
+"""What a verdict rests on: its advisories and its coverage (TRD APL-5; the applicability spec
+D5, D7).
 
 Under `verdict.coverage` (`--checks next`) `courant.verdict/2` carries two more top-level fields,
 both read from what already decided the run and neither deciding anything:

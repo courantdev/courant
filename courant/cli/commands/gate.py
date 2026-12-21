@@ -14,8 +14,8 @@ Exit codes:
 Settings come from `courant.toml` in --root (or --config), then these flags, which add one
 more [[run]] group and override the top-level keys. An unknown key in `courant.toml` is an
 error. Read-only apart from --packs-dir (--pack), --record, --html, --pack-store, --summary,
---document and --github-output.
-No network.
+--document and --github-output (and the usage spool, when usage is on). The command itself
+opens no network connection; usage counts may be recorded and sent after it (docs/NETWORK.md).
 
 `--checks`, `--log`, `--timeout`, `--json`, `--html`, `--pack` and `--record` mean what they mean
 on `courant verify`, for each judged run (GATE-21): a run's pack, record and report are the bytes

@@ -6,6 +6,11 @@ name: gate-action
 # with `install: false`, against the checkout of this repository. Its public home is
 # github.com/courantdev/courant, where this workflow runs too.
 
+# Courant's own runs never count as use (TRD USE-4; usage: docs/NETWORK.md): usage is
+# off for every job and step here.
+env:
+  COURANT_TELEMETRY: "0"
+
 on:
   push:
     branches: [master, main]

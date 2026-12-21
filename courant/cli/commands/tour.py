@@ -1,7 +1,8 @@
 """`courant demo`: ten seconds that show what Courant does, on runs it ships (TRD PKG-6).
 
-Offline, one core, read-only. Nothing is written outside a temporary folder unless
-`--keep DIR` is given. The runs are real OpenFOAM v2406 output, packaged in `courant/data/`:
+One core, read-only, no network connection of its own. The demo itself writes nothing outside a
+temporary folder unless `--keep DIR` is given; usage counts may be recorded and sent after it
+(docs/NETWORK.md). The runs are real OpenFOAM v2406 output, packaged in `courant/data/`:
 a healthy cavity, the same cavity with a timestep ten times too large, the cavity with its
 viscosity in the wrong units (checked by preflight), and pitzDaily run to a fixed
 2,000-iteration budget with monitors.
@@ -24,7 +25,7 @@ import typer
 def demo(
     keep: str = typer.Option(None, "--keep", help="Write the report and evidence pack here instead of a temporary folder."),
 ) -> None:
-    """See Courant verify four real runs, offline, in seconds."""
+    """See Courant verify four real runs on this machine, in seconds."""
     from courant.converge import from_run_inputs
     from courant.converge.render import five_lines
     from courant.data import DEMO, certification, extract_demo_case
@@ -39,7 +40,7 @@ def demo(
     def say(line: str = "") -> None:
         print(line, flush=True)
 
-    say("Courant demo · offline · read-only · four real OpenFOAM v2406 runs")
+    say("Courant demo · read-only · four real OpenFOAM v2406 runs")
     say()
 
     runs = [("1", "A healthy run", "icoFoam cavity, as OpenFOAM ships it", "icoFoam_cavity__healthy"),
@@ -128,8 +129,9 @@ def demo(
         else:
             say(f"No error rates are measured for courant {doc['courant_version']} "
                 "(courant verify --about).")
-    say(f"Done in {time.perf_counter() - t0:.1f} s. Nothing outside {out} was written, no solver "
-        f"was run, and no network was used.")
+    say(f"Done in {time.perf_counter() - t0:.1f} s. The demo itself wrote nothing outside {out}, "
+        "ran no solver and opened no network connection of its own; usage counts may be recorded "
+        "and sent after it (docs/NETWORK.md).")
     if not keep:
         say("The folder is temporary; pass --keep DIR to keep the report.")
     sys.stdout.flush()

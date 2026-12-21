@@ -58,7 +58,8 @@ def _only_finalising(rest: str) -> bool:
     return all(not ln.strip() or _AFTER_END.match(ln.strip()) for ln in rest.split("\n"))
 
 
-def ends_in_end(log_text: str, *, after_last_step: bool = False, last: bool = False) -> bool:
+def ends_in_end(log_text: str, *, after_last_step: bool = False, last: bool = False,
+                step_marker: str | None = None) -> bool:
     """Whether the log shows a solver run that completed: OpenFOAM's `End`, last or on a line of
     its own (a parallel run prints "Finalising parallel run" after it).
 
@@ -72,11 +73,18 @@ def ends_in_end(log_text: str, *, after_last_step: bool = False, last: bool = Fa
     `last` is `courant watch`'s reading of a log still being written (LIVE-3): the last `End`
     counts only when nothing follows it but blank lines and what a finished parallel run prints
     after it, so a utility's `End` is not taken for the solver's while the solver's banner is
-    still arriving. A line not yet finished counts as something that follows."""
+    still arriving. A line not yet finished counts as something that follows.
+
+    `step_marker` (TRD VER-36, `log.step_marker`): the words the log's solver prints its step
+    with in place of `Time = ` (`time_markers.log_step_marker`); with `after_last_step` a line
+    beginning with them is a time step too, so a utility's `End` ahead of a cut run of such a
+    solver is not taken for the solver's. None, as before."""
     behind = None
     if after_last_step:
+        steps = _TIME_STEP if step_marker is None else re.compile(
+            rf"^( *)(?:Time = |{re.escape(step_marker)})\S", re.MULTILINE)
         step = None
-        for step in _TIME_STEP.finditer(log_text):
+        for step in steps.finditer(log_text):
             pass
         if step is not None:
             log_text = log_text[step.start():]
@@ -92,19 +100,22 @@ def ends_in_end(log_text: str, *, after_last_step: bool = False, last: bool = Fa
     return at >= 0 and _only_finalising(log_text[at + len(_END_MARKER):])
 
 
-def infer_exit_code(log_text: str, *, after_last_step: bool = False) -> int | None:
+def infer_exit_code(log_text: str, *, after_last_step: bool = False,
+                    step_marker: str | None = None) -> int | None:
     """0 if the log shows a completed solver run; otherwise None, unknown. Never a nonzero
     code: a log that stops holds no value a process returned."""
-    return 0 if ends_in_end(log_text, after_last_step=after_last_step) else None
+    return 0 if ends_in_end(log_text, after_last_step=after_last_step,
+                            step_marker=step_marker) else None
 
 
 def run_exit_code(log_text: str, given: int | None, *,
-                  after_last_step: bool = False) -> int | None:
+                  after_last_step: bool = False, step_marker: str | None = None) -> int | None:
     """The exit code the log parser is given (VER-1): the caller's, as read, when it gave one;
     otherwise the one inferred from the log. None means the run's end is unknown, and the
     verdict on it is insufficient unless the log shows a crash (VER-5.16)."""
     return given if given is not None else infer_exit_code(log_text,
-                                                           after_last_step=after_last_step)
+                                                           after_last_step=after_last_step,
+                                                           step_marker=step_marker)
 
 
 def verdict_exit_code(log_text: str, given: int | None, checks: str = "default") -> int | None:
@@ -112,8 +123,11 @@ def verdict_exit_code(log_text: str, given: int | None, checks: str = "default")
     VER-3a's reading of whose `End` it is when `log.end_after_last_step` is on (`--checks next`).
     One definition: the pipeline decides VER-5.16 on it and hands it to `as_run.Run`, so the
     endTime item (SPEC-13) and `sentences.ENDED_SHORT` read the end the verdict read; the HTML
-    report and `courant convergence` parse the log with it."""
+    report and `courant convergence` parse the log with it. VER-36: a solver's own step marker
+    counts as a step (`time_markers.log_step_marker`, `log.step_marker`)."""
+    from courant.events.time_markers import log_step_marker
     from courant.verify.checks import enabled
 
-    return run_exit_code(log_text, given,
-                         after_last_step=enabled("log.end_after_last_step", checks))
+    after = enabled("log.end_after_last_step", checks)
+    return run_exit_code(log_text, given, after_last_step=after,
+                         step_marker=log_step_marker(log_text, checks) if after else None)

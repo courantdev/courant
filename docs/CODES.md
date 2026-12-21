@@ -1,6 +1,6 @@
 # The codes a Courant verdict cites
 
-Generated from the registry `courant explain CODE` prints, 114 entries. Each says what the code means, what to change and what is not checked. This page is the registry of the release it ships with; `courant explain CODE` prints the entry of the Courant you have installed.
+Generated from the registry `courant explain CODE` prints, 117 entries. Each says what the code means, what to change and what is not checked. This page is the registry of the release it ships with; `courant explain CODE` prints the entry of the Courant you have installed.
 
 ## Findings (reason codes the checkers raise)
 
@@ -95,6 +95,16 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 **What to change.** Set the value each reason names to the value the specification asks for, in the case file it names, and re-run the case.
 
 **Not checked.** A contract: it decides only where it holds, which is a specification is given; one a model extracted and nobody confirmed gives insufficient, never reject (VER-5.12).
+
+### `conformance.qoi.<item>`
+
+*finding*. Source: `courant/verify/pipeline.py`.
+
+**Means.** A quantity of interest the run wrote lies outside the reference the task specification declares (SPEC-14, VER-5.7).
+
+**What to change.** Review the mesh, the model and the convergence of the run whose quantity of interest each reason names, never the files the run wrote, and re-run the case.
+
+**Not checked.** A contract: it decides only where it holds, which is a specification that declares the quantity, locked before the run and matching its lock, under --checks next (`spec.qoi`); the quantity read from this run's postProcessing/ output.
 
 ### `conformance.spec_changed`
 
@@ -370,7 +380,7 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 **What to change.** Find the first step where the log prints the phase fraction as nan or inf, correct its initial and boundary values or the time step (maxAlphaCo in system/controlDict), and re-run the case.
 
-**Not checked.** A law: it decides only where it holds, which is a run whose flow is prescribed, so the advection is its whole solve (TRD VER-30, `reading.prescribed_flow`: the solver's own loop skips its momentum and pressure solve on a switch the case writes on, read from the generated solver tables, and no step of the log solves its pressure or velocity), and the steps of any other run of such a solver whose log shows them frozen (no residual of its pressure or velocity, whatever the switch reads at the end: `reading.frozen_phase_fraction`), behind reader.rm40_gaps. A phase fraction is a volume share, finite by its definition: every number on the lines the generated table for the run's pair says the solver prints (`solvers.phase_fraction_printed`: the Phase-1 line's domain fraction, Min and Max; isoAdvection's bounding line's min and max; each such line of every step, one per subcycle where the advection subcycles, but a Phase-1 line the log shows to be an implicit predictor's print, whose nearest earlier line is a linear solver's residual of the field it names: `reading.phase_fraction`), each read by a strict reader (a number it does not read is not read, never finite: the reading check owes its line). Nothing else is this law's: a printed value outside [0, 1] is judged by no measured rule, so the reading check owes it (`reading.phase_fraction_out_of_bounds`: never an accept, never a reject; a law-based reject on a clipped run waits for a measurement).
+**Not checked.** A law: it decides only where it holds, which is a run whose flow is prescribed, so the advection is its whole solve (TRD VER-30, `reading.prescribed_flow`: the solver's own loop skips its momentum and pressure solve on a switch the case writes on, read from the generated solver tables, and no step of the log solves its pressure or velocity), and the steps of any other run of such a solver whose log shows them frozen (no residual of its pressure or velocity, whatever the switch reads at the end: `reading.frozen_phase_fraction`), under reader.prescribed_flow, by default from 1.1.0. A phase fraction is a volume share, finite by its definition: every number on the lines the generated table for the run's pair says the solver prints (`solvers.phase_fraction_printed`: the Phase-1 line's domain fraction, Min and Max; isoAdvection's bounding line's min and max; each such line of every step, one per subcycle where the advection subcycles, but a Phase-1 line the log shows to be an implicit predictor's print, whose nearest earlier line is a linear solver's residual of the field it names: `reading.phase_fraction`), each read by a strict reader (a number it does not read is not read, never finite: the reading check owes its line). Nothing else is this law's: a printed value outside [0, 1] is judged by no measured rule, so the reading check owes it (`reading.phase_fraction_out_of_bounds`: never an accept, never a reject; a law-based reject on a clipped run waits for a measurement).
 
 ### `bounds.phase_fraction_overshoot`
 
@@ -504,7 +514,7 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 *check*. Source: `courant/verification/checks.py`.
 
-**Means.** At least 80% of wall faces have y+ in [30, 300].
+**Means.** y+ on each wall patch suits that patch's own wall treatment (a band only where the treatment's source documents one: nutLowReWallFunction's viscous sublayer, up to the solver's yPlusLam) and agrees with the run's own yPlus output.
 
 **What to change.** Size the cells next to the walls so that y+ suits the wall treatment the case uses, and re-run.
 
@@ -532,6 +542,16 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 ## Insufficient codes
 
+### `insufficient.answer_unsettled`
+
+*insufficient*. Source: `courant/verify/policy.py`.
+
+**Means.** The answer this run monitored is not shown settled, so the run cannot be accepted yet.
+
+**What to change.** The answer this run monitored had not settled (see 'Not checked'): run the case further, or tighten its residualControl, until each quantity named stops moving within its tolerance, then re-verify.
+
+**Not checked.** Whether the answer the run monitored is right once it settles: each criterion named (CONV-15, behind --checks next) found it still moving, or its iterative error above its tolerance. Every sample was read, and the run's own evidence gave no reject. Read: the monitored quantities' series in postProcessing/ the convergence block read, by settling criteria, each its own switch: MSER-5, the trailing window's change, the autocorrelation tests, an Eca-Hoekstra iterative-error estimate against the monitor's own tolerance (CONV-15).
+
 ### `insufficient.collated_decomposition`
 
 *insufficient*. Source: `courant/verify/policy.py`.
@@ -551,6 +571,16 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 **What to change.** Correct each dictionary 'Not checked' names until it can be opened and parses, then re-verify. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_DICTIONARY_ACTION).
 
 **Not checked.** What the dictionaries named set, and every check that reads them: they exist and could not be read. The run's own evidence that was read gave no reject. Read: the case dictionaries the verdict reads (system/, constant/, 0/), by case reader: each dictionary that exists, opened and parsed; one that could not be is named (VER-27).
+
+### `insufficient.log_over_limit`
+
+*insufficient*. Source: `courant/verify/policy.py`.
+
+**Means.** The log is longer than the most Courant reads of one log, so its end was not read: whether the run finished, failed or is still running is not judged.
+
+**What to change.** Courant read only the head of this log (see 'Not checked'), so the run's end was not judged: verify the one run again with courant verify --log-read-limit above the log's size and a --timeout to match (the reading takes minutes per GiB), on a machine with the memory for it (the verdict then states the limit it was read with; courant gate and --batch read with the default only), or check the end of the log by hand, or re-run the case writing less to its log.
+
+**Not checked.** The run after the lines read, and its end: the log is longer than the most Courant reads of one log. A fatal signature or a non-finite residual in the lines read, or a nonzero exit code given, would have rejected it first. Read: solver log, by log reader: the log's length against the most Courant reads of one log (ingest.LOG_READ_LIMIT); read to the last whole line within it, and an End, or an exit code of 0, in what was read not taken for the run's end.
 
 ### `insufficient.no_output`
 
@@ -702,7 +732,7 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 **Means.** This OpenFOAM fork or version is outside the set the gate's error rates were measured on.
 
-**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
+**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2312 (ESI) and OpenFOAM v2406 (ESI) and OpenFOAM v2412 (ESI) and OpenFOAM v2506 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
 
 **Not checked.** Whether the gate's error rates hold for this fork or version: they were not measured on it. The run's own evidence was judged and gave no reject. Read: solver log banner, or the header of a file the run wrote, by banner reader against the measured set (ADP-1).
 
@@ -724,7 +754,7 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
 
 **Means.** The verdict is insufficient, insufficient.unsupported_version: This OpenFOAM fork or version is outside the set the gate's error rates were measured on.
 
-**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
+**What to change.** Nothing that decides rejects this run: no law of a sound run that was checked is broken ('Not checked' names what was not). Accept is withheld because no error rate of the gate is measured on the OpenFOAM fork and version read; the measured set is OpenFOAM v2312 (ESI) and OpenFOAM v2406 (ESI) and OpenFOAM v2412 (ESI) and OpenFOAM v2506 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Review the result by hand, and ask for the OpenFOAM fork and version read to be measured at https://github.com/courantdev/courant/issues. Under the default checks a verdict this code's rule decides prints the next action written by courant/verify/pipeline.py (_UNMEASURED_ACTION).
 
 **Not checked.** Whether the gate's error rates hold for this fork or version: they were not measured on it. The run's own evidence was judged and gave no reject. Read: solver log banner, or the header of a file the run wrote, by banner reader against the measured set (ADP-1).
 
@@ -1230,6 +1260,9 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
   report            0  the report was written
   report            4  not an archive or a pack this build reads, or an option was refused
   report            5  the evidence failed its own check
+  pack check        0  the pack's signature verifies and its verdict re-derives byte for byte
+  pack check        4  the public key is not 32 bytes of hex, this install has no cryptography package, or another courant version made the pack (one line says which)
+  pack check        5  the pack is not signed, a byte of it or of its signature changed, it was signed with another key, or its verdict does not re-derive
   history           0  the recorded verdicts were listed (none found is still 0, and says so), and with --html the page was written
   history           4  a path does not exist, or the page would be written over a record or report it lists or through a link, or could not be written
   explain           0  the entry (or, for `exit`, these tables) was printed
@@ -1245,6 +1278,12 @@ Generated from the registry `courant explain CODE` prints, 114 entries. Each say
   test run          3  stopped before scoring: the model door refused the judge, or a quota stop; nothing was scored or written
   demo              0  the four runs were shown
   version           0  the version was printed
+  usage status      0  whether usage is on or off, the deciding switch, the install id and the count of spooled events were printed
+  usage show        0  the spooled events were printed as stored (none: nothing)
+  usage off         0  usage was turned off and the spooled events were deleted
+  usage on          0  `courant usage off` was undone (an environment switch still wins, and it says so)
+  usage reset       0  the install id, the notice day and the spooled events were deleted; an `off` stays off
+  usage flush       0  the spooled events were sent, kept or dropped as the line says; or usage is off and nothing was contacted
 
 Every command
 

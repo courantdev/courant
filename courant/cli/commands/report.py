@@ -1,9 +1,9 @@
 """`courant report EVIDENCE`: the Verification Report (TRD GATE-15).
 
 EVIDENCE is a pre-check archive (`courant precheck`) or an evidence pack directory (`courant
-verify --pack`). It is first checked by its own check; evidence that fails is refused and nothing
-is written. Otherwise one self-contained HTML file and its Markdown (`FILE.md` beside it) are
-written, from the bytes that were checked and nothing else: offline, with no model.
+verify --pack`). It is first checked by its own check; evidence that fails is refused, and the
+command itself writes nothing. Otherwise one self-contained HTML file and its Markdown (`FILE.md` beside it) are
+written, from the bytes that were checked and nothing else, with no network connection of its own and no model.
 
 Exit codes:
 - 0 the report was written
@@ -89,7 +89,7 @@ def report(
     out: str = typer.Option(None, "-o", "--output", help="Write the HTML report here, and its Markdown beside it as FILE.md (default: courant-report-<digest>.html and .md in the working directory)."),
     debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal error instead of one line."),
 ) -> None:
-    """Write the Verification Report of checked evidence: one HTML file and its Markdown. Sends nothing."""
+    """Write the Verification Report of checked evidence: one HTML file and its Markdown. Sends no file."""
     from courant.verify import vreport
 
     src = Path(evidence)
@@ -140,4 +140,5 @@ def report(
                  + consistency(ev)))
     print(_inert(f"written: {target} (sha256 {hashlib.sha256(page).hexdigest()})"))
     print(_inert(f"written: {md_path} (sha256 {hashlib.sha256(md).hexdigest()})"))
-    print("This command sent nothing and opened no network connection.")
+    print("This command itself sent no file and opened no network connection; usage counts may "
+          "be sent after it (docs/NETWORK.md).")

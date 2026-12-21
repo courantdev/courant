@@ -448,22 +448,35 @@ def test_the_action_is_a_composite_with_the_inputs_the_trd_names(action):
     # time limit (GATE-7 as amended 27 Nov 2026, T-ACT-REPO).
     assert set(action["inputs"]) == {
         "paths", "outputs", "spec", "spec-sha256", "fail-on", "pack-store", "courant-version",
-        "config", "working-directory", "install", "log", "checks", "timeout"}
+        "config", "working-directory", "install", "log", "checks", "timeout", "usage"}
     for name, spec in action["inputs"].items():
         assert spec.get("description"), name
         assert spec["required"] is False and "default" in spec
     assert action["inputs"]["courant-version"]["default"] == "latest"
     assert action["inputs"]["install"]["default"] == "true"
     assert action["inputs"]["fail-on"]["default"] == ""        # courant.toml, then not-accept
+    # T-USAGE-ACTION C6: `usage: false` turns the usage counts off; empty leaves them as the
+    # environment and `courant usage` decide.
+    assert action["inputs"]["usage"]["default"] == ""
 
 
 def test_every_input_reaches_the_command_and_every_variable_is_one_the_command_reads(action):
     import typer.main
 
+    from courant.usage import environment
+
     verify = _steps(action)["Verify"]
-    env = verify["env"]
     command = typer.main.get_command(_app()).commands["gate"]
     read = {p.envvar for p in command.params if p.envvar}
+    # T-USAGE-ACTION C1, C6: beside `courant gate`'s variables, exactly the two the usage counts
+    # read, each named: the surface (read by `courant.usage.environment`) and the step's own
+    # switch (read by the step's script).
+    usage_keys = {"COURANT_SURFACE", "COURANT_ACTION_USAGE_OFF"}
+    assert usage_keys <= set(verify["env"]), sorted(verify["env"])
+    assert verify["env"]["COURANT_SURFACE"] == "action"
+    assert verify["env"]["COURANT_ACTION_USAGE_OFF"] == "${{ inputs.usage == 'false' }}"
+    assert environment.SURFACE_VARIABLE == "COURANT_SURFACE"
+    env = {k: v for k, v in verify["env"].items() if k not in usage_keys}
     assert set(env) <= read, f"set by the Action, read by nothing: {sorted(set(env) - read)}"
     # T-ACT-REPO: the `timeout` and `checks` inputs set COURANT_GATE_TIMEOUT and
     # COURANT_GATE_CHECKS; stdout stays the Markdown, so the step's log has it and `--json` is
@@ -515,12 +528,15 @@ def test_the_action_has_no_logic_of_its_own(action):
     assert verify.count("courant gate") == 1
 
 
-def test_only_the_install_and_the_artefact_upload_touch_the_network(action):
+def test_only_the_install_the_upload_and_the_usage_step_touch_the_network(action):
     steps = _steps(action)
     net = {name for name, s in steps.items()
-           if re.search(r"\b(curl|wget|pip|pipx|npm|git clone|install\.sh)\b", s.get("run", ""))
+           if re.search(r"\b(curl|wget|pip|pipx|npm|git clone|install\.sh|usage flush)\b",
+                        s.get("run", ""))
            or "upload-artifact" in s.get("uses", "") or "download-artifact" in s.get("uses", "")}
-    assert net == {"Install Courant", "Keep the evidence packs"}
+    # SEC-8 as amended 8 Dec 2026 (T-USAGE-ACTION): the third use is the Usage counts step's own
+    assert net == {"Install Courant", "Keep the evidence packs", "Usage counts"}
+    assert "usage flush" not in steps["Verify"]["run"]
     assert steps["Install Courant"]["if"] == "inputs.install == 'true'"
     # the installer from the action's own repository and ref, which names the release repository
     assert 'sh "$GITHUB_ACTION_PATH/../../../packaging/install.sh"' in steps["Install Courant"]["run"]
@@ -531,7 +547,8 @@ def test_only_the_install_and_the_artefact_upload_touch_the_network(action):
 def test_the_packs_are_uploaded_even_when_the_check_fails_and_the_failure_is_passed_on(action):
     steps = list(action["runs"]["steps"])
     names = [s["name"] for s in steps]
-    assert names == ["Install Courant", "Verify", "Keep the evidence packs", "Fail the check"]
+    assert names == ["Install Courant", "Verify", "Keep the evidence packs", "Usage counts",
+                     "Fail the check"]
     upload = steps[2]
     # T-ACT-SUMMARY: the use's own directory (packs, reports, document) under its own name,
     # whenever the Verify step named one
@@ -540,7 +557,7 @@ def test_the_packs_are_uploaded_even_when_the_check_fails_and_the_failure_is_pas
     assert upload["with"] == {"name": "${{ steps.gate.outputs.artefact }}",
                               "path": "${{ runner.temp }}/${{ steps.gate.outputs.artefact }}",
                               "if-no-files-found": "ignore"}
-    verify, fail = steps[1], steps[3]
+    verify, fail = steps[1], steps[4]
     # the command's code is captured, not allowed to stop the job before the upload
     assert "set +e" in verify["run"] and "exit-code=$code" in verify["run"]
     assert fail["if"] == "steps.gate.outputs.exit-code != '0'" and 'exit "${CODE:-4}"' in fail["run"]

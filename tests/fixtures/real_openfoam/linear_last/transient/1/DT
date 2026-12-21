@@ -1,0 +1,62 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       volScalarField;
+    location    "1";
+    object      DT;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 2 -1 0 0 0 0];
+
+internalField   uniform 4e-05;
+
+boundaryField
+{
+    AMI1
+    {
+        type            cyclicAMI;
+        value           uniform 4e-05;
+    }
+    AMI2
+    {
+        type            cyclicAMI;
+        value           uniform 4e-05;
+    }
+    top
+    {
+        type            calculated;
+        value           uniform 4e-05;
+    }
+    bottom
+    {
+        type            calculated;
+        value           uniform 4e-05;
+    }
+    left
+    {
+        type            calculated;
+        value           uniform 4e-05;
+    }
+    right
+    {
+        type            calculated;
+        value           uniform 4e-05;
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+
+// ************************************************************************* //

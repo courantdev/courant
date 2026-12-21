@@ -1,0 +1,4 @@
+Running ./Allrun.pre on /tmp/case
+Running decomposePar on /tmp/case
+Running chtMultiRegionFoam (4 processes) on /tmp/case 
+Running reconstructPar on /tmp/case

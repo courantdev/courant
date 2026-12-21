@@ -516,6 +516,7 @@ def test_next_rejects_an_imbalanced_run_and_cites_the_file(tmp_path):
     assert SKIPPED_050 not in v["not_assessed"]
 
 
+@pytest.mark.usefixtures("without_settled")
 def test_next_accepts_a_balanced_run_and_no_longer_lists_the_check_as_not_done(tmp_path):
     v = _verdict(_pitz(tmp_path / "a", _pitz_phi([0.25, 0.25, 0.25, 0.2500001])), "next")
     before = _verdict(_pitz(tmp_path / "b", None), "next")
@@ -527,6 +528,7 @@ def test_next_accepts_a_balanced_run_and_no_longer_lists_the_check_as_not_done(t
     assert "282/phi" in {f["path"] for f in v["run"]["inputs"]}
 
 
+@pytest.mark.usefixtures("without_settled")
 def test_next_names_why_the_balance_was_not_checked(tmp_path):
     case = _pitz(tmp_path, _pitz_phi([0.25] * 4).replace("format ascii", "format binary"))
     v = _verdict(case, "next")

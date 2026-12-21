@@ -22,14 +22,14 @@ gives the measured result with its bound, and states that choice. No version is 
 <!-- versions:begin -->
 | Tier | OpenFOAM | What Courant answers | Fixtures | Matrix | Healthy run |
 |---|---|---|---|---|---|
-| 1 | OpenFOAM v2406 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 12 runs (6 healthy, 6 faulted) | pass, 2026-12-07, `sha256:dd5aa20630a5` | INCONCLUSIVE (RRD RM-43) (measured at courant 1.0.0, not on this build's courant tree): 3 of 47 rejected, upper bound 17.16%; bar B2 not met; the maintainers chose to release with the measured rate stated (7 Dec 2026) |
-| 1 | OpenFOAM v2512 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-07, `sha256:33fb575aa998` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
-| 1 | OpenFOAM v2606 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-07, `sha256:4229997e74de` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
+| 1 | OpenFOAM v2312 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-20, `sha256:097e45046a74` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
+| 1 | OpenFOAM v2406 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 12 runs (6 healthy, 6 faulted) | pass, 2026-12-20, `sha256:dd5aa20630a5` | INCONCLUSIVE (RRD RM-43) (measured at courant 1.0.0, not on this build's courant tree): 3 of 47 rejected, upper bound 17.16%; bar B2 not met; the maintainers chose to release with the measured rate stated (19 Dec 2026) |
+| 1 | OpenFOAM v2412 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-20, `sha256:1ba02114b1c0` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
+| 1 | OpenFOAM v2506 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-20, `sha256:1578f5ded8bc` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
+| 1 | OpenFOAM v2512 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-20, `sha256:33fb575aa998` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
+| 1 | OpenFOAM v2606 (ESI) | a measured OpenFOAM version: the gate's error rates were measured on it | 13 runs (7 healthy, 6 faulted) | pass, 2026-12-20, `sha256:4229997e74de` | met (RRD RM-21 version 2), figures in `courant/data/versions.json` |
 | 2 | OpenFOAM v2212 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM v2306 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
-| 2 | OpenFOAM v2312 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
-| 2 | OpenFOAM v2412 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | 12 runs (6 healthy, 6 faulted) | none committed | none read |
-| 2 | OpenFOAM v2506 (ESI) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM 9 (Foundation) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
 | 2 | OpenFOAM 10 (Foundation) | read and not measured: an accept is withheld (insufficient, VER-5.10) | 12 runs (6 healthy, 6 faulted) | none committed | none read |
 | 2 | OpenFOAM 11 (Foundation) | read and not measured: an accept is withheld (insufficient, VER-5.10) | none committed | none committed | none read |
@@ -40,12 +40,14 @@ gives the measured result with its bound, and states that choice. No version is 
 | none | the fork or the version could not be read | the fork or the version was not read | | | |
 <!-- versions:end -->
 
-OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI) are tier 1, measured in 1.0.1 (RRD RM-21
-version 2, a version-transfer check on cases Courant was built on, not an unseen-case rate).
-OpenFOAM v2212 (ESI), OpenFOAM v2306 (ESI), OpenFOAM v2312 (ESI), OpenFOAM v2412 (ESI) and
-OpenFOAM v2506 (ESI) are read and not measured in 1.0.1, as are the Foundation versions in tier 2
-in the table above: a run on them is judged, and an accept is withheld. Sources: `courant/data/versions.json` and
-`research/notes/release-1.0.1/tier-moves.json`.
+OpenFOAM v2312 (ESI), OpenFOAM v2412 (ESI) and OpenFOAM v2506 (ESI) are tier 1 from 1.1.0,
+beside OpenFOAM v2406 (ESI), OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI). Each of the six
+passed its certification matrix on its own pinned image. The five other than v2406 met the
+healthy-run check of RRD RM-21 version 2, a version-transfer check on cases Courant was built on
+and not an unseen-case rate; v2406's healthy-run bar is stated in its row. OpenFOAM v2212 (ESI)
+and OpenFOAM v2306 (ESI) are read and not measured in 1.1.0, as are the Foundation versions in
+tier 2 in the table above: a run on them is judged, and an accept is withheld. Sources:
+`courant/data/versions.json` and `research/notes/release-1.1.0/tier-moves.json`.
 
 ## What each tier means
 
@@ -85,8 +87,9 @@ courant doctor                 # the table your installation carries
 courant doctor ./my_case       # the fork and version read in this case, its tier and zone
 ```
 
-`courant doctor` contacts nothing. Given a case, it reads it as `courant verify` does and prints
-the fork and version read, the tier, and the zone ([what is checked](CHECKS.md)).
+`courant doctor` opens no network connection of its own. Given a case, it reads it as
+`courant verify` does and prints the fork and version read, the tier, and the zone
+([what is checked](CHECKS.md)).
 
 To ask for a version to be measured, open an issue at https://github.com/courantdev/courant/issues
 with the version and, if you can, one healthy run of it.

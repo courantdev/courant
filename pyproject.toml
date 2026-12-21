@@ -101,7 +101,7 @@ Issues = "https://github.com/courantdev/courant/issues"
 
 [project.scripts]
 courant = "courant.cli.main:app"
-courant-mcp = "courant.mcp.server:main"
+courant-mcp = "courant.usage.entry:courant_mcp"
 
 [build-system]
 # 77: the SPDX `license` string and `license-files` (PEP 639).
@@ -135,6 +135,7 @@ include = [
     "courant.mcp",
     "courant.record",
     "courant.spec",
+    "courant.usage",
     "courant.verification",
     "courant.verify",
     "courant.watcher",

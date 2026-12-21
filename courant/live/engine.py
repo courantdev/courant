@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, cast
 
 from courant.events.core import EventKind
 from courant.events.diverged import is_divergence
-from courant.watcher.parser import LogParser
+from courant.watcher.parser import LogParser, is_volume_fraction
 
 if TYPE_CHECKING:
     from courant.verify.schema import Verdict
@@ -74,10 +74,6 @@ class LiveState:
                                                    "grade": v.grade}}
 
 
-def _phase(name: str) -> bool:
-    return name.startswith("alpha.") or name == "alphas"
-
-
 @dataclass
 class LiveEngine:
     run_id: str = "live"
@@ -117,7 +113,7 @@ class LiveEngine:
     def _growth(self, p, log_offset) -> None:
         worst = None
         for name, v in p.initial_residuals.items():
-            if _phase(name) or v is None:
+            if is_volume_fraction(name) or v is None:
                 continue
             if not math.isfinite(v):
                 return                                  # the parser's DIVERGENCE covers it

@@ -22,8 +22,7 @@ happens on a cluster rather than a hypothetical:
 We always read from byte 0, never from the tail. Attaching to a solve that is
 already 4,000 iterations in and diagnosing only what happens next would mean
 diagnosing without the residual history, which is most of the evidence. It also
-makes every offset an absolute file offset, which is what the server dedupes
-uploaded events on.
+makes every offset an absolute file offset, so a reader can key events on it.
 """
 
 from __future__ import annotations
@@ -284,11 +283,28 @@ def _utilities(checks: str = "default") -> frozenset[str]:
 #: A solver iterates; a utility does not. Either marker is decisive.
 _TIME_LOOP = re.compile(r"^(?:Starting time loop|Time = )", re.MULTILINE)
 
+
+def _iterates(head: str, step_marker: bool = False) -> bool:
+    """Whether the head shows a time loop (`_TIME_LOOP`); with `step_marker` (TRD VER-36,
+    `log.step_marker`, by default from 1.1.0) also a line beginning with the step marker of the
+    solver its Exec line names (`time_markers.step_marker_of`: electrostaticFoam's
+    `Iteration = `, the solid-displacement solvers' `Iteration: `, shallowWaterFoam's ` Time = `),
+    so such a run ranks as a solve."""
+    if _TIME_LOOP.search(head):
+        return True
+    if not step_marker:
+        return False
+    from courant.events.time_markers import step_marker_of
+
+    marker = step_marker_of(head)
+    return marker is not None and re.search(rf"^{re.escape(marker)}\S", head, re.MULTILINE) is not None
+
 #: Every OpenFOAM log opens with a banner naming what produced it.
 _EXEC_LINE = re.compile(r"^Exec\s*:\s*(\S+)", re.MULTILINE)
 
 
-def _by_exec_lines(head: str, utilities: frozenset[str]) -> int | None:
+def _by_exec_lines(head: str, utilities: frozenset[str], *,
+                   step_marker: bool = False) -> int | None:
     """Under `--checks next` (`log.post_process`; the verdict-path audit, VPA-INGEST-1): the rank
     from every `Exec :` line of the head, not its first. A program that is a solver
     (`solvers.names_a_solver`, the one reading) run without `-postProcess` is a solve; a solver run
@@ -304,14 +320,14 @@ def _by_exec_lines(head: str, utilities: frozenset[str]) -> int | None:
         return None
     if any(names_a_solver(e.program) and "-postProcess" not in e.args
            and e.program not in utilities for e in execs):
-        return 2 if _TIME_LOOP.search(head) else 1
+        return 2 if _iterates(head, step_marker) else 1
     if all(e.program in utilities or "-postProcess" in e.args for e in execs):
         return 0
-    return 2 if _TIME_LOOP.search(head) else 1
+    return 2 if _iterates(head, step_marker) else 1
 
 
 def _log_rank(path: Path, utilities: frozenset[str] = _UTILITIES, *,
-              every_exec: bool = False, deep: bool = False) -> int:
+              every_exec: bool = False, deep: bool = False, step_marker: bool = False) -> int:
     """2 = a solve · 1 = unknown · 0 = a known utility.
 
     THE BANNER WINS, and this order is the whole point. The obvious rule —
@@ -324,9 +340,11 @@ def _log_rank(path: Path, utilities: frozenset[str] = _UTILITIES, *,
     printed. Content is the fallback for an application we do not have in the
     list, where evidence of a time loop is the best signal available.
 
-    `deep` (`version.banner_depth`, behind `--checks next`) as `_read_head` takes it.
+    `deep` (`version.banner_depth`, behind `--checks next`) as `_read_head` takes it;
+    `step_marker` (`log.step_marker`) as `_iterates` takes it.
     """
-    return _rank_head(path, _read_head(path, deep=deep), utilities, every_exec=every_exec)
+    return _rank_head(path, _read_head(path, deep=deep), utilities, every_exec=every_exec,
+                      step_marker=step_marker)
 
 
 def _read_head(path: Path, *, deep: bool = False) -> str | None:
@@ -376,13 +394,13 @@ def _banner_window(path: Path) -> str | None:
 
 
 def _rank_head(path: Path, head: str | None, utilities: frozenset[str], *,
-               every_exec: bool = False) -> int:
+               every_exec: bool = False, step_marker: bool = False) -> int:
     """`_log_rank` of a log whose head was read (`_read_head`)."""
     if head is None:                    # unread: its name is all there is to go by (T-MANIFEST-3)
         return 0 if _named_utility(path, utilities) else 1
 
     if every_exec:
-        ranked = _by_exec_lines(head, utilities)
+        ranked = _by_exec_lines(head, utilities, step_marker=step_marker)
         if ranked is not None:
             return ranked
     exec_match = _EXEC_LINE.search(head)
@@ -392,7 +410,7 @@ def _rank_head(path: Path, head: str | None, utilities: frozenset[str], *,
             return 0
         # A named application that is not a known utility: a solver, or a solver
         # we have never heard of. Either way it outranks a utility.
-        return 2 if _TIME_LOOP.search(head) else 1
+        return 2 if _iterates(head, step_marker) else 1
 
     if _TIME_LOOP.search(head):
         return 2
@@ -580,7 +598,7 @@ def _not_archives(paths: list[Path]) -> list[Path]:
     its banner, but it is not a log, and is never chosen as the run's (T-IN-REFUSE's review).
     Each file is noted once read (VER-14); one that cannot be read is kept, for the ranking to
     say. An archive given as the path, or named as the log, is
-    refused where it is read (`ingest._read_text`)."""
+    refused where it is read (`ingest.read_log`)."""
     from courant.verify.ingest import archive_kind
 
     kept = []
@@ -735,20 +753,22 @@ def _best(candidates: list[Path], checks: str, application: str | None = None
     of equal rank, it was judged as the run."""
     if not candidates:
         return False, 0, None, None, ()
-    from courant.verify.checks import BANNER_DEPTH, LOG_BY_APPLICATION, enabled
+    from courant.verify.checks import BANNER_DEPTH, LOG_BY_APPLICATION, LOG_STEP_MARKER, enabled
 
     utilities = _utilities(checks)
     every = enabled("log.post_process", checks)
     deep = enabled(BANNER_DEPTH, checks)                # P-TAIL-BANNER-DEPTH, behind next
+    marker = enabled(LOG_STEP_MARKER, checks)           # VER-36, behind next
     if not enabled(LOG_BY_APPLICATION, checks):
-        rank, _, best = max((_log_rank(p, utilities, every_exec=every, deep=deep),
+        rank, _, best = max((_log_rank(p, utilities, every_exec=every, deep=deep,
+                                       step_marker=marker),
                              p.stat().st_mtime, p)
                             for p in candidates)
         return False, rank, best, None, ()
     keyed, named = [], []
     for p in candidates:
         head = _read_head(p, deep=deep)
-        rank = _rank_head(p, head, utilities, every_exec=every)
+        rank = _rank_head(p, head, utilities, every_exec=every, step_marker=marker)
         run, its = _runs(head, application) if rank > 0 else (False, False)
         mtime = p.stat().st_mtime
         keyed.append((rank, run, mtime, p))

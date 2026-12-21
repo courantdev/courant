@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from courant.events import Event, EventKind
 from courant.events.diverged import diverged, is_residual_climb
+from courant.watcher.parser import is_volume_fraction
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -78,7 +79,7 @@ COURANT_ADAPTIVE_SLACK = 1.35
 
 
 
-def courant_limit(config) -> tuple[float, str]:
+def courant_limit(config, *, fixed_step: bool = False) -> tuple[float, str]:
     """The Courant number this run must settle under, and why (TRD VER-13). One definition.
 
     A fixed-timestep run is held to the textbook `COURANT_STABILITY`. A run that controls its
@@ -93,21 +94,32 @@ def courant_limit(config) -> tuple[float, str]:
     solve sit above Courant 1. With OpenFOAM's default of 1 the loop is PISO, and a maxCo of 10
     is the setup error itself, not the run's criterion: `interFoam_damBreak::max_co_too_high`
     settled at 1.48 and was held to 13.5, so it passed with no finding (certification, 0.5.0).
+
+    `fixed_step` (TRD APL-17 as amended 18 Dec 2026, `fa.equations`, behind `--checks next`;
+    `checkers.area_fixed_step`): a finite-area-only solver's computed area Courant number, of a
+    solver that reads none of `adjustTimeStep`, `maxCo` and `nOuterCorrectors`, is held to
+    `COURANT_STABILITY` whatever the case's dictionaries say: its step is controlDict's `deltaT`.
+    Only that series is asked so; every other caller, and every volume run, reads as before.
     """
-    limit, why, _ = _courant_limit(config)
+    limit, why, _ = _courant_limit(config, fixed_step)
     return limit, why
 
 
-def courant_bar(config) -> str:
+def courant_bar(config, *, fixed_step: bool = False) -> str:
     """Which bar `courant_limit` holds this run to (TRD APL-3, `kinds.BAR_EVIDENCE["cfl.max"]`):
     "own" when it is the case's own maxCo with the controller's slack, "default" when it is the
     stability limit (a fixed step, or a maxCo above 1 with one outer corrector). The same
-    reading, so the deciding function and the `cfl.*` findings cannot disagree about it."""
-    return "own" if _courant_limit(config)[2] else "default"
+    reading, so the deciding function and the `cfl.*` findings cannot disagree about it.
+    `fixed_step`: as `courant_limit`'s."""
+    return "own" if _courant_limit(config, fixed_step)[2] else "default"
 
 
-def _courant_limit(config) -> tuple[float, str, bool]:
+def _courant_limit(config, fixed_step: bool = False) -> tuple[float, str, bool]:
     """`courant_limit`'s (limit, why) and whether the limit is the case's own maxCo."""
+    if fixed_step:
+        return COURANT_STABILITY, (f"the stability limit of {COURANT_STABILITY:g} (the solver "
+                                   "reads no adjustTimeStep or maxCo: its step is controlDict's "
+                                   "deltaT)"), False
     adaptive = bool(getattr(config, "adjust_timestep", False)) if config is not None else False
     declared = getattr(config, "max_co", None) if adaptive else None
     if declared:
@@ -162,16 +174,13 @@ def _unwritten_max_co(config) -> str:
 #: `courant/watcher/anomaly.py`.
 #:
 #: Reachable only since the parser learned to read dotted field names — before
-#: that `alpha.water` was invisible and the question never arose.
-def _is_phase_fraction(field: str) -> bool:
-    lowered = field.lower()
-    return lowered.startswith("alpha.") or lowered == "alphas"
-
-
+#: that `alpha.water` was invisible and the question never arose. A packing model's volume
+#: fraction (`kinematicCloud:alpha`, read under `log.scoped_names`, TRD VER-46) is one too: the
+#: one predicate is `courant.watcher.parser.is_volume_fraction`, which the anomaly detector reads.
 def _finite_items(mapping: dict[str, float | None]) -> dict[str, float]:
     return {name: v for name, v in mapping.items()
             if v is not None and not math.isnan(v) and not math.isinf(v)
-            and not _is_phase_fraction(name)}
+            and not is_volume_fraction(name)}
 
 
 def final_residuals(events: list[Event], set_aside: Collection[str] = ()) -> dict[str, float]:
@@ -253,9 +262,11 @@ def residual_names(events: list[Event]) -> tuple[str, ...]:
 
 
 def residual_scope(events: list[Event], solver: str | None, *, pair, phases=None, species=None,
-                   region_families=()) -> ResidualScope:
+                   region_families=(), checks: str = "default") -> ResidualScope:
     """`ResidualScope` of `events` for `solver` (the one that ran, as the verdict names it), of
-    the (fork, version) `pair` the run was read as, or None (APL-8).
+    the (fork, version) `pair` the run was read as, or None (APL-8), in the `--checks` mode
+    `checks` (`reader.library_fields`, VER-46: the fields the solver's own objects solve in a
+    library are placed in `flow` too; `solvers.solved_fields`).
     `phases` and `species` are the case's own names when read (`CaseConfig.phases`); a
     multi-region key (`h@heater`, `courant.watcher.parser.REGION_SEPARATOR`) is placed by its
     field. One placement, `solvers.is_flow_residual`, and `solvers.residual_kind` for the family
@@ -269,12 +280,13 @@ def residual_scope(events: list[Event], solver: str | None, *, pair, phases=None
     for name in residual_names(events):
         field = name.split(REGION_SEPARATOR, 1)[0]
         placed = is_flow_residual(solver, field, pair=pair, phases=phases, species=species,
-                                  region_families=region_families)
+                                  region_families=region_families, checks=checks)
         if placed is True:
             flow.append(name)
         elif placed is False:
             apart.append((name, residual_kind(solver, field, pair=pair, phases=phases,
-                                              species=species, region_families=region_families)))
+                                              species=species, region_families=region_families,
+                                              checks=checks)))
         else:
             unplaced.append(name)
     return ResidualScope(solver=solver, flow=tuple(flow), apart=tuple(apart),
@@ -401,7 +413,14 @@ def control_entry(config, field: str) -> tuple[str, str, float] | None:
     """The `residualControl` entry OpenFOAM applies to `field` with certainty (`_control_lookup`'s
     match, the entry `_candidates` names certain): (the `fvSolution` dictionary that holds it,
     `solvers.residual_control_loop`'s; its keyword as written; its tolerance), or None when no
-    entry certainly matches. TRD APL-5's citation of a contract reason reads it."""
+    entry certainly matches. TRD APL-5's citation of a contract reason reads it. A coupled
+    energy solve's key (VER-44, `_coupled_keys`): the strictest of the regions' entries. A
+    region with none is not a tolerance written, so it cites nothing here; the bar it holds the
+    key to, the flat bar, is `_candidates`'s, which no region with none is dropped from."""
+    coupled = _coupled_keys(config, field)
+    if coupled is not None:
+        entries_of = [e for e in (control_entry(config, key) for key in coupled) if e is not None]
+        return min(entries_of, key=lambda e: e[2]) if entries_of else None
     entries, hit, _unsure = _control_lookup(config, field)
     if hit is None:
         return None
@@ -413,6 +432,34 @@ def control_entry(config, field: str) -> tuple[str, str, float] | None:
         return None
     key, tolerance = entries[hit]
     return loop, key, tolerance
+
+
+def control_unmet(events: list[Event], config) -> tuple[tuple[str, float, float], ...]:
+    """The run's own `residualControl` not met at its last iteration (TRD VER-39's sentence of a
+    reject whose run reached its endTime, `sentences.END_UNMET`): (the field as OpenFOAM looks
+    it up, its residual, its tolerance) for each field an entry certainly applies to
+    (`control_entry`, in the dictionary the solver reads), in the log's order, whose residual is
+    not below the tolerance. Read as v2406's `simpleControl::criteriaSatisfied` reads it, and as
+    `UnmetTolerance` does: the first solve of the field in the last step that reported one
+    (`last_residual_event`, `ResidualPayload.first_initial_residuals`), the largest component of
+    a vector (`solutionControl::maxTypeResidual`), met only when strictly below
+    (`residual < tolerance`, simpleControl.C lines 70 to 71). () when nothing applies."""
+    event = last_residual_event(events)
+    if event is None:
+        return ()
+    step = cast("ResidualPayload", event.payload)
+    last = _finite_items(cast("dict[str, float | None]", step.initial_residuals or {}))
+    first = _finite_items(getattr(step, "first_initial_residuals", None) or {})
+    worst: dict[str, tuple[float, float]] = {}
+    for name, value in {**last, **first}.items():
+        entry = control_entry(config, name)
+        if entry is None:
+            continue
+        field = _openfoam_name(name)
+        held = worst.get(field)
+        worst[field] = (max(value, held[0]) if held else value, entry[2])
+    return tuple((field, residual, tol) for field, (residual, tol) in worst.items()
+                 if not residual < tol)
 
 
 def _candidates(config, field: str, loop: str | None = None
@@ -430,7 +477,31 @@ def _candidates(config, field: str, loop: str | None = None
     only if such a keyword names the field: not certain (the review of the 0.6.0
     hard-proofing, 22 Oct 2026, found the flat bar then said to be the case's tolerance).
     With `loop`, from that dictionary's entries (`_unattributed`).
+
+    A coupled energy solve's key (VER-44, `_coupled_keys`): every region's candidates, so it is
+    held to the strictest any region may apply. A region with no entry certain to name its
+    energy (under any energy name: its thermo's is not read here) may apply none and so holds
+    the key to the flat bar as well: then no candidate is certain, and the flat bar is among
+    the readings (`_bars`), never dropped for another region's looser entry (the review of
+    T-CHT-COUPLED, minor 1). Only when every region has one is it certain, the strictest
+    certain one last.
     """
+    coupled = _coupled_keys(config, field)
+    if coupled is not None:
+        from courant.watcher.parser import REGION_SEPARATOR
+
+        by_region: dict[str, list[tuple[tuple[float, ...], bool] | None]] = {}
+        for key in coupled:
+            by_region.setdefault(key.rpartition(REGION_SEPARATOR)[2], []).append(
+                _candidates(config, key, loop))
+        found = [f for fs in by_region.values() for f in fs if f is not None]
+        if not found:
+            return None
+        certain = [f[0][-1] for f in found if f[1]]
+        may_be = [t for f in found for t in (f[0][:-1] if f[1] else f[0])]
+        if all(any(f is not None and f[1] for f in fs) for fs in by_region.values()):
+            return tuple(may_be + [min(certain)]), True
+        return tuple(may_be + certain), False
     entries, hit, unsure = _control_lookup(config, field, loop)
     if hit is None and not unsure:
         return None
@@ -591,6 +662,29 @@ def _in_region(config, field: str) -> tuple[str, list]:
     return field, eqn
 
 
+def _coupled_keys(config, field: str) -> tuple[str, ...] | None:
+    """TRD VER-44 (`log.regions.coupled`): the region keys a coupled energy solve's residual
+    (`h@(coupled regions)`, `parser.COUPLED_PLACE`) is looked up as, or None for any other key.
+    v2406 adds every region's energy matrix to the assembly it solves (createCoupledRegions.H),
+    each relaxed first by its own region's fvSolution under its own thermo's `he()` name
+    (fluid/EEqn.H:26, solid/solveSolid.H:14), so the key stands for each energy name
+    (`solvers.ENERGY_NAMES`, the one it was printed under first) in every region the case names
+    (`CaseConfig.regions`), and each lookup it makes takes the strictest of theirs
+    (`equation_relaxation`, `_candidates`, `control_entry`, `keywords_not_evaluated`). Looked up
+    as "a region" it found no factor (1.0), and a deflated plateau never stalled (the required
+    correction of the solver-gap finding, 17 Dec 2026). None as well when no region was read:
+    the key is then looked up as any region key the case does not name is (`_in_region`)."""
+    from courant.case.solvers import ENERGY_NAMES
+    from courant.watcher.parser import COUPLED_PLACE, REGION_SEPARATOR
+
+    base, at, place = field.rpartition(REGION_SEPARATOR)
+    regions = [str(r) for r in getattr(config, "regions", None) or ()]
+    if not at or place != COUPLED_PLACE or not regions:
+        return None
+    names = dict.fromkeys((base, *ENERGY_NAMES))
+    return tuple(f"{name}{REGION_SEPARATOR}{region}" for region in regions for name in names)
+
+
 def keywords_not_evaluated(config, field: str, *, relaxation: bool = False,
                            loop: str | None = None) -> tuple[str, ...]:
     """The keywords the matcher did not evaluate that may decide `field`'s `residualControl`
@@ -602,6 +696,10 @@ def keywords_not_evaluated(config, field: str, *, relaxation: bool = False,
     `loop`, the `residualControl` lookup is in that dictionary's entries (`_unattributed`)."""
     if config is None:
         return ()
+    coupled = _coupled_keys(config, field)
+    if coupled is not None:                     # VER-44: every region's lookup
+        return tuple(dict.fromkeys(k for key in coupled for k in keywords_not_evaluated(
+            config, key, relaxation=relaxation, loop=loop)))
     if relaxation:
         if field in _PRESSURE:
             return ()
@@ -631,7 +729,12 @@ def equation_relaxation(config, field: str) -> float:
     after `equations { U 0.05; }` gave U 1.0, and never read the `default`: both hid the
     under-relaxation below 0.1 the stall detector fires on (the review of the 0.6.0 follow-ups).
     """
-    if config is None or _in_region(config, field)[0] in _PRESSURE:
+    if config is None:
+        return 1.0
+    coupled = _coupled_keys(config, field)
+    if coupled is not None:                     # VER-44: the strictest region's
+        return min(equation_relaxation(config, key) for key in coupled)
+    if _in_region(config, field)[0] in _PRESSURE:
         return 1.0
     eqn, keys, found, unsure = _relaxation_lookup(config, field)
     # A value written last: `"U"` and `U` are one entry in v2406's dictionary, and the map holds
@@ -726,7 +829,134 @@ def reads_first_solve(config, checks: str = "default", *, events=None) -> bool:
 
     return (enabled("residual.first_solve", checks) and config is not None
             and config.is_steady(checks)
-            and not (events is not None and no_time_markers(events)))
+            and not (events is not None and no_time_markers(events))
+            and not reads_last_corrector(config, checks, events=events))
+
+
+def linear_solver_of(solver: str | None, *, pair, case_dir: str | None,
+                     checks: str = "default") -> str | None:
+    """TRD VER-35 (`residual.linear_last`, behind `--checks next`), the case's side, asked once
+    per verdict by the pipeline, which carries the answer on `CaseConfig.linear_solver` to every
+    reader of `reads_first_solve`: the field the run's solver solves, when that solver (the log's,
+    `pipeline._solver`) solves one linear scalar equation per step by v2406's own sources
+    (`solvers.solves_one_linear_equation`, generated: laplacianFoam's T) and the case directory
+    declares no source (`fingerprint.SOURCE_FILES`, `CONSTRAINT_FILES`, plain or gz): an
+    fvOption may make the equation's coefficients depend on its field. None otherwise, and
+    always under the default, without a case directory and for a pair with no table."""
+    import os
+
+    from courant.case.fingerprint import CONSTRAINT_FILES, SOURCE_FILES
+    from courant.case.reads import plain_or_gz
+    from courant.case.solvers import solves_one_linear_equation
+    from courant.verify.checks import LINEAR_LAST, enabled
+
+    if not enabled(LINEAR_LAST, checks) or not case_dir or not solver:
+        return None
+    field = solves_one_linear_equation(solver, pair=pair)
+    if not field:
+        return None
+    if any(os.path.lexists(plain_or_gz(os.path.join(case_dir, where, name)))
+           for where, name in (*SOURCE_FILES, *CONSTRAINT_FILES)):
+        return None
+    return field
+
+
+def reads_last_corrector(config, checks: str = "default", *, events=None) -> bool:
+    """Whether the steady law reads each step's LAST solve on this run (TRD VER-35,
+    `residual.linear_last`, behind `--checks next`). A solver that solves one linear scalar
+    equation per step (laplacianFoam: `fvm::ddt(T) - fvm::laplacian(DT, T) == fvOptions(T)`,
+    inside `while (simple.correctNonOrthogonal())`) re-solves the same matrix at each
+    non-orthogonal corrector with only its explicit correction updated. Its first solve of the
+    run starts from `0/T`, so its initial residual is about 1 whatever happens next (RM-43's
+    twoBlocks-processorAgglom: 1, then 7.5e-8 and 7.5e-8); its last corrector's initial residual
+    is how far the solved field is from satisfying the equation. Every condition below is read,
+    and any one not read leaves the first solve, as before:
+
+    - the case side (`linear_solver_of`, set by the pipeline on `CaseConfig.linear_solver`): the
+      log's solver is in v2406's generated set and the case declares no source;
+    - the case declares steadyState, every `ddtSchemes` entry, read whole
+      (`checkers.declares_steady`, VER-13a's one test), and is one region;
+    - that field's `fvSolution` solver entry (`wordre.csearch`, as OpenFOAM finds the block)
+      has relTol 0, written or the pair's default (`solvers.defaults`' `solver.relTol`): each
+      corrector is then solved to its absolute tolerance, so a corrector does not stop early by
+      design. A relTol the reader noted as not read (anything under `solvers` in
+      `CaseConfig.unread_keys`) is not taken for an unwritten one;
+    - the last step's residuals are that field's alone, and its last solve's final residual is
+      not above its initial one (a linear solve that diverged is read as before).
+
+    A faulted solve stays visible: a corrector that stopped early leaves the next one's initial
+    residual high, and a run of one corrector reads 1 at its last solve as at its first."""
+    from courant.diagnosis.checkers import declares_steady
+    from courant.verify.checks import LINEAR_LAST, enabled
+
+    field = getattr(config, "linear_solver", None) if config is not None else None
+    if not field or not enabled(LINEAR_LAST, checks) or not events:
+        return False
+    if getattr(config, "regions", None) or not declares_steady(config):
+        return False
+    if _rel_tol(config, field) != 0.0:
+        return False
+    step = _last_step(list(events))
+    if step is None:
+        return False
+    initial = _finite_items(cast("dict[str, float | None]", step.initial_residuals or {}))
+    final = _finite_items(cast("dict[str, float | None]", step.final_residuals or {}))
+    return (set(initial) == {field} and field in final
+            and final[field] <= initial[field])
+
+
+def _rel_tol(config, field: str) -> float | None:
+    """`field`'s relTol as its solve reads it: the `fvSolution` `solvers` block OpenFOAM finds
+    for it (`wordre.csearch`, a quoted keyword a pattern), its `relTol` when written, else the
+    pair's own default (`solvers.defaults`: v2406's lduMatrix reads 0). None when the block is
+    not found, a pattern before it was not evaluated, or the value is not read: the reader noted
+    a key path under `solvers` in `system/fvSolution` as not read as the solver read it
+    (`CaseConfig.unread_keys`: a macro left unexpanded, `#calc`, an include it did not follow,
+    a directive after the entry that may set it). A value not read is never taken for an
+    unwritten one, as `_foam_reader._ddt_read_whole` refuses `ddtSchemes` with anything hidden
+    in it (the review of T-LINEAR-LAST)."""
+    from courant.case import wordre
+    from courant.case.solvers import defaults
+
+    if _solvers_not_read(config):
+        return None
+    entries = list((getattr(config, "linear_solvers", None) or {}).items())
+    keys = [(key[1:-1] if _is_pattern(key) else key, _is_pattern(key)) for key, _ in entries]
+    found, unsure = wordre.csearch(keys, field)
+    if not found or unsure:
+        return None
+    written = [entries[i][1].rel_tol for i in found if entries[i][1].rel_tol is not None]
+    if written:
+        return float(written[-1])
+    default = (defaults(pair=getattr(config, "pair", None)) or {}).get("solver.relTol")
+    value = default[0] if default is not None else None
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) \
+        else None
+
+
+#: The case reader's names for `system/fvSolution` in `CaseConfig.unread_keys`, plain or gz.
+_FV_SOLUTION = ("system/fvSolution", "system/fvSolution.gz")
+
+
+def _solvers_not_read(config) -> bool:
+    """Whether the case reader noted any key path under `solvers` in `system/fvSolution` as not
+    read as the solver read it (`CaseConfig.unread_keys`, `_Dictionary.keys_report`: "path,
+    path (kind); path (kind)"). Any entry, not only the field's: a directive after another entry
+    may set it, and a pattern entry's name is the case's own text, so the test is kept to whether
+    one is noted at all; a report that cannot be read is taken as noting one."""
+    unread = getattr(config, "unread_keys", None) or {}
+    for rel in _FV_SOLUTION:
+        report = unread.get(rel)
+        if report is None:
+            continue
+        if not isinstance(report, str):
+            return True
+        for group in report.split("; "):
+            paths, _, _kind = group.rpartition(" (")
+            for path in (paths or group).split(", "):
+                if path == "solvers" or path.startswith("solvers/"):
+                    return True
+    return False
 
 
 def stalled(events: list[Event], config, final: dict[str, float],

@@ -1,0 +1,87 @@
+{
+ "cap_s": 900,
+ "case": "steady_pitzdaily",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2506-steady-pitzdaily--over-relaxation",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2506/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/simpleFoam/pitzDaily\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 300 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 300 system/controlDict > /dev/null\nfoamDictionary -entry 'relaxationFactors/equations/U' -set '1.0' system/fvSolution > /dev/null\nfoamDictionary -entry 'relaxationFactors/equations/\".*\"' -set '1.0' system/fvSolution > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && simpleFoam > log.simpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-18T02:11:03+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'relaxationFactors/equations/U' -set '1.0' system/fvSolution > /dev/null",
+   "foamDictionary -entry 'relaxationFactors/equations/\".*\"' -set '1.0' system/fvSolution > /dev/null"
+  ],
+  "expects_code": "NUM.OVER_RELAXATION",
+  "id": "over_relaxation",
+  "override": null,
+  "silent": false
+ },
+ "files": {
+  "inputs.tar.gz": "904d06ef6eebf254c49954afaa1ec639db4ab1fbffb7350c0af59bfcb6555123",
+  "log.blockMesh.gz": "c51e9776b74c36da65105c54f238d8dc2fc0e3a0aed022fbf4e169b0da88db4b",
+  "log.simpleFoam.gz": "e4af92056d4b5ebccf77e55de45c55c4d83384dbec0421efc0c4bf271992e501"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "fc4f6b5632f2824c41047e52fde0904d25e439bb517943d67e53af14382effe6",
+  "commit": "ed016ede2fd1d3b4b72a61fc3e057e5c93379612",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "id": "sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-esi-2506",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2506",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "steady_pitzdaily__over_relaxation",
+ "schema": "courant.fork-fixture/1",
+ "solver": "simpleFoam",
+ "solver_version": "v2506",
+ "status": {
+  "error": null,
+  "run_exit": 136,
+  "seconds": 1.1,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/simpleFoam/pitzDaily",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2506"
+}

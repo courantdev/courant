@@ -1,0 +1,79 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       volScalarField;
+    location    "1";
+    object      gradTx;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 -1 0 1 0 0 0];
+
+internalField   nonuniform List<scalar> 
+13
+(
+-0.00210398
+-0.016715
+-0.147402
+-0.00210398
+-0.016715
+-0.147402
+-0.00210398
+-0.016715
+-0.147402
+-2.16498
+-37.7242
+-2.16498
+-37.7242
+)
+;
+
+boundaryField
+{
+    AMI1
+    {
+        type            cyclicAMI;
+        value           nonuniform List<scalar> 3(-0.954432 -0.954432 -0.954432);
+    }
+    AMI2
+    {
+        type            cyclicAMI;
+        value           nonuniform List<scalar> 2(-0.954432 -0.954432);
+    }
+    top
+    {
+        type            calculated;
+        value           nonuniform List<scalar> 5(-0.00210398 -0.016715 -0.147402 -2.16498 -37.7242);
+    }
+    bottom
+    {
+        type            calculated;
+        value           nonuniform List<scalar> 5(-0.00210398 -0.016715 -0.147402 -2.16498 -37.7242);
+    }
+    left
+    {
+        type            calculated;
+        value           nonuniform List<scalar> 3(-0.000768968 -0.000768966 -0.000768966);
+    }
+    right
+    {
+        type            calculated;
+        value           nonuniform List<scalar> 2(-71.3833 -71.3833);
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+
+// ************************************************************************* //

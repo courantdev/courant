@@ -118,7 +118,7 @@ def check_record(record_path: str | Path, root: str | Path) -> tuple[bool, str]:
     record carries, the record is rebuilt from that verdict and the record's own provenance, and
     its bytes are compared with the file's. The first difference is named."""
     from courant.verify import InputError, verify_path
-    from courant.verify.pack import carried_log, checks_of
+    from courant.verify.pack import carried_log, checks_of, limit_refused, log_read_limit_of
 
     try:
         record = read_record(record_path)
@@ -132,6 +132,9 @@ def check_record(record_path: str | Path, root: str | Path) -> tuple[bool, str]:
     spec = record.get("spec")
     locked = (spec or {}).get("locked_sha256")
     mode = checks_of(record["verdict"])
+    read_limit = log_read_limit_of(record["verdict"])  # GATE-10: re-read with the run's limit
+    if (refused := limit_refused(read_limit)) is not None:
+        return False, refused
     log = target.get("log")
     if log is not None and (target["source"] != "case_dir" or not carried_log(root, log)):
         return False, (f"the record names its log as {log!r}: a record names a case's log by "
@@ -144,11 +147,13 @@ def check_record(record_path: str | Path, root: str | Path) -> tuple[bool, str]:
         try:
             if target["source"] == "case_dir":
                 verdict = verify_path(root, spec=spec_path, spec_locked_sha256=locked,
-                                      checks=mode, log=None if log is None else root / log)
+                                      checks=mode, log=None if log is None else root / log,
+                                      log_read_limit=read_limit)
             else:
                 cj = root / target["case_json"] if target.get("case_json") else None
                 verdict = verify_path(root / target["name"], cj, spec=spec_path,
-                                      spec_locked_sha256=locked, checks=mode)
+                                      spec_locked_sha256=locked, checks=mode,
+                                      log_read_limit=read_limit)
         except InputError as exc:
             return False, f"the run no longer reads: {exc}"
     prov = record["provenance"]

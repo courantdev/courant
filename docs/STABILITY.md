@@ -146,7 +146,10 @@ What `courant verify --pack DIR` writes: `verdict.json` (the verdict document), 
 object: the tool, its version, the verdict's schema, the run's source, the target, the sidecar, the
 published error rates (`courant.error-rates/1`), and `log`, `spec` and `spec_locked_sha256` when
 they apply. Anyone re-derives it offline with `courant verify --check-pack DIR --root RUN`, with no
-account and no network.
+account and no network. With `--sign-key`, the pack also holds `pack.sig` (`courant.pack-signature/1`,
+`courant/data/schemas/pack-signature.1.json`): an Ed25519 signature over the name, size and SHA-256
+of exactly the files that run wrote. `courant pack check DIR --root RUN --public-key HEX` checks it
+offline and re-derives the verdict.
 
 **Adding.** New files in the pack and new meta keys, never a change to an existing line's form. A
 pack is re-derived by the Courant version that made it: another version says which version to use

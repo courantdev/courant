@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from courant.verify import credibility
 from courant.verify.coverage import lines as coverage_lines
 from courant.verify.verdict2 import AnyVerdict, VerdictV2
 
@@ -122,6 +123,15 @@ def _basis(v: AnyVerdict) -> str | None:
     return v.basis if isinstance(v, VerdictV2) else None
 
 
+def _read_with(v: AnyVerdict) -> str | None:
+    """GATE-10 as amended 19 Dec 2026: the line a verdict read with `--log-read-limit` carries in
+    every report, or None for the default's (`ToolInfo.log_read_limit`)."""
+    from courant.verify.sentences import read_with_limit
+
+    limit = v.tool.log_read_limit
+    return None if limit is None else read_with_limit(limit)
+
+
 def render_json(v: AnyVerdict) -> str:
     return v.to_json()
 
@@ -146,6 +156,8 @@ def render_text(v: AnyVerdict) -> str:
     out.append(f"GRADE     {v.grade or '—'}")
     out.append(f"RUN       {_one_line(v.run.id)}"
                + (f" · {_one_line(v.run.solver)}" if v.run.solver else ""))
+    if (read_with := _read_with(v)) is not None:
+        out.append(f"READ      {read_with}")
     if v.reasons:
         out += ["", _WHY_HEAD[v.verdict].upper()]
         for i, r in enumerate(v.reasons, 1):
@@ -156,6 +168,7 @@ def render_text(v: AnyVerdict) -> str:
         out += ["", "PROBABLE CAUSES"]
         out += [f"  {c.rank}  {c.code} — {c.name}" for c in v.probable_causes]
     out += _coverage_text(v)
+    out += _credibility_text(v)
     out += _convergence_text(v)
     out += _conformance_text(v)
     if v.not_assessed:
@@ -174,6 +187,16 @@ def _coverage_text(v: AnyVerdict) -> list[str]:
         return []
     head, *rest = said
     return ["", "COVERAGE", f"  {_one_line(head)}"] + [f"  - {_one_line(s)}" for s in rest]
+
+
+def _credibility_text(v: AnyVerdict) -> list[str]:
+    """TRD REP-9: the credibility section in `credibility.lines`' words; nothing for a verdict
+    with none (the default, and version 1)."""
+    said = credibility.lines(v)
+    if not said:
+        return []
+    head, *rest = said
+    return ["", "CREDIBILITY", f"  {_one_line(head)}"] + [f"  - {_one_line(s)}" for s in rest]
 
 
 def _conformance_text(v: AnyVerdict) -> list[str]:
@@ -246,7 +269,10 @@ def render_markdown(v: AnyVerdict) -> str:
         out.append(f"**Basis:** `{_basis(v)}`  ")
     out.append(f"**Grade:** {v.grade or '—'}  ")
     out.append(f"**Solver:** {_md_name(v.run.solver) if v.run.solver else '—'}  ")
-    out.append(f"**Verifier:** {_md_name(v.tool.name)} {_md_name(v.tool.version)}, schema `{v.schema_}`")
+    out.append(f"**Verifier:** {_md_name(v.tool.name)} {_md_name(v.tool.version)}, schema `{v.schema_}`"
+               + ("  " if _read_with(v) else ""))
+    if (read_with := _read_with(v)) is not None:
+        out.append(f"**Read:** {_md_name(read_with)}")
     out += ["", f"## {_WHY_HEAD[v.verdict]}", ""]
     if not v.reasons:
         out.append("No reason was raised.")
@@ -265,6 +291,17 @@ def render_markdown(v: AnyVerdict) -> str:
     if said:
         out += ["", "## Coverage", "", _md_name(said[0]), ""]
         out += [f"- {_md_item(s)}" for s in said[1:]]
+    cred = getattr(v, "credibility", None)       # TRD REP-9: absent from a default verdict
+    if cred is not None:
+        out += ["", f"## {credibility.HEADING}", "", _md_name(credibility.count(cred)), ""]
+        if cred.placard:
+            out += [f"**{_md_name(cred.placard)}**", ""]
+        out += [_md_name(credibility.MAPPING), "",
+                "| Standard | Item | Measured by Courant | Evidence | Note |",
+                "|---|---|---|---|---|"]
+        out += [f"| {_md_name(r.standard)} | {_md_name(r.item)} | {r.status} "
+                f"| {_md_name(', '.join(r.evidence) or '—')} | {_md_name(r.note)} |"
+                for r in cred.rows]
     c = v.convergence
     if c is not None and c.monitors_found:
         regime = _md_name(c.regime) if c.regime else "—"

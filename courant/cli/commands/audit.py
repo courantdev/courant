@@ -6,7 +6,8 @@ Exit codes follow `courant verify --batch`:
 - 4 if any could not be read;
 - 0 otherwise.
 
-Read-only and offline. Writes only the files you name.
+Read-only; it opens no network connection itself. The command itself writes only the files you
+name; usage counts may be recorded and sent after it (docs/NETWORK.md).
 """
 
 from __future__ import annotations

@@ -24,8 +24,9 @@ from typing import Literal, cast
 
 from courant.verify.schema import InputError, InputFile, RunInputs, manifest, merge
 
-__all__ = ["InputError", "archive_kind", "from_case_dir", "from_log", "from_path", "lock_hash",
-           "lock_of", "read_sidecar", "refuse_path", "sidecar_of", "with_spec", "wsl_form"]
+__all__ = ["LOG_READ_LIMIT", "InputError", "archive_kind", "from_case_dir", "from_log", "from_path",
+           "lock_hash", "lock_of", "log_read_limit", "read_log", "read_sidecar", "refuse_path", "sidecar_of",
+           "with_spec", "wsl_form"]
 
 #: What a lock is (VPA-ORDER-1): 64 hexadecimal digits, after strip and lower-case.
 LOCK_HASH_REQUIRED = "the 64-hex SHA-256 the specification was locked at"
@@ -128,7 +129,7 @@ def refuse_path(path: str | Path, checks: str = "default") -> None:
     """VER-25 (`input.archive`), before a path given as a run is read: a Windows path that is not
     there gets one line naming its `/mnt/c/...` form, and an archive is refused
     (`refuse_archive`). The one check `courant verify`, `preflight`, `precheck` and the MCP tools
-    ask (`from_path`); a log a case directory holds is sniffed where it is read (`_read_text`)."""
+    ask (`from_path`); a log a case directory holds is sniffed where it is read (`read_log`)."""
     from courant.verify.checks import INPUT_ARCHIVE, enabled
 
     if not enabled(INPUT_ARCHIVE, checks):
@@ -142,12 +143,154 @@ def refuse_path(path: str | Path, checks: str = "default") -> None:
         refuse_archive(Path(given), checks)
 
 
-def _read_text(path: Path, checks: str = "default") -> str:
+#: GATE-10 as amended 18 and 19 Dec 2026 (T-BIG-PARALLEL-READ, T-LOG-LIMIT): the most text of
+#: one solver log a verdict reads, in characters (bytes, for the ASCII OpenFOAM writes). A log
+#: holding more is read to the last whole line within it and judged as a log whose end is not
+#: read (VER-5.16, `log_over_limit`): what the lines read show failed still rejects, and nothing on
+#: it is accepted (`RunInputs.log_cut`, `RunInputs.exit_code_read`). 512 MiB: the largest power of
+#: two MiB whose measured peak memory, reading a log of that size, is at most 4 GB whatever
+#: characters the log holds (box 3 holds 7 GB with a guard at 6.75 GB; GitHub's private runners
+#: 7 GB). Python holds a whole text at the width of its widest character (PEP 393): one character
+#: past U+00FF doubles the text's memory, one past U+FFFF (an emoji in a banner's path) quadruples
+#: it, so 1 GiB, at 3.0 GB on an ASCII log, was 4.1 GB with one U+FFFD and more with an emoji
+#: (T-LOG-LIMIT's review). The reading held about 7.2 bytes per byte of log until T-LOG-LIMIT
+#: removed the copies it did not need (about 2.8 after, on ASCII); the measured peaks are in TRD
+#: GATE-10. A constant: the default verdict on a log never depends on a machine.
+#: `--log-read-limit` raises it for one run, and that run's verdict says so (`log_read_limit`,
+#: `ToolInfo.log_read_limit`).
+LOG_READ_LIMIT = 512 * 2**20
+
+#: How much `read_log` reads at once, in characters, so no reading asks for a buffer of the
+#: limit (`TextIOWrapper.read(n)` asks for n bytes at once, however short the log).
+_READ_PIECE = 16 * 2**20
+
+#: `--log-read-limit`'s SIZE: a whole number of characters, or with a binary unit. At most 20
+#: digits, so `int()` never meets a string past its digit limit (a ValueError, not a refusal).
+_SIZE = re.compile(r"\s*(\d{1,20})\s*(kib|mib|gib|tib)?\s*", re.IGNORECASE)
+_UNITS = {None: 1, "kib": 2**10, "mib": 2**20, "gib": 2**30, "tib": 2**40}
+
+
+def size_words(chars: int) -> str:
+    """A number of characters as `--log-read-limit` takes it, in the largest binary unit that
+    divides it (`512MiB`, `4GiB`), else as a whole number: the one spelling of the default in the
+    help, the MCP tool's description and the next action, so none of them drifts from
+    `LOG_READ_LIMIT`."""
+    for unit, size in (("TiB", 2**40), ("GiB", 2**30), ("MiB", 2**20), ("KiB", 2**10)):
+        if chars >= size and chars % size == 0:
+            return f"{chars // size}{unit}"
+    return str(chars)
+
+
+#: What a raised limit costs, measured at the limit (TRD GATE-10, `research/notes/
+#: log-limit-2026-12-18/MEASUREMENTS.md` §7; macOS laptop, in process, peak footprint): peak
+#: memory per character of log read, on an ASCII log (2.87) and on one holding a character past
+#: U+FFFF, an emoji (5.89; peak RSS 6.5 on the cut one). The time is said in words, not as a
+#: number: the slowest reading measured (`--checks next` on that log) took 209 s for 512 MiB,
+#: minutes per GiB, and a time printed by the CLI would need a generated source (PUB-1, the
+#: claims check). `read_cost` says them.
+COST_BYTES_ASCII, COST_BYTES_WIDEST = 3, 7
+
+
+def read_cost(who: str, timeout: str) -> str:
+    """The cost of a raised limit, in one clause for the help of `--log-read-limit`, the MCP tool's
+    `log_read_limit` and `courant mcp --max-log-read-limit` (T-LOG-LIMIT's review: the help named
+    a size the time limit could not read): `who` needs memory and time in proportion to it, so
+    `timeout` must be raised with it."""
+    return (f"{who} needs about {COST_BYTES_ASCII} bytes of memory per character of the limit "
+            f"(up to {COST_BYTES_WIDEST} for a log holding a character such as an emoji) and "
+            f"minutes per GiB read on a laptop, more on a slower machine, so raise {timeout} "
+            f"with it")
+
+
+def log_read_limit(value: str | int | None) -> int | None:
+    """`--log-read-limit` (and the MCP verify tool's `log_read_limit`) as the most characters of
+    a log to read, or None for the default (`LOG_READ_LIMIT`, given or not). The one validator, on
+    every surface that takes it (GATE-10 as amended 19 Dec 2026, T-LOG-LIMIT). SIZE is a whole
+    number of characters, or one with KiB, MiB, GiB or TiB (powers of 1,024), such as 4GiB. It can
+    only raise the limit: a size below it, or anything that is not a size, is an `InputError`."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise InputError(f"--log-read-limit must be a size such as 4GiB, not {value!r}")
+    if isinstance(value, int):
+        chars = value
+    else:
+        m = _SIZE.fullmatch(value)
+        if m is None:
+            shown = repr(value) if len(value) <= 40 else repr(value[:37] + "...")
+            raise InputError(f"--log-read-limit must be a whole number of characters, or one with "
+                             f"KiB, MiB, GiB or TiB (powers of 1,024) such as 4GiB, not {shown}")
+        chars = int(m.group(1)) * _UNITS[m.group(2) and m.group(2).lower()]
+    if chars < LOG_READ_LIMIT:
+        raise InputError(f"--log-read-limit can only raise the limit: {chars:,} characters is "
+                         f"below the {LOG_READ_LIMIT:,} Courant reads of one log by default")
+    return None if chars == LOG_READ_LIMIT else chars
+
+
+#: `log_read_limit`, under a name the entry points' own `log_read_limit` argument does not hide.
+_limit_of = log_read_limit
+
+
+def _to_last_line(parts: list[str], limit: int) -> list[str]:
+    """The pieces of a text cut to its last whole line within `limit` characters (what
+    `text[:text.rfind("\n", 0, limit) + 1]` keeps of their join), without the join: only the piece
+    the cut falls in is copied, so a cut log never holds two texts of the limit at once."""
+    start = sum(map(len, parts))
+    for i in range(len(parts) - 1, -1, -1):
+        start -= len(parts[i])
+        within = limit - start
+        if within <= 0:
+            continue
+        nl = parts[i].rfind("\n", 0, within)
+        if nl != -1:
+            return [*parts[:i], parts[i][:nl + 1]]
+    return []
+
+
+def _read_upto(fh, most: int, limit: int) -> tuple[str, bool]:
+    """At most `most` characters of a text stream, read a piece at a time (`_READ_PIECE`), and
+    whether they are more than `limit`; if so they are cut to the last whole line within it
+    before they are joined (`_to_last_line`)."""
+    parts, read = [], 0
+    while read < most:
+        part = fh.read(min(most - read, _READ_PIECE))
+        if not part:
+            break
+        parts.append(part)
+        read += len(part)
+    cut = read > limit
+    if cut:
+        parts = _to_last_line(parts, limit)
+    return (parts[0] if len(parts) == 1 else "".join(parts)), cut
+
+
+def read_log(path: Path, checks: str = "default", limit: int | None = None) -> tuple[str, bool]:
+    """The log's text as the verdict reads it, and whether it was cut at the limit (to the last
+    whole line within it): `limit` (`--log-read-limit`, `log_read_limit`), else `LOG_READ_LIMIT`.
+    A log within it is read whole, as before. The one reader of a solver log's text: the
+    verdict's, and the fingerprint's of a case's own log (`fingerprint_items.case_log`, `courant
+    spec init` and `spec check`), so both read the same text. It reads at most the limit and one
+    character, in pieces, and a plain log no more than its own size and one (T-LOG-LIMIT: a file
+    of n bytes holds at most n characters), so a short log never costs a buffer of the limit; a
+    cut is made before the pieces are joined, so it costs no second copy of the text."""
     refuse_archive(path, checks)                    # VER-25: before anything decompresses it
+    limit = LOG_READ_LIMIT if limit is None else limit
     if path.suffix == ".gz":
         with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-    return path.read_text(encoding="utf-8", errors="replace")
+            return _read_upto(fh, limit + 1, limit)
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return _read_upto(fh, min(os.fstat(fh.fileno()).st_size, limit) + 1, limit)
+
+
+def _cut_notes(name: str, text: str, cut: bool, limit: int | None = None) -> tuple[str, ...]:
+    """GATE-10 (T-BIG-PARALLEL-READ): the line that says a log was cut at the limit it was read
+    with; () when it was read whole, so a verdict on any other log keeps its bytes."""
+    if not cut:
+        return ()
+    from courant.verify import sentences
+
+    return (sentences.log_cut(name, LOG_READ_LIMIT if limit is None else limit,
+                              text.count("\n")),)
 
 
 @contextmanager
@@ -212,14 +355,15 @@ def read_sidecar(case_json: str | Path) -> dict:
 
 
 def from_log(log_path: str | Path, case_json: str | Path | None = None, *,
-             checks: str = "default") -> RunInputs:
+             checks: str = "default", log_read_limit: int | None = None) -> RunInputs:
     """A solver log's inputs. `checks` decides only whether an archive is refused (VER-25,
-    `input.archive`); `from_path` sets the inputs' mode."""
+    `input.archive`); `from_path` sets the inputs' mode. `log_read_limit` is a limit
+    `log_read_limit()` returned (`--log-read-limit`), None for the default."""
     log_path = Path(log_path)
     if not _is_file(log_path):
         raise InputError(f"no such log file: {log_path}")
     with _as_input_error(log_path):
-        text = _read_text(log_path, checks)
+        text, cut = read_log(log_path, checks, log_read_limit)
     inputs = [InputFile.of(log_path, log_path.name)]
     meta: dict = {}
     if case_json is not None:
@@ -230,7 +374,7 @@ def from_log(log_path: str | Path, case_json: str | Path | None = None, *,
     from pydantic import ValidationError
 
     try:
-        return _log_inputs(meta, stem, text, log_path, inputs, case_json)
+        return _log_inputs(meta, stem, text, log_path, inputs, case_json, cut, log_read_limit)
     except ValidationError as exc:          # INV6-F2: a sidecar field of the wrong JSON type
         first = exc.errors()[0]
         where = ".".join(str(p) for p in first.get("loc", ()))
@@ -238,7 +382,8 @@ def from_log(log_path: str | Path, case_json: str | Path | None = None, *,
                          f"{first.get('msg')}") from exc
 
 
-def _log_inputs(meta, stem, text, log_path, inputs, case_json) -> RunInputs:
+def _log_inputs(meta, stem, text, log_path, inputs, case_json, cut=False,
+                limit: int | None = None) -> RunInputs:
     return RunInputs(
         run_id=meta.get("scenario_id") or stem,
         log_text=text, log_name=log_path.name,
@@ -246,6 +391,8 @@ def _log_inputs(meta, stem, text, log_path, inputs, case_json) -> RunInputs:
         inputs=tuple(sorted(inputs, key=lambda f: f.path)),
         source="corpus" if case_json else "log",
         solver_hint=meta.get("solver"),
+        log_notes=_cut_notes(log_path.name, text, cut, limit), log_cut=cut,
+        log_read_limit=limit,
     )
 
 
@@ -253,11 +400,18 @@ def _no_solver_log(case_dir: Path, checks: str) -> InputError:
     """VER-24: the "no solver log" refusal, with what was looked for and the option that names
     the log. Its first words are 0.8.0's."""
     from courant.cli.tail import utility_logs
-    from courant.verify.checks import LOG_BY_CONTENT, enabled
+    from courant.verify.checks import LOG_BY_CONTENT, SAY_WHY, enabled
 
     utilities = utility_logs(case_dir, checks=checks, finished=True)
     only = (f"; only utility logs ({', '.join(utilities)}), which are not the run's output"
             if utilities else "")
+    if enabled(SAY_WHY, checks):                       # TRD VER-39: the application not found
+        from courant.case._foam_reader import application
+
+        app = application(case_dir)
+        if app is not None:
+            only += (f"; system/controlDict names the application {app}, and no log of it was "
+                     "found")
     looked = "log.* and *.log in the case directory, and log.*.gz"
     if enabled(LOG_BY_CONTENT, checks):
         looked += (", and every file of the case directory and of its logs/ (gzipped or not) "
@@ -303,7 +457,7 @@ def _log_name(log: Path, case_dir: Path) -> str:
 
 
 def from_case_dir(case_dir: str | Path, *, checks: str = "default",
-                  log: str | Path | None = None) -> RunInputs:
+                  log: str | Path | None = None, log_read_limit: int | None = None) -> RunInputs:
     """A case directory's inputs. `checks` is `--checks` (GATE-13), decided here because it
     decides what is read: with "next", a case with no checkMesh log has its aspect ratio
     computed from `constant/polyMesh` (VER-7a), and `constant/g` and, for a case with gravity,
@@ -312,19 +466,24 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default",
 
     `log` (`--log FILE`, `courant.toml`'s `log`; TRD VER-24) names the solver's log instead of
     finding it. It may lie outside the case directory; the manifest then lists it by its path
-    relative to the case (`_log_name`)."""
+    relative to the case (`_log_name`). `log_read_limit` is a limit `log_read_limit()` returned
+    (`--log-read-limit`), None for the default."""
     from courant.case.foamguard import guarded
     from courant.case.mesh import read_mesh_quality
+    from courant.case.polymesh import as_init_mesh
     from courant.case.reads import reading, recording, unreadable_dir
     from courant.case.solvers import solver_exec
     from courant.cli.tail import choose_log, find_log
     from courant.forks import by_pair
     from courant.verify.checks import (
         BANNER_DEPTH,
+        CASE_BRACED_VALUES,
         CASE_MERGE_WITH_VALUE,
+        FA_EQUATIONS,
         FOAM_GUARD,
         FOAM_LINEAR,
         LOG_BY_CONTENT,
+        NEIGHBOUR_PADDING,
         SOLVERS_BY_PAIR,
         enabled,
     )
@@ -344,7 +503,10 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default",
     notes: tuple[str, ...] = ()
     with recording(case_dir) as reads, guarded(enabled(FOAM_GUARD, checks),
                                                linear=enabled(FOAM_LINEAR, checks)), \
-            by_pair(enabled(SOLVERS_BY_PAIR, checks)):  # APL-8: the case reader's lookups
+            by_pair(enabled(SOLVERS_BY_PAIR, checks)), \
+            as_init_mesh(enabled(NEIGHBOUR_PADDING, checks)):
+        # APL-8: the case reader's lookups by the run's pair; VER-41: `neighbour` as the solver
+        # read it, for the mesh reader's aspect ratio below.
         if log is None and not enabled(LOG_BY_CONTENT, checks):
             # notes every log it ranked; a `log.*.gz` only when no plain log is the solve's
             # (T-GZ-CASE)
@@ -363,8 +525,9 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default",
                     [_log_name(p, case_dir) for p in choice.passed_over]),)
         log = Path(log)
         with _as_input_error(log), reading(log):        # hashed once, with the rest
-            text = _read_text(log, checks)
+            text, cut = read_log(log, checks, log_read_limit)
         log_name = _log_name(log, case_dir)
+        notes += _cut_notes(log_name, text, cut, log_read_limit)   # GATE-10: before the section
         text, said = _section(text, log_name, checks)
         notes += said
 
@@ -409,6 +572,10 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default",
                 patches=enabled("case.boundary_patches", checks),   # VER-3g, behind next
                 solver=ran.program if ran is not None else None,
                 pair=pair,
+                braced=enabled(CASE_BRACED_VALUES, checks),         # VER-34, behind next
+                # APL-17, behind next: faSolution read for the solver the verdict names
+                # (`solvers.run_solver`: `solver` above, else controlDict's application)
+                area=enabled(FA_EQUATIONS, checks),
             ).model_dump(mode="json")
         except Exception:                               # noqa: BLE001
             config_view = None                          # recorded as not assessed
@@ -426,7 +593,7 @@ def from_case_dir(case_dir: str | Path, *, checks: str = "default",
         inputs=merge(manifest(case_dir, reads.paths()), _outside(log, log_name)),
         source="case_dir", case_dir=str(case_dir.resolve()),
         checks=cast(Literal["default", "next", "0.8.0"], checks),  # enabled() refused any other mode
-        log_notes=notes,
+        log_notes=notes, log_cut=cut, log_read_limit=log_read_limit,
     )
 
 
@@ -437,22 +604,25 @@ def _outside(log: Path, name: str) -> tuple[InputFile, ...]:
 
 
 def from_path(path: str | Path, case_json: str | Path | None = None, *,
-              checks: str = "default", log: str | Path | None = None) -> RunInputs:
+              checks: str = "default", log: str | Path | None = None,
+              log_read_limit: str | int | None = None) -> RunInputs:
     """The inputs at `path`, to be verified under `checks` (GATE-13; `RunInputs.checks`). `log`
     (`--log`, VER-24) names a case directory's solver log; a `path` that is itself a log is
-    refused with it."""
+    refused with it. `log_read_limit` is `--log-read-limit` as given (GATE-10 as amended 19 Dec
+    2026), checked by `log_read_limit()` before anything is read."""
     from courant.case.reads import kind, reason, unknown
 
+    limit = _limit_of(log_read_limit)               # GATE-10: refused before anything is read
     refuse_path(path, checks)                       # VER-25: a Windows path, an archive
     path = Path(path)
     if (is_dir := kind(path)) is None:              # a directory on the way cannot be searched
         raise InputError(f"{path.name} could not be read: {reason(unknown(path))}")
     if is_dir:
-        return from_case_dir(path, checks=checks, log=log)
+        return from_case_dir(path, checks=checks, log=log, log_read_limit=limit)
     if log is not None:
         raise InputError(f"--log names a case directory's solver log; {path.name} is not a "
                          "case directory (give the case, or the log alone)")
-    inputs = from_log(path, case_json, checks=checks)
+    inputs = from_log(path, case_json, checks=checks, log_read_limit=limit)
     return inputs if checks == "default" else inputs.model_copy(update={"checks": checks})
 
 

@@ -1,0 +1,79 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       volVectorField;
+    location    "1";
+    object      flux;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 1 -1 1 0 0 0];
+
+internalField   nonuniform List<vector> 
+13
+(
+(-0.0004 -1.38223e-11 0)
+(-0.0004 -4.69842e-11 0)
+(-0.0004 -2.25511e-11 0)
+(-0.0004 -1.24654e-11 0)
+(-0.0004 -6.84853e-11 0)
+(-0.0004 -2.63138e-11 0)
+(-0.0004 1.35688e-12 0)
+(-0.0004 -2.15011e-11 0)
+(-0.0004 -3.76269e-12 0)
+(-0.0004 1.12277e-12 0)
+(-0.0004 -1.20673e-12 0)
+(-0.0004 1.12277e-12 0)
+(-0.0004 -1.20673e-12 0)
+)
+;
+
+boundaryField
+{
+    AMI1
+    {
+        type            cyclicAMI;
+        value           nonuniform List<vector> 3((-0.0004 -1.30816e-11 0) (-0.0004 -1.53392e-11 0) (-0.0004 -1.8085e-12 0));
+    }
+    AMI2
+    {
+        type            cyclicAMI;
+        value           nonuniform List<vector> 2((-0.0004 -1.38341e-11 0) (-0.0004 -6.31873e-12 0));
+    }
+    top
+    {
+        type            calculated;
+        value           nonuniform List<vector> 5((-0.0004 0 0) (-0.0004 0 0) (-0.0004 0 0) (-0.0004 0 0) (-0.0004 0 0));
+    }
+    bottom
+    {
+        type            calculated;
+        value           nonuniform List<vector> 5((-0.0004 0 0) (-0.0004 0 0) (-0.0004 0 0) (-0.0004 0 0) (-0.0004 0 0));
+    }
+    left
+    {
+        type            calculated;
+        value           nonuniform List<vector> 3((-0.0004 -1.38223e-11 0) (-0.0004 -1.24654e-11 0) (-0.0004 1.35688e-12 0));
+    }
+    right
+    {
+        type            calculated;
+        value           nonuniform List<vector> 2((-0.0004 -1.20673e-12 0) (-0.0004 -1.20673e-12 0));
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+
+// ************************************************************************* //

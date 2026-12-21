@@ -37,6 +37,7 @@ import pytest
 
 from courant.case import wordre
 from courant.case.config import CaseConfig
+from tests.conftest import WITHOUT_SETTLED_SRC
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "tests" / "fixtures" / "residual_control"
@@ -676,6 +677,7 @@ def test_many_residual_control_keywords_do_not_stall_verify_under_next(tmp_path)
     assert anchor in text
     fv.write_text(text.replace(anchor, anchor + keys, 1))
     out = _bounded(
+        WITHOUT_SETTLED_SRC +  # CONV-15 off: pitzDaily as shipped is held under it
         "import json\n"
         "from courant.verify import verify_path\n"
         f"v = verify_path({str(case)!r}, checks='next')\n"

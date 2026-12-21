@@ -7,14 +7,15 @@ Courant checks a finished or running OpenFOAM simulation and tells you three thi
 
 It runs on your machine and reads files. It never edits your case and never runs a solver. Its
 checks never use the network; the few commands whose purpose is a network call (`courant
-update`, `courant doctor --models`, and a language model you name) say what they contact first. [NETWORK.md](NETWORK.md)
-lists them.
+update`, `courant doctor --models`, and a language model you name) say what they contact first,
+and with usage on a command may start the usage sender, whose host (usage.courant.dev) the
+first-run notice names. [NETWORK.md](NETWORK.md) lists them.
 
-Version 1.0.1. Every figure quoted below carries its denominator; `courant verify --about` prints
+Version 1.1.0. Every figure quoted below carries its denominator; `courant verify --about` prints
 the error rates measured for this version.
 
 <!-- measured:begin -->
-Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
+Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2312 (ESI) and OpenFOAM v2406 (ESI) and OpenFOAM v2412 (ESI) and OpenFOAM v2506 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
 <!-- measured:end -->
 
 <!-- Every bash block below is run by tests/integration/test_docs_commands.py on the demo data
@@ -305,7 +306,8 @@ courant report precheck.zip -o report.html   # the Verification Report, from the
 No log, deck, mesh or field file goes in unless you add `--include-logs`. `--redact-paths`
 replaces each run's name with a label and keeps the label map beside the archive, not in it.
 A run that cannot be read is a row that says why, so the row count is the number of runs found.
-The command opens no network connection, and the archive stays where it is until you send it.
+The command itself sends no file and opens no network connection, and the archive stays where
+it is until you send it. Usage counts may be sent after it ([NETWORK.md](NETWORK.md)).
 
 `--check` re-reads an archive on the receiver's side: every member against the manifest, every
 verdict and the summary against their schemas, and every pack against its row. Exit 0 means
@@ -335,7 +337,8 @@ The server offers ten read-only tools, confined to the directories you name:
 - `check_convergence`;
 - `preflight`;
 - `spec_check`;
-- `draft_spec` (returns the draft and its hash; writes nothing);
+- `draft_spec` (returns the draft and its hash; the tool itself writes nothing, and usage counts
+  may be recorded and sent after it, [NETWORK.md](NETWORK.md));
 - `explain_code`;
 - `list_failure_modes`;
 - `verifier_certification`;
@@ -397,9 +400,11 @@ evidence pack and the output of `courant version` ([WRONG-VERDICT.md](WRONG-VERD
 
 Or write a support bundle and send us that. It holds the versions, the platform, the command line
 and, if you name one, a verdict. It contains file names, hashes and check values. It does not
-contain your mesh, geometry or field data, and Courant never sends anything by itself. If the
-run id, patch names or file names are your own words, add `--pseudonymise`: they become `run1`,
-`patch1`, `file1` and the like, and paths and hostnames are stripped.
+contain your mesh, geometry or field data, and Courant never sends it, nor any run, by itself:
+apart from usage counts (off with `COURANT_TELEMETRY=0`, [NETWORK.md](NETWORK.md)), what leaves
+the machine is what you send. If the run id, patch names or file names are your own words, add
+`--pseudonymise`: they become `run1`, `patch1`, `file1` and the like, and paths and hostnames are
+stripped.
 
 ```bash
 courant doctor --bundle support.json --verdict evidence/verdict.json --pseudonymise

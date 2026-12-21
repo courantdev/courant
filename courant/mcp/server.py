@@ -2,7 +2,7 @@
 
     courant-mcp --root ~/cases --root /scratch/runs
 
-Every tool is read-only and confined to the given roots (default: the
+Every tool is read-only on your cases and confined to the given roots (default: the
 current directory, unless that is /, the home directory or a directory that
 holds it): every file the tools read, a file reached through a link included,
 and every link in the case. The transport is stdio, the client starting the
@@ -14,17 +14,23 @@ from __future__ import annotations
 import argparse
 import contextvars
 import functools
+import inspect
+import json
+import os
 import sys
 import threading
+import typing
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from types import MappingProxyType
+from typing import Any, cast
 
 from courant.cli import exits
 from courant.mcp import tools
-from courant.verify import limit
-
-if TYPE_CHECKING:
-    import os
+from courant.usage import notice, record
+from courant.verify import limit, verdict2
+from courant.verify.ingest import LOG_READ_LIMIT, log_read_limit, read_cost, size_words
+from courant.verify.schema import InputError
 
 INSTRUCTIONS = (
     "Courant verifies engineering simulations. After running an OpenFOAM case, call "
@@ -111,6 +117,14 @@ TIMEOUT_HELP = (f"Seconds a tool call may read before it is stopped (default "
                 "raise or remove it.")
 
 
+#: The `--max-log-read-limit` help of `courant-mcp` and `courant mcp` (one server, PKG-8).
+MAX_LOG_READ_LIMIT_HELP = (
+    f"The most of one solver log a verify_run call may ask to read with its log_read_limit, "
+    f"such as 4GiB (KiB, MiB, GiB, TiB are powers of 1,024; default "
+    f"{size_words(LOG_READ_LIMIT)}, the most courant verify reads, so no call raises it). "
+    + read_cost("A call that raises it", "the call's timeout") + ", within --timeout.")
+
+
 class TimedOut(Exception):
     pass
 
@@ -145,7 +159,11 @@ def within(seconds: float | None, call):
     return box["value"]
 
 
-def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
+def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT,
+          max_log_read_limit: int | None = None):
+    """The server: its tools confined to `roots`, a call's reading held to `timeout` seconds
+    (MCP-5) and a call's `log_read_limit` to `max_log_read_limit` characters (None: the default
+    `LOG_READ_LIMIT`, so no call raises it; GATE-10 as amended 19 Dec 2026)."""
     from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
 
@@ -155,6 +173,12 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
     server = MCPServer(name="courant", instructions=INSTRUCTIONS, version=__version__)
     ro = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                          idempotent_hint=True, open_world_hint=False)
+    declared: dict[str, frozenset[str]] = {}
+
+    def add(fn) -> None:
+        """Register `fn` as a tool, and keep its declared parameters for the usage event."""
+        declared[fn.__name__] = frozenset(inspect.signature(fn).parameters)
+        server.add_tool(fn, annotations=ro)
 
     from mcp.server.mcpserver.exceptions import ToolError
 
@@ -169,6 +193,26 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
         if not timeout:
             return asked
         return min(asked, timeout) if asked else timeout
+
+    ceiling = LOG_READ_LIMIT if max_log_read_limit is None else max_log_read_limit
+
+    def read_limit_of(given: str | int | None) -> int | None:
+        """A call's log read limit (GATE-10 as amended 19 Dec 2026): `log_read_limit()` of it,
+        held to the server's (`courant mcp --max-log-read-limit`, by default the default). As with
+        `timeout` (MCP-5), the operator is the trusted side of this boundary and the agent, whom a
+        case can steer, is not: a raised limit costs the host memory in proportion to it, so no
+        call reads more of a log than the operator allowed because it asked to (T-LOG-LIMIT's
+        review: a gzip bomb read to 1TiB). Past it, or not a size, is `Refused` in words."""
+        try:
+            asked = log_read_limit(given)
+        except InputError as exc:
+            raise tools.Refused(str(exc)) from exc
+        if asked is not None and asked > ceiling:
+            raise tools.Refused(
+                f"log_read_limit {asked:,} characters is above the {ceiling:,} this server lets a "
+                "call read of one log; whoever runs the server can raise that with courant mcp "
+                "--max-log-read-limit SIZE")
+        return asked
 
     def _guard(tool: str, call, seconds: float | None = timeout, child: bool = False):
         """GATE-10: an expected refusal is reported in words; an unexpected exception is one
@@ -197,7 +241,8 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
 
     def verify_run(path: str, case_json: str | None = None, spec: str | None = None,
                    spec_sha256: str | None = None, schema: int = 2, log: str | None = None,
-                   checks: str = "default", timeout: float | None = None) -> dict:
+                   checks: str = "default", timeout: float | None = None,
+                   log_read_limit: str | int | None = None) -> dict:
         """Verify a completed simulation: a case directory or a solver log.
 
         Returns courant.verdict/2 (or courant.verdict/1 with schema=1): accept, reject or
@@ -220,13 +265,25 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
         seconds, for this call: the server's limit (`courant mcp --timeout`) is the most a call
         may have, and is kept when `timeout` is absent, 0 or larger. A run not read within the
         limit is an error result naming the limit and the file being read, never a verdict.
+
+        `log_read_limit` is `courant verify`'s `--log-read-limit`: the most of the solver log to
+        read, such as "4GiB", where the default reads %(default)s and judges a longer log on its
+        head (insufficient). A call may read at most %(ceiling)s, the server's limit
+        (`courant mcp --max-log-read-limit`), set by whoever runs the server: by default the
+        default, so no call raises it unless they allowed it; above it a call is an error
+        result. %(cost)s, within the server's limit (`courant mcp --timeout`). The verdict
+        states the limit (`tool.log_read_limit`), so it is never taken for the default's.
         """
         seconds = _guard("verify_run", lambda: limit_of(timeout), None)
+        read_limit = _guard("verify_run", lambda: read_limit_of(log_read_limit), None)
         return _guard("verify_run", lambda: tools.verify_run(
-            path, case_json, spec, spec_sha256, schema, log, checks, seconds,
+            path, case_json, spec, spec_sha256, schema, log, checks, seconds, read_limit,
             confine=confine), seconds, child=True)
 
-    server.add_tool(verify_run, annotations=ro)
+    verify_run.__doc__ = cast(str, verify_run.__doc__) % {
+        "default": size_words(LOG_READ_LIMIT), "ceiling": size_words(ceiling),
+        "cost": read_cost("A call that raises it", "`timeout`")}
+    add(verify_run)
 
     def score_agent_output(case: str, spec: str, spec_sha256: str | None = None,
                            reported_success: bool | None = None, schema: int = 2) -> dict:
@@ -242,13 +299,14 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
         report success, and task_class is insufficient: an insufficient verdict, or an accept on
         any basis but `validity+conformance`, such as a specification not locked by a matching
         `spec_sha256`). A log with no line `End`, or with a FOAM FATAL error, is did_not_execute
-        and raises neither flag.
+        and raises neither flag. A log longer than Courant reads (GATE-10) has an unknown end
+        (`executed` null): it is judged by its verdict, never passes, and raises neither flag.
         """
         return _guard("score_agent_output", lambda: tools.score_agent_output(
             case, spec, spec_sha256, reported_success, schema, confine=confine,
             timeout=timeout), child=True)
 
-    server.add_tool(score_agent_output, annotations=ro)
+    add(score_agent_output)
 
     def check_convergence(path: str, transient_average: bool = False) -> dict:
         """Where a run's monitored answer stopped changing, and what the rest of the run cost.
@@ -261,7 +319,7 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
         return _guard("check_convergence", lambda: tools.check_convergence(
             path, transient_average, confine=confine, timeout=timeout), child=True)
 
-    server.add_tool(check_convergence, annotations=ro)
+    add(check_convergence)
 
     def preflight(path: str, case_json: str | None = None) -> dict:
         """Check a case's setup before the solver spends anything: tolerances, relaxation,
@@ -272,7 +330,7 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
         return _guard("preflight", lambda: tools.preflight(path, case_json, confine=confine,
                                                            timeout=timeout), child=True)
 
-    server.add_tool(preflight, annotations=ro)
+    add(preflight)
 
     def spec_check(spec: str, spec_sha256: str | None = None, case: str | None = None) -> dict:
         """Is `case` the problem the task specification `spec` (courant.spec/1) asks for? Every
@@ -289,23 +347,160 @@ def build(roots: list[str] | None = None, timeout: float | None = TIMEOUT):
                                                              confine=confine, timeout=timeout),
                       child=True)
 
-    server.add_tool(spec_check, annotations=ro)
+    add(spec_check)
 
     def draft_spec(reference_case: str) -> dict:
         """Draft a task specification (courant.spec/1) from the reference case a task is
         written against, as `courant spec init` does: `spec` and `sha256`, the hash of the file
-        it would write. Writes nothing. Draft it from the reference case, never from the run
-        being judged, which would conform to itself; a person reviews it before it is locked."""
+        it would write. The tool itself writes nothing; usage counts may be recorded and sent
+        after it (docs/NETWORK.md). Draft it from the reference case, never from the run being
+        judged, which would conform to itself; a person reviews it before it is locked."""
         return _guard("draft_spec", lambda: tools.draft_spec(reference_case, confine=confine,
                                                              timeout=timeout), child=True)
 
-    server.add_tool(draft_spec, annotations=ro)
+    add(draft_spec)
 
     # The tools that take no path: each answered through the same guard (GATE-10, MCP-8).
     for fn in (tools.explain_code, tools.list_failure_modes, tools.verifier_certification,
                tools.version):
-        server.add_tool(_guarded_by(_guard, fn), annotations=ro)
+        add(_guarded_by(_guard, fn))
+    _record_calls(server, declared)
+    # The tools and their declared parameters, read-only: the one table the usage recorder
+    # intersects a call's arguments with, and the one `scripts/usage_metrics.py` keys U5 and U6
+    # by (T-USAGE-METRICS-FIX C3). It opens nothing.
+    server.courant_declared = MappingProxyType(declared)
     return server
+
+
+#: Where a tool's result holds its verdict word (T-USAGE-MCP C1): `verdict` of verify_run's
+#: document, `verdict.verdict` of score_agent_output's. Every other tool's event has none. The
+#: last key is the word; the keys before it lead to the verdict document, whose `schema` says
+#: whether the word is a `courant.verdict/1` word, mapped by `verdict2.FROM_V1` (T-USAGE-MCP-FIX F1).
+VERDICT_AT = {"verify_run": ("verdict",), "score_agent_output": ("verdict", "verdict")}
+#: The verdict words, from the gate's own type (no copy here).
+DECISIONS = typing.get_args(verdict2.Decision)
+#: The event's verdict word for a call that ends in an error result.
+ERROR = "error"
+
+
+def _record_calls(server, declared: dict[str, frozenset[str]]) -> None:
+    """One usage event per tool call that comes over the transport (TRD USE-6; T-USAGE-MCP C1).
+
+    The server's `call_tool` is wrapped, so the event is made once around the whole tool,
+    whatever guards run inside it (verify_run's limit check included), after the result or the
+    error is fixed, and the result and the error are returned and raised unchanged. The request's
+    argument names, intersected with the tool's declared parameters, and the client's
+    `clientInfo.name` are read from the SDK's request context; a call with none (an in-process
+    `call_tool`) records nothing. `record.note` prints nothing, starts no process and never
+    raises; it imports no network library. It may wait up to `state.RECORD_WAIT` for a lock
+    another Courant process holds, so it runs on a worker thread (`_noted`): that wait delays
+    only this call's reply, never the server's event loop or another request (T-REL-REVIEW-1-0-2
+    X6, A9)."""
+    call = server.call_tool
+
+    async def call_tool(name: str, arguments: dict[str, Any], context=None):
+        request = _request_of(context)
+        if request is None or name not in declared:
+            return await call(name, arguments, context)
+        names = declared[name] & set(arguments or ())
+        try:
+            result = await call(name, arguments, context)
+        except Exception:
+            await _noted(name, names, ERROR, request)
+            raise
+        await _noted(name, names, _verdict_of(name, result), request)
+        return result
+
+    server.call_tool = call_tool
+
+
+def _request_of(context) -> Any:
+    """The SDK's request context of a call over the transport, or None."""
+    try:
+        return context.request_context if context is not None else None
+    except Exception:                                      # noqa: BLE001 - not over a transport
+        return None
+
+
+async def _noted(tool: str, names: frozenset[str] | set[str], verdict: str | None,
+                 request) -> None:
+    """`_note` on a worker thread, awaited in a scope no cancellation enters: the event loop
+    serves other requests while the note waits on a lock, the note is finished before the call's
+    result or error is returned, and a note that cannot be started is dropped (USE-5)."""
+    import anyio
+
+    try:
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(_note, tool, names, verdict, request)
+    except Exception:                                      # noqa: BLE001 - USE-5: dropped
+        return
+
+
+def _note(tool: str, names: frozenset[str] | set[str], verdict: str | None, request) -> None:
+    try:
+        params = request.session.client_params
+        client = params.client_info.name if params is not None else None
+    except Exception:                                      # noqa: BLE001 - no client named
+        client = None
+    try:
+        record.note(tool, sorted(names), verdict, client)
+    except BaseException:                                  # noqa: BLE001 - USE-5: a Ctrl-C in the
+        # recorder's lock poll never replaces the tool's result or its error
+        return
+
+
+def _verdict_of(tool: str, result) -> str | None:
+    """The verdict word of a tool's result: "error" for an error result, the word at
+    `VERDICT_AT[tool]` when it is one of `verdict2.Decision`, else None. A word in a
+    `courant.verdict/1` document (`schema` is `verdict2.SCHEMA_V1`) is first mapped through
+    `verdict2.FROM_V1`, the table the gate's own reader uses (`to_v2`, `load_verdict`), so a call
+    asked for either verdict major records the version 2 word (TRD USE-6, made precise 9 Dec
+    2026; T-USAGE-MCP-FIX F1). Only the event changes; the result is never touched."""
+    try:
+        if getattr(result, "is_error", False):
+            return ERROR
+        path = VERDICT_AT.get(tool)
+        if path is None:
+            return None
+        doc = getattr(result, "structured_content", None)
+        if isinstance(doc, dict) and set(doc) == {"result"}:
+            doc = doc["result"]
+        if not isinstance(doc, dict):
+            doc = json.loads("".join(getattr(c, "text", "") for c in result.content))
+        for key in path[:-1]:
+            doc = doc.get(key) if isinstance(doc, dict) else None
+        if not isinstance(doc, dict):
+            return None
+        word = doc.get(path[-1])
+        if doc.get("schema") == verdict2.SCHEMA_V1 and isinstance(word, str):
+            word = verdict2.FROM_V1.get(word)
+        return word if word in DECISIONS else None
+    except Exception:                                      # noqa: BLE001 - no word, not an error
+        return None
+
+
+def serve(roots: list[str] | None, timeout: float | None = TIMEOUT,
+          before: Callable[[Mapping[str, str]], Any] | None = None,
+          max_log_read_limit: int | None = None) -> None:
+    """Serve over stdio: `courant-mcp`'s and `courant mcp`'s one start, reached only after every
+    refusal, usage error and `--print-config`. In order: `before(os.environ)` when given, then
+    the start-up line, then stdio.
+
+    `before` is the sender hook (`courant.usage.entry.before_serving`, passed in by the
+    `courant-mcp` entry and by `courant mcp`): the sender hook runs here, after every refusal, so
+    a start that is refused never starts the sender (TRD USE-6, made precise 9 Dec 2026;
+    T-USAGE-MCP-FIX F2), and before the first message (T-USAGE-MCP C3, C5); the server imports
+    neither `entry` nor `send`. `before` prints nothing and never raises (USE-5), so it is not
+    guarded here. With usage on and (in CI, or the install id not yet shown the notice by a
+    person's command), the start-up line (`notice.CLI_NOTICE`) is written once on stderr, never
+    on stdout, and never marked shown (spec §5; review finding D; `record.serving`)."""
+    if before is not None:
+        before(os.environ)
+    if record.serving(os.environ).line:
+        notice.show(sys.stderr)
+    # The ceiling is passed only when given, so a server started without it is built as before.
+    raised = {} if max_log_read_limit is None else {"max_log_read_limit": max_log_read_limit}
+    build(roots, timeout=timeout, **raised).run("stdio")
 
 
 def _guarded_by(guard, fn):
@@ -330,6 +525,16 @@ def _limit_arg(text: str) -> float:
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
+def _read_limit_arg(text: str) -> int | None:
+    """`--max-log-read-limit`'s value: a size `ingest.log_read_limit` takes (None at the
+    default); anything else a usage error (64), as `--timeout`'s is."""
+    try:
+        return log_read_limit(text)
+    except InputError as exc:
+        raise argparse.ArgumentTypeError(str(exc).replace("--log-read-limit",
+                                                          "--max-log-read-limit")) from None
+
+
 class _Parser(argparse.ArgumentParser):
     """VER-10: a usage error is 64 (argparse's own code is 2, the code of reject)."""
 
@@ -338,12 +543,17 @@ class _Parser(argparse.ArgumentParser):
         self.exit(exits.USAGE, f"{self.prog}: error: {message}\n")
 
 
-def main() -> None:
+def main(before: Callable[[Mapping[str, str]], Any] | None = None) -> None:
+    """`courant-mcp`: parse, refuse or print the configuration, else `serve`. `before`, the
+    sender hook, is passed to `serve` unchanged, so it runs only on a start that serves (the
+    `courant-mcp` entry passes `courant.usage.entry.before_serving`; a direct call passes none)."""
     ap = _Parser(prog="courant-mcp", description=__doc__)
     ap.add_argument("--root", action="append", default=[],
                     help="a directory the tools may read (repeatable; default: cwd, unless "
                          "that is /, the home directory or a directory that holds it)")
     ap.add_argument("--timeout", type=_limit_arg, default=TIMEOUT, help=TIMEOUT_HELP)
+    ap.add_argument("--max-log-read-limit", type=_read_limit_arg, default=None, metavar="SIZE",
+                    help=MAX_LOG_READ_LIMIT_HELP)
     from courant.cli.commands.mcp import CLIENTS, client_config
 
     ap.add_argument("--print-config", action="store_true",
@@ -367,7 +577,10 @@ def main() -> None:
     if extra_missing():                                         # MCP-10: one line, no traceback
         print(f"courant-mcp {NEEDS_EXTRA}", file=sys.stderr)
         raise SystemExit(exits.UNREADABLE)
-    build(args.root, timeout=args.timeout).run("stdio")
+    # Passed only when given, so a server started without it starts as before.
+    raised = ({} if args.max_log_read_limit is None
+              else {"max_log_read_limit": args.max_log_read_limit})
+    serve(args.root, timeout=args.timeout, before=before, **raised)
 
 
 if __name__ == "__main__":

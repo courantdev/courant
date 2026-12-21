@@ -15,8 +15,9 @@ branding:
 # installs the release that action's tag was written for; in courantdev/courant it is 'latest'.
 # It asks for no secret and no token. The workflow that uses it needs only
 # `permissions: contents: read` (a composite action cannot declare permissions; its user does).
-# The network is used twice, to install the published binary and to upload the evidence; the
-# check itself uses none.
+# The network is used three times: to install the published binary, to upload the evidence,
+# and, unless the input `usage` is 'false', to send the job's usage counts from a step of its own
+# that always exits 0; the check itself uses none.
 
 inputs:
   paths:
@@ -100,6 +101,14 @@ inputs:
       a report not drawn in time is missing alone, and its verdict stands. Empty: the command's
       default, as on the command line and the MCP server. A value that is not a number of
       seconds, 0 or more, is a usage error: the check exits 64 and nothing is judged.
+    required: false
+    default: ""
+  usage:
+    description: >-
+      'false' turns off the usage counts that the Usage counts step sends after the check (what
+      each event holds: docs/NETWORK.md in courantdev/courant; never a file, a path or a value);
+      nothing is then recorded, printed or sent. COURANT_TELEMETRY: 0 or DO_NOT_TRACK: 1 in the job's env does the same. The check,
+      its outputs and its summary are the same either way.
     required: false
     default: ""
 
@@ -191,6 +200,10 @@ runs:
         COURANT_GATE_CONFIG: ${{ inputs.config }}
         COURANT_GATE_CHECKS: ${{ inputs.checks }}
         COURANT_GATE_TIMEOUT: ${{ inputs.timeout }}
+        # The usage counts: this step records its run as the Action's and sends nothing; the
+        # Usage counts step below sends. `usage: false` turns usage off for this step.
+        COURANT_SURFACE: action
+        COURANT_ACTION_USAGE_OFF: ${{ inputs.usage == 'false' }}
       # This use's own directory under the runner's temporary one, named as its artefact
       # (GATE-25): the packs, each judged run's HTML report and the gate's document,
       # courant.gate/1, go there, so a second use in the job, a matrix leg or a re-run never
@@ -203,6 +216,7 @@ runs:
       # and the artefact's name.
       run: |
         set +e
+        if [ "$COURANT_ACTION_USAGE_OFF" = true ]; then export COURANT_TELEMETRY=0; fi
         dir=$(mktemp -d "$RUNNER_TEMP/courant-$GITHUB_JOB-XXXXXX") || exit 1
         echo "artefact=${dir##*/}" >> "$GITHUB_OUTPUT"
         export COURANT_GATE_PACKS_DIR="$dir/packs"
@@ -222,15 +236,30 @@ runs:
         echo "packs=$COURANT_GATE_PACKS_DIR" >> "$GITHUB_OUTPUT"
         exit 0
 
-    # The other step that uses the network: this use's directory, uploaded under its own name
+    # The second step that uses the network: this use's directory, uploaded under its own name
     # (GATE-25). No token is passed; upload-artifact uses the runner's own.
     - name: Keep the evidence packs
       if: always() && steps.gate.outputs.artefact != ''
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
       with:
         name: ${{ steps.gate.outputs.artefact }}
         path: ${{ runner.temp }}/${{ steps.gate.outputs.artefact }}
         if-no-files-found: ignore
+
+    # The third step that uses the network: the job's usage counts, sent by `courant usage flush`,
+    # which prints the notice first. It always exits 0, so it cannot change the check's result.
+    - name: Usage counts
+      if: always() && inputs.usage != 'false' && steps.gate.outputs.artefact != ''
+      shell: bash
+      env:
+        COURANT_SURFACE: action
+      run: |
+        # Usage off in the job's env (COURANT_TELEMETRY, DO_NOT_TRACK), as the installed courant
+        # reads it: `usage flush` prints nothing and sends nothing, as under `usage: false`.
+        # A courant older than 1.1.0 (courant-version, or install: false) has no usage command.
+        courant usage --help >/dev/null 2>&1 || exit 0
+        courant usage flush --foreground --timeout 5 || true
+        exit 0
 
     - name: Fail the check
       if: steps.gate.outputs.exit-code != '0'

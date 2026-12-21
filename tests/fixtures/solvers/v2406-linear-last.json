@@ -1,0 +1,36 @@
+{
+ "generated_by": "scripts/v2406_solvers.py --linear-last",
+ "not": {
+  "SRFSimpleFoam": "its loop builds 3 matrices, not one",
+  "adjointShapeOptimizationFoam": "its loop builds 6 matrices, not one",
+  "buoyantBoussinesqSimpleFoam": "its loop builds 4 matrices, not one",
+  "buoyantSimpleFoam": "its loop builds 4 matrices, not one",
+  "overLaplacianDyMFoam": "its loop moves the mesh (mesh.update())",
+  "overRhoSimpleFoam": "its loop builds 5 matrices, not one",
+  "overSimpleFoam": "its loop builds 3 matrices, not one",
+  "porousSimpleFoam": "its loop builds 4 matrices, not one",
+  "rhoPorousSimpleFoam": "its loop builds 5 matrices, not one",
+  "rhoSimpleFoam": "its loop builds 7 matrices, not one",
+  "scalarTransportFoam": "TEqn has the term fvm::div(phi, T), not fvm::ddt(F) or fvm::laplacian(K, F) with K a named field",
+  "simpleCoalParcelFoam": "its loop builds 5 matrices, not one",
+  "simpleFoam": "its loop builds 3 matrices, not one",
+  "simpleReactingParcelFoam": "its loop builds 5 matrices, not one",
+  "simpleSprayFoam": "its loop builds 5 matrices, not one",
+  "solidFoam": "hEqn has the term fvm::laplacian(betav*taniAlpha(), h, \"laplacian(alpha,h)\"), not fvm::ddt(F) or fvm::laplacian(K, F) with K a named field",
+  "thermoFoam": "EEqn has the term fvm::div(phi, he), not fvm::ddt(F) or fvm::laplacian(K, F) with K a named field"
+ },
+ "rule": "1. the body builds exactly one matrix, an `fvScalarMatrix`, inside\n   `while (<control>.correctNonOrthogonal())`, and solves it alone (`<name>.solve()`; no other\n   matrix, no free `solve(`);\n2. its implicit terms are `fvm::ddt(F)` and `fvm::laplacian(K, F)` alone, with K a named\n   field other than F, and its explicit side `fvOptions(F)` alone: no convection term, whose\n   limiter is computed from F, and no other source;\n3. K is assigned nowhere in the body, and the body does not move the mesh (`mesh.update()`:\n   overLaplacianDyMFoam's overset mesh, whose interpolation changes between solves).",
+ "schema": "v2406-linear-last/1",
+ "solvers": {
+  "laplacianFoam": {
+   "at": "applications/solvers/basic/laplacianFoam/laplacianFoam.C:91",
+   "coefficient": "DT",
+   "corrector": "simple.correctNonOrthogonal()",
+   "equation": "fvm::ddt(T) - fvm::laplacian(DT, T) == fvOptions(T)",
+   "field": "T",
+   "main": "basic/laplacianFoam/laplacianFoam.C"
+  }
+ },
+ "source": "opencfd/openfoam-default@sha256:dd5aa20630a55722663bf83ba0cb74870cba130081303e32e3865007fa2aa35a",
+ "tree": "applications/solvers"
+}

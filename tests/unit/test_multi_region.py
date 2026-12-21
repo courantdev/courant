@@ -199,8 +199,19 @@ def test_a_healthy_multi_region_run_is_accepted_in_both_modes():
         assert (v.verdict, v.rule) == ("accept", "VER-5.6"), checks
 
 
-def test_the_coupled_solve_is_reported_unjudged_under_next():
-    v = _verify(_cht_log(HEALTHY, coupled={"h": 1e-4}), "next")
+def test_the_coupled_solve_is_reported_unjudged_under_next(monkeypatch):
+    """Without `log.regions.coupled` (TRD VER-44) nothing after a coupled header is judged, and
+    the verdict says so. With it the coupled solve's one energy line is judged, and nothing else
+    is left: `tests/unit/test_cht_coupled.py` holds that branch."""
+    from courant.verify import checks
+
+    text = _cht_log(HEALTHY, coupled={"h": 1e-4})
+    judged = _verify(text, "next")
+    assert sentences.MULTI_REGION_COUPLED not in judged.not_assessed
+    real = checks.enabled
+    monkeypatch.setattr(checks, "enabled", lambda name, mode="default": (
+        False if name == checks.REGIONS_COUPLED else real(name, mode)))
+    v = _verify(text, "next")
     assert sentences.MULTI_REGION_COUPLED in v.not_assessed
     doc = json.loads(v.to_json())
     assert sentences.MULTI_REGION_COUPLED in doc["not_assessed"]

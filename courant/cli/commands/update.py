@@ -1,8 +1,6 @@
 """``courant update`` — replace this agent with the current release.
 
-The API refuses agents below a minimum version with a 426, and the transport
-tells the user to run this. A command that is advertised in an error message and
-does not exist is worse than no command at all, so it exists.
+It contacts github.com for the latest release, as its help says (docs/NETWORK.md).
 
 Two installations, two different answers:
 
@@ -13,11 +11,12 @@ Two installations, two different answers:
     the installer, because it is the same problem.
   * **pip install** — do not touch it. Uninstalling a package from inside the
     process that imported it is a way to leave a machine with no working agent
-    at all. Print the pip command and stop, having contacted nothing.
+    at all. Print the pip command and stop; the command itself contacts nothing.
 
 Its purpose is a network call, and it says so before it makes one: a packaged binary's update
 downloads the release and its signed checksums from github.com (``RELEASES``), nothing else. It
-contacts nothing when it is a pip installation or when ``--check`` is given (docs/NETWORK.md).
+contacts nothing itself when it is a pip installation or when ``--check`` is given
+(docs/NETWORK.md).
 """
 
 from __future__ import annotations
@@ -33,7 +32,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from courant import DISTRIBUTION, RELEASE_REPO, __version__, release
+from courant import DISTRIBUTION, RELEASE_REPO, __version__, platform_names, release
 from courant.cli import exits
 from courant.release import SUMS, SUMS_SIG, ReleaseError, check_version, verify_asset
 
@@ -48,13 +47,8 @@ PIP_UPGRADE = f"pip install --upgrade {DISTRIBUTION}"
 
 def target_triple() -> str | None:
     """The release asset name for this machine, or None if we do not ship one."""
-    system = platform.system().lower()
-    machine = platform.machine().lower()
-
-    os_name = {"linux": "linux", "darwin": "darwin"}.get(system)
-    arch = {"x86_64": "x86_64", "amd64": "x86_64",
-            "arm64": "arm64", "aarch64": "arm64"}.get(machine)
-
+    # The one table of platform names; the usage event's `os` and `arch` read it too.
+    os_name, arch = platform_names.os_name(), platform_names.arch_name()
     return f"{os_name}-{arch}" if os_name and arch else None
 
 
@@ -67,7 +61,8 @@ def update(
         "latest", "--version", "-v", help="Version to install, e.g. 0.2.0."
     ),
     check: bool = typer.Option(
-        False, "--check", help="Report what would happen; contact nothing, change nothing."
+        False, "--check",
+        help="Report what would happen; it contacts nothing itself and changes nothing.",
     ),
     allow_downgrade: bool = typer.Option(
         False, "--allow-downgrade",
@@ -78,7 +73,7 @@ def update(
 
     Its purpose is a network call: a packaged binary downloads the release and its signed
     checksums from github.com. A pip installation is managed by pip, and this
-    prints the pip command and contacts nothing.
+    prints the pip command and contacts nothing itself.
     """
     console.print(f"This agent: [cyan]{__version__}[/cyan]")
 
@@ -88,7 +83,7 @@ def update(
         console.print(
             "\nThis is a [bold]pip[/bold] installation, so pip owns it:\n"
             f"  [cyan]{PIP_UPGRADE}[/cyan]\n"
-            "  [dim]Nothing was contacted.[/dim]\n"
+            "  [dim]This command itself contacted nothing.[/dim]\n"
         )
         raise typer.Exit(exits.OK)
 
@@ -98,7 +93,7 @@ def update(
             f"\n[yellow]No published binary for "
             f"{platform.system()}/{platform.machine()}.[/yellow]\n"
             f"  [cyan]{PIP_UPGRADE}[/cyan]\n"
-            "  [dim]Nothing was contacted.[/dim]\n"
+            "  [dim]This command itself contacted nothing.[/dim]\n"
         )
         raise typer.Exit(exits.FAILED)
 
@@ -106,7 +101,8 @@ def update(
         try:
             check_version(version.lstrip("v"), version.lstrip("v"), __version__, allow_downgrade)
         except ReleaseError as exc:
-            console.print(f"\n[red]Refusing:[/red] {exc}. [dim]Nothing was contacted.[/dim]\n")
+            console.print(f"\n[red]Refusing:[/red] {exc}. "
+                          "[dim]This command itself contacted nothing.[/dim]\n")
             raise typer.Exit(exits.FAILED) from None
 
     base = (f"{RELEASES}/latest/download" if version == "latest"
@@ -115,7 +111,7 @@ def update(
 
     if check:
         console.print(f"Would download [cyan]{base}/{asset}[/cyan] from {CONTACTS}. "
-                      "[dim]Nothing was contacted.[/dim]")
+                      "[dim]This command itself contacted nothing.[/dim]")
         raise typer.Exit(exits.OK)
 
     destination = Path(sys.executable).resolve()

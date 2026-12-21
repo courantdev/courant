@@ -196,19 +196,22 @@ def test_a_deeply_nested_record_is_skipped_and_refused(tmp_path):
 
 # ---------------------------------------------------------------- policy-2: the tier 2 count
 def test_a_truncated_tier2_log_is_insufficient_not_insufficient_tier2(tmp_path):
-    """Two v2412 logs (ESI, read and not measured): the whole healthy log is insufficient because
+    """Two logs of the tier 2 ESI pair (the newest ESI pair in `forks.TIER_2`, v2306 since 1.1.0
+    moved v2412 to tier 1; read and not measured): the whole healthy log is insufficient because
     the pair is not measured (VER-5.10, `insufficient_tier2`); its first half is insufficient
     because the log was cut short (VER-5.16), so it is counted in `insufficient`."""
+    from courant import forks
     from courant.gate.config import GateConfig, RunGroup
     from courant.gate.run import document, run_gate
 
+    pair = max((p for p in forks.TIER_2 if p.fork == "esi"), key=lambda p: p.version)
     text = GOOD.read_text()
     assert "2406" in text
-    v2412 = text.replace("2406", "2412")
+    tier2 = text.replace("2406", pair.version.removeprefix("v"))
     runs = tmp_path / "g" / "runs"
     runs.mkdir(parents=True)
-    (runs / "whole.log").write_text(v2412)
-    (runs / "cut.log").write_text(v2412[: len(v2412) // 2])
+    (runs / "whole.log").write_text(tier2)
+    (runs / "cut.log").write_text(tier2[: len(tier2) // 2])
     result = run_gate(tmp_path / "g", GateConfig(runs=(RunGroup(paths=("runs/*.log",)),)))
     by_run = {r.run: r for r in result.rows}
     whole, cut = by_run["runs/whole.log"], by_run["runs/cut.log"]

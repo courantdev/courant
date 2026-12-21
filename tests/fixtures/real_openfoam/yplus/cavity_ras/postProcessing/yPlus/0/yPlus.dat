@@ -1,0 +1,4 @@
+# y+ ()       
+# Time        	patch         	min           	max           	average       
+0.1           	movingWall	1.164383e+01	1.553611e+01	1.370425e+01
+0.1           	fixedWalls	1.847878e-01	1.164383e+01	1.154885e+00

@@ -66,6 +66,30 @@ bound alone may be cited as turbulent (above the turbulent bound).
   a solver that says it took it so: icoFoam reads `nu` itself; another solver's log must print
   `Selecting incompressible transport model Newtonian` and, when it prints a laminar stress model,
   `Stokes`.
+- ``nu`` on a run with an equation of state (TRD VER-42, under `--checks next` behind
+  `physics.laminar_unstable.compressible`; `compressible=True`): the least ``mu / rho`` the thermo
+  the solver read gives over the case's states (`thermo_law`, `ThermoLaw.nu_least`), the least
+  viscosity over the greatest density. Read: `constant/thermophysicalProperties` (basicThermo::New
+  reads it from the case's own `constant`), its `thermoType` the one the log printed ("Selecting
+  thermodynamics package", basicThermoTemplates.C), `mixture pureMixture` and `specie specie`;
+  `transport const` (mu, constTransport.C) or `sutherland` (``mu = As sqrt(T) / (1 + Ts / T)``,
+  sutherlandTransportI.H, which grows with T, so its least is at the lowest temperature);
+  `equationOfState perfectGas` (``rho = p W / (R T)``, perfectGasI.H, at the highest pressure and
+  the lowest temperature), `incompressiblePerfectGas` (the same at its own `pRef`,
+  incompressiblePerfectGas.C) or `rhoConst` (its `rho`). The temperatures and pressures are every
+  value `<start>/T` and `<start>/p` set in the roots the solver read: a uniform `internalField`, a
+  `fixedValue` patch's `value`, an `inletOutlet` patch's `inletValue`; a `zeroGradient` (or, for
+  p, `fixedFluxPressure`) patch sets none. Any other condition, a field not uniform at the start,
+  a mixture of species (each with its own transport and molar mass), any other transport or
+  equation of state, a directive or a macro in the thermo, a thermo the log did not print as the
+  file writes it, a laminar stress model other than `Stokes`, an incompressible transport line, a
+  multiphase solver or one that advances a cloud (`solvers.is_multiphase`,
+  `solvers.advances_a_cloud`, the generated tables), or a cloud the log says it constructs, gives
+  no number: the laminar cap stays. The file is read by the case reader's own reading
+  (`_foam_reader.thermo_reading`: foamlib, `_thermo_values`), so mu, molWeight, rho and the
+  equation of state are the values `CaseConfig.transport` holds and `physics.nu` judges; where the
+  case reader holds anything else (a `constant/transportProperties` beside the thermo sets a value
+  first), the fluid is not read once, and there is no number either.
 
 **Buoyancy alone** (`buoyancy_alone`): the Rayleigh number's bound below its onset says only that
 buoyancy drives no convection, so it sets a run aside only where nothing else moves or heats the
@@ -89,6 +113,36 @@ TEqn.H `radiation->ST(rhoCpRef, T)`), which heats the fluid past the held temper
 counts (a solarLoad from outside). A `constant/radiationProperties`, in the case or a root the
 solver read, whose `radiationModel` is anything but `none` as written (a directive, a macro, no
 such entry, a file that cannot be read), or a log line naming another model, gives none.
+
+**Read whole** (TRD VER-47, under `--checks next` behind
+`physics.laminar_unstable.regime_inputs`; `inputs=True`): both readings give no number where
+something other than the case's declared boundary conditions may drive or feed the flow, each
+read in v2406's sources (research/notes/unseen-nonaccept-2026-12-16/REGIME-DUCT-BUOYANT.md, its
+Risks). For buoyancy alone, every wall's `<start>/p_rgh` is `fixedFluxPressure`
+(`_wall_pressure_holds_flux`; buoyantBoussinesqPimpleFoam's pEqn.H sets ``phi = phiHbyA -
+p_rghEqn.flux()``, ``phiHbyA`` holding ``phig``: a `fixedValue` p_rgh wall carries the pressure's
+flux, so two walls held at different p_rgh drive a flow through them, and a `zeroGradient` one
+on a held wall carries ``phig``; only `fixedFluxPressure` makes the wall's flux zero,
+constrainPressure), read as `U` and `T` are. For both (`_fed`): no `phi` (createPhi.H,
+compressibleCreatePhi.H: READ_IF_PRESENT), no `<field>_0` (GeometricField::readOldTimeIfPresent)
+and no `ddt0(<field>)` (CrankNicolsonDdtScheme::ddt0_, from the start time), plain or `.gz`, in the
+start time of any root the solver read, looked for and not read (a restart's flux or old time
+moves the fluid however still its `U`); `system/controlDict` read whole, with no directive or `$`
+in it, its braces balanced, `functions` written only as a block's key, no quoted key, no `libs` at
+its top (Time.C) or in its `functions` (functionObjectList.C),
+and every function object's `type` one of v2406's read-only ones (`_READ_ONLY_FUNCTIONS`: an
+`exprField` with `action modify` rewrites U every step, a `coded` or `systemCall` one can), its
+own `libs` or `functionObjectLibs` (functionObject.C) naming only the v2406 libraries that hold
+them (`_FUNCTION_LIBS`); no "Re-reading object" in the log (regIOobjectRead.C,
+`watcher.parser.reread_any`: the values read at the start were then not the whole run's); and no
+porosity model, its file (`constant/porosityProperties`, IOporosityModelList.C, in the case or a
+root the solver read, looked for) or its line ("Creating porosity model list from "): a porous
+zone blocks part of a section with no boundary face. Every file either reading reads is also read
+as v2406's tokenizer reads it (`_read_as_written`, `_Budget(whole=True)`): the deck reader's
+comment stripping is not string-aware, so a `//` or a `/*` ... `*/` inside strings, or a `/*` in a
+line comment, hid entries v2406 reads (the review of T-REGIME-INPUTS); where the two readings'
+tokens differ, or a string holds a comment marker, a brace or a `;`, there is no number. These
+are asked last, so a run that already gives no number reads nothing more for them.
 
 **What is read.** The mesh the solver read (`courant.case.mesh.solver_mesh`, the one rule: the
 case's own `constant/polyMesh`, or every rank's for a parallel run), within the cost bounds of
@@ -121,7 +175,7 @@ from __future__ import annotations
 import math
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -170,17 +224,20 @@ _MAX_READ = 4_000_000
 class _Budget:
     """What one reading (`_reynolds`, `_buoyancy_alone`) may still read across every rank's field
     files and the radiation dictionaries it reads: bytes on disk (`_MAX_READ`) and `$`
-    (`_MAX_MACROS`). Made once a reading; `read` charges each file to it."""
+    (`_MAX_MACROS`). Made once a reading; `read` charges each file to it. `whole` (TRD VER-47,
+    `inputs=True`): every file is also read as written (`_read_as_written`)."""
 
-    def __init__(self) -> None:
+    def __init__(self, whole: bool = False) -> None:
         self.bytes, self.macros = _MAX_READ, _MAX_MACROS
+        self.whole = whole
 
-    def read(self, case: Path, rel: str) -> str | None:
+    def read(self, case: Path, rel: str, *, whole: bool = False) -> str | None:
         """`rel`'s text as `deck._read_text` reads it (noted for the manifest, its comments
         stripped), sized on disk and charged before it is opened, or None: outside the roots
         (MCP-3), not a regular file, gone or unreadable, past the bytes left, past the `$` left,
         or a `$` in a file of more than `_MAX_MACRO_FILE` bytes. A file not opened is not noted
-        for the manifest (VER-14)."""
+        for the manifest (VER-14). With `whole` (here or on the budget), also None where the text
+        the deck reader reads is not the file as v2406 reads it (`_read_as_written`)."""
         from courant.case.reads import may_read
         from courant.spec import deck
 
@@ -194,12 +251,48 @@ class _Budget:
         self.bytes -= size
         if self.bytes < 0:
             return None
-        text, _ = deck._read_text(case, rel)
-        if text is None:
+        raw, _ = deck._read_text(case, rel, raw=True)
+        if raw is None:
+            return None
+        text = deck.strip_comments(raw)
+        if (whole or self.whole) and not _read_as_written(raw, text):
             return None
         n = text.count("$")
         self.macros -= n
         return text if self.macros >= 0 and (not n or size <= _MAX_MACRO_FILE) else None
+
+
+#: In a string as v2406 reads it, what the deck reader would take for structure: a comment
+#: marker (its stripping is not string-aware), a brace (its block depths count every brace) or a
+#: `;` (its entries start after one: `type fixedValue; n "x; type fixedFluxPressure;";` read as
+#: fixedFluxPressure, last).
+_STRUCTURE_IN_STRING = re.compile(r"[{};]|//|/\*|\*/")
+_STRING = re.compile(r'"(?:\\.|[^"\\])*"?', re.DOTALL)
+#: The one string with a `;` a v2406 file writes: its `FoamFile` header's `arch` (every arch in the
+#: committed fixtures, 242 of 242, is "LSB;label=32;scalar=64"). Its `;`s split no entry the
+#: readers here ask for.
+_ARCH = re.compile(r'"[LM]SB;label=\d+;scalar=\d+"')
+
+
+def _read_as_written(raw: str, text: str) -> bool:
+    """TRD VER-47: whether `text`, `raw` as the deck reader strips it (`deck.strip_comments`), is
+    the file as v2406's tokenizer reads it (`deck.strip_comments_as_read`: a comment only between
+    tokens, ISstream.C; a comment marker inside a string is string). The deck's stripping is not
+    string-aware: `url "http://x"; push { type exprField; }` lost everything after the `//`, and
+    `n "/*"; type fixedValue; m "*/";` the middle `type`, which v2406 keeps (the review of
+    T-REGIME-INPUTS). Yes only where the two leave the same tokens, whitespace aside, and no string
+    holds a comment marker, a brace or a `;` (the header's `arch` string aside, `_ARCH`). A comment
+    that ends a word (`a/**/b`) gives no, though v2406 reads two words there: reach, never safety.
+    Linear in the text's length."""
+    from courant.spec import deck
+
+    as_read = deck._BRACED_MACRO.sub(r"$\1", deck.strip_comments_as_read(raw))
+    if as_read.split() != text.split():
+        return False
+    return not any(_STRUCTURE_IN_STRING.search(m.group(), 1) and not _ARCH.fullmatch(m.group())
+                   for m in _STRING.finditer(as_read))
+
+
 #: What a solver of the incompressible family prints when it builds its viscosity
 #: (viscosityModelNew.C: "Selecting incompressible transport model " << modelType) and its
 #: laminar stress model (laminarModel.C: "Selecting laminar stress model " << modelType).
@@ -247,6 +340,36 @@ _RADIATION_LINE = "Selecting radiationModel"
 #: across the flow is, and whether the cylinder's bounds hold for its wake is not shown here
 #: (TRD VER-5b, Limits; the review of b1fea1c).
 _BLUFF = 2.0
+#: TRD VER-47 (`_fed`): where v2406 looks for a porosity model and what it prints when it builds
+#: one (IOporosityModelList.C: an IOobject "porosityProperties" in `constant`, then
+#: `Info<< "Creating porosity model list from " << io.name()`). Looked for, never read.
+_POROSITY_FILE = "constant/porosityProperties"
+_POROSITY_LINE = "Creating porosity model list from "
+#: TRD VER-47: v2406's function objects that read the solution and write only what is their own
+#: (read in the pinned image's sources, 17 Dec 2026: each name its `TypeName`, each registered by
+#: `addToRunTimeSelectionTable(functionObject, ...)`). yPlus, wallShearStress, wallHeatFlux,
+#: forces, forceCoeffs and solverInfo store only fields of their own fixed names (yPlus.C,
+#: wallShearStress.C, wallHeatFlux.C, forces.C, forceCoeffs.C, solverInfo.C); fieldAverage
+#: refuses a name already registered (fieldAverageTemplates.C, "already exists"). Any other type
+#: (`exprField`, `coded`, `systemCall`, `setFlow`, `limitFields`, a field expression whose
+#: `result` may name a solved field, a user's own) gives no number: reach, never safety.
+_READ_ONLY_FUNCTIONS = frozenset({
+    "forces", "forceCoeffs",                                    # libforces
+    "fieldMinMax", "yPlus", "wallShearStress", "wallHeatFlux",  # libfieldFunctionObjects
+    "fieldAverage", "surfaceFieldValue", "volFieldValue", "continuityError",
+    "solverInfo", "timeInfo", "writeObjects",                   # libutilityFunctionObjects
+    "probes", "patchProbes", "sets", "surfaces",                # libsampling
+})
+#: The v2406 libraries that hold them (each `Make/files`' LIB), as a `libs` word names one
+#: without its `lib` and `.so` (`courant.spec.deck.lib_name`, dlLibraryTable::fullname).
+_FUNCTION_LIBS = frozenset({"forces", "fieldFunctionObjects", "utilityFunctionObjects",
+                            "sampling"})
+#: The keys a library is loaded from: `libs` (Time.C, functionObjectList.C, functionObject.C)
+#: and its old name (functionObject.C: `csearchCompat("libs", {{"functionObjectLibs", 1612}})`).
+_LIBS_WORD = re.compile(r"\b(?:libs|functionObjectLibs)\b")
+#: A quoted key where an entry starts: a pattern, which a lookup of `type` or `libs` may match
+#: (`dictionary::csearch` matches patterns by default).
+_QUOTED_KEY = re.compile(r'(?m)(?:^|(?<=[;{}]))[ \t]*"')
 #: The entries of a condition whose `$macro` the reader resolves; one elsewhere may set the
 #: type or merge entries, and gives no number.
 _U_MACROS = ("value", "inletValue", "uniformValue")
@@ -261,7 +384,8 @@ class Reynolds:
     #: None when the velocity changes in time (its direction or its size).
     lower: float | None
     #: The upper bound's inputs: the largest speed (the inlet's or the start field's, the
-    #: larger), m/s, its length, m, and nu, m^2/s.
+    #: larger), m/s, its length, m, and nu, m^2/s (on a run with an equation of state, the least
+    #: the thermo gives over the case's states, `ThermoLaw.nu_least`).
     speed: float
     length: float
     nu: float
@@ -295,6 +419,185 @@ def _kinematic_nu(config, log_text: str | None) -> float | None:
         return None
     stress = _LAMINAR_MODEL.findall(log_text[:200_000])
     return nu if stress in ([], ["Stokes"]) else None
+
+
+# ------------------------------------------------------------------------------ the thermo (VER-42)
+#: Where a single-phase compressible solver reads its thermo: basicThermo::New reads the
+#: IOdictionary `thermophysicalProperties` from the case's own `constant` (a global object, so
+#: from the case and not a processor directory), and prints the `thermoType` it selected
+#: (basicThermoTemplates.C:94, "Selecting thermodynamics package " << thermoTypeDict).
+_THERMO_FILE = "constant/thermophysicalProperties"
+_THERMO_PRINTED = re.compile(r"^Selecting thermodynamics package[ \t]*\n\{\n([^{}]*)^\}",
+                             re.MULTILINE)
+_THERMO_LINE = re.compile(r"^Selecting thermodynamics package", re.MULTILINE)
+#: What a v2406 solver prints when it builds a Lagrangian cloud: "Constructing reacting cloud"
+#: (reactingParcelFoam's, sprayFoam's and fireFoam's createClouds.H), "Constructing coal cloud",
+#: "Constructing kinematicCloud" (kinematicParcelFoam, DPMFoam, MPPICInterFoam), "Constructing
+#: dsmcCloud". Any gives no number: a cloud exchanges momentum and heat with the gas.
+_CLOUD_LINE = re.compile(r"^Constructing [^\n]*cloud", re.MULTILINE | re.IGNORECASE)
+#: The laws read (module docstring): the transport and the equation of state.
+_TRANSPORTS = frozenset({"const", "sutherland"})
+_STATES = frozenset({"perfectGas", "rhoConst", "incompressiblePerfectGas"})
+
+
+@dataclass(frozen=True)
+class ThermoLaw:
+    """One Newtonian gas or liquid, as `constant/thermophysicalProperties` gives it (TRD VER-42):
+    its transport (`const`: `mu`; `sutherland`: `a_s`, `t_s`) and its equation of state
+    (`perfectGas`: `mol_weight`; `incompressiblePerfectGas`: `mol_weight`, `p_ref`; `rhoConst`:
+    `rho`). SI units, as the file writes them."""
+
+    transport: str
+    state: str
+    mu: float | None = None
+    a_s: float | None = None
+    t_s: float | None = None
+    mol_weight: float | None = None
+    p_ref: float | None = None
+    rho: float | None = None
+
+    def nu_least(self, temperatures: tuple[float, float] | None,
+                 pressure: float | None) -> float | None:
+        """The least kinematic viscosity, m^2/s, over `temperatures` (the case's lowest and
+        highest, K) at no more than `pressure` (its highest, Pa): the least mu over the greatest
+        density, each where it is so (sutherland's mu grows with T; a perfect gas is densest
+        where it is coldest and most compressed). The density is `viscosity._density`'s, the one
+        law `physics.nu` takes. None where the law needs a state not given or a number is not
+        finite and positive."""
+        from courant.case.viscosity import _density
+
+        if temperatures is not None and not (_ok(*temperatures)
+                                             and temperatures[0] <= temperatures[1]):
+            return None
+        if self.transport == "const":
+            mu = self.mu
+        elif temperatures is None or self.a_s is None or self.t_s is None:
+            return None
+        else:
+            t_lo = temperatures[0]
+            mu = self.a_s * math.sqrt(t_lo) / (1.0 + self.t_s / t_lo)
+        if self.state == "rhoConst":
+            if not _ok(self.rho):
+                return None
+            rho = _density({"rho": self.rho}, "rhoConst", None, None)[1]
+        else:
+            p = self.p_ref if self.state == "incompressiblePerfectGas" else pressure
+            if temperatures is None or not _ok(p, self.mol_weight):
+                return None
+            rho = _density({"molWeight": self.mol_weight}, "perfectGas", p, temperatures)[1]
+        if not _ok(mu, rho):
+            return None
+        nu = cast(float, mu) / rho
+        return nu if _ok(nu) else None
+
+    @property
+    def needs_temperature(self) -> bool:
+        return self.transport != "const" or self.state != "rhoConst"
+
+    @property
+    def needs_pressure(self) -> bool:
+        return self.state == "perfectGas"
+
+
+def thermo_law(text: str | None) -> ThermoLaw | None:
+    """The one Newtonian law a `thermophysicalProperties` text gives (`ThermoLaw`), or None: a
+    `thermoType` that is not a dictionary of `mixture pureMixture`, `specie specie`, a transport
+    in `_TRANSPORTS` and an equation of state in `_STATES`; a coefficient the law needs not a
+    finite positive number; a directive (`#`) or a macro (`$`) anywhere outside a comment; a text
+    foamlib cannot parse. Read through the case reader's own reading of the file
+    (`_foam_reader.thermo_reading`), so its mu, molWeight, rho and equation of state are the
+    values `CaseConfig.transport` holds and `physics.nu` judges. Never raises."""
+    try:
+        reading = _read_thermo(text)
+    except Exception:  # noqa: BLE001 - a text the reader cannot read gives no law
+        return None
+    return reading[0] if reading is not None else None
+
+
+def _read_thermo(text: str | None) -> tuple[ThermoLaw, dict[str, float], str | None,
+                                            dict[str, str]] | None:
+    """(the law, `_thermo_values`' values and equation of state, the `thermoType` words) of a
+    `thermophysicalProperties` text (`thermo_law`), or None. Raises when foamlib cannot parse it."""
+    from courant.case._foam_reader import thermo_reading
+    from courant.spec import deck
+
+    if not text:
+        return None
+    text = deck.strip_comments(text)
+    if "#" in text or "$" in text:
+        return None
+    values, eos, extra, word = thermo_reading(text)
+    if word.get("mixture") != "pureMixture" or word.get("specie") != "specie" \
+            or word.get("transport") not in _TRANSPORTS or eos not in _STATES \
+            or word.get("equationOfState") != eos:
+        return None
+
+    def coefficient(key: str) -> float | None:
+        x = values.get(key, extra.get(key))
+        return x if _ok(x) else None
+
+    law = ThermoLaw(transport=word["transport"], state=cast(str, eos))
+    if law.transport == "const":
+        law = replace(law, mu=coefficient("mu"))
+        if law.mu is None:
+            return None
+    else:
+        law = replace(law, a_s=coefficient("As"), t_s=coefficient("Ts"))
+        if law.a_s is None or law.t_s is None:
+            return None
+    if law.state == "rhoConst":
+        law = replace(law, rho=coefficient("rho"))
+        return (law, values, eos, word) if law.rho is not None else None
+    law = replace(law, mol_weight=coefficient("molWeight"))
+    if law.state == "incompressiblePerfectGas":
+        law = replace(law, p_ref=coefficient("pRef"))
+        if law.p_ref is None:
+            return None
+    return (law, values, eos, word) if law.mol_weight is not None else None
+
+
+def _compressible_law(case: Path, config, log_text: str | None,
+                      budget: _Budget) -> ThermoLaw | None:
+    """TRD VER-42: the case's one Newtonian law from the thermo its solver says it read, or None
+    (module docstring, "nu on a run with an equation of state"). Beside `_kinematic_nu`, which
+    reads none where there is an equation of state. The law's mu, molWeight, rho and equation of
+    state are the case reader's (`config.transport`, `config.equation_of_state`), the values
+    `physics.nu` judges: where the case reader holds anything else (a `constant/transportProperties`
+    beside the thermo set a value first), the fluid is not one fluid read once, and there is no
+    number (the T-LAMINAR-SCOPE review)."""
+    from courant.case import solvers
+    from courant.case._foam_reader import THERMO_WORDS
+    from courant.spec import deck
+
+    if config is None or config.equation_of_state is None or config.phases \
+            or config.phase_nu or config.regions or not log_text:
+        return None
+    pair = getattr(config, "pair", None)
+    ran = [e.program for e in solvers.exec_lines(log_text) if solvers.names_a_solver(e.program)]
+    if not ran or solvers.solver_exec(log_text) is None:
+        return None
+    if any(solvers.is_multiphase(p, pair=pair) is not False
+           or solvers.advances_a_cloud(p, pair=pair) is not False for p in ran):
+        return None
+    head = log_text[:200_000]
+    if _CLOUD_LINE.search(head) or _TRANSPORT_MODEL.search(head) \
+            or _LAMINAR_MODEL.findall(head) != ["Stokes"]:
+        return None
+    printed = _THERMO_PRINTED.findall(head)
+    if len(printed) != 1 or len(_THERMO_LINE.findall(head)) != 1:
+        return None
+    try:
+        reading = _read_thermo(budget.read(case, _THERMO_FILE))
+    except Exception:  # noqa: BLE001 - a text the reader cannot read gives no law
+        return None
+    if reading is None:
+        return None
+    law, values, eos, word = reading
+    if dict(config.transport or {}) != values or config.equation_of_state != eos:
+        return None                             # one fluid, two readings: not read whole
+    if any((deck.entry(printed[0], k) or "").strip() != word.get(k, "") for k in THERMO_WORDS):
+        return None                             # not the thermo the solver says it selected
+    return law
 
 
 # ------------------------------------------------------------------------------ the velocity
@@ -457,6 +760,46 @@ def _uniform_scalar(raw: str | None) -> float | None:
     return _number(tokens[1])
 
 
+#: VER-42: the conditions of `<start>/T` and `<start>/p` whose set value the bound reads, by the
+#: entry that holds it; `zeroGradient` and `fixedFluxPressure` set none. Any other gives no number.
+_SETS = {"fixedValue": "value", "inletOutlet": "inletValue", "zeroGradient": None,
+         "fixedFluxPressure": None}
+_SET_MACROS = ("value", "inletValue")
+
+
+def _set_scalar(body: str, resolve) -> tuple[str, float | None] | None:
+    """(a temperature or pressure condition's type, the uniform value it sets), or None: a type
+    outside `_SETS`, or its value not `uniform x`."""
+    from courant.spec import deck
+
+    kind = (deck.entry(body, "type") or "").strip()
+    if kind not in _SETS:
+        return None
+    key = _SETS[kind]
+    if key is None:
+        return kind, None
+    value = _uniform_scalar(resolve(deck.entry(body, key)))
+    return None if value is None else (kind, value)
+
+
+def _set_range(read, patches) -> tuple[float, float] | None:
+    """(the least, the greatest) value a field's start sets (`_set_scalar`, `_boundary`'s
+    reading `read`), over every root's uniform `internalField` and every patch's set value; None
+    where a root's start is not uniform, or a patch of the mesh (`patches`) is not read."""
+    if read is None:
+        return None
+    conditions, internal = read
+    if set(conditions) != set(patches):
+        return None
+    values = [v for _, v in conditions.values() if v is not None]
+    for raw in internal:
+        v = _uniform_scalar(raw)
+        if v is None:
+            return None
+        values.append(v)
+    return (min(values), max(values)) if values else None
+
+
 def _temperature(body: str, resolve) -> tuple[str, float | None] | None:
     """(a temperature condition's type, its value when it is a uniform `fixedValue`), or None."""
     from courant.spec import deck
@@ -615,37 +958,44 @@ def _widths(xy) -> tuple[float, float]:
 
 
 # ------------------------------------------------------------------------------ the number
-def reynolds_number(case_dir: str | Path | None, config, run) -> Reynolds | None:
+def reynolds_number(case_dir: str | Path | None, config, run, *,
+                    compressible: bool = False, inputs: bool = False) -> Reynolds | None:
     """The case's Reynolds number (module docstring), or None. Never raises: a file it cannot
-    read gives no number, as an ambiguous case does."""
+    read gives no number, as an ambiguous case does. `compressible` (TRD VER-42, under `--checks
+    next`, `physics.laminar_unstable.compressible`): a run with an equation of state is read from
+    its thermo (`_compressible_law`); without it such a run gives none, as before. `inputs` (TRD
+    VER-47, `physics.laminar_unstable.regime_inputs`): no number where the flow may be fed past
+    its boundary conditions (`_fed`, the module docstring's "Read whole")."""
     if not case_dir or config is None or run is None:
         return None
     try:
-        return _reynolds(Path(case_dir), config, run)
+        return _reynolds(Path(case_dir), config, run, compressible, inputs)
     except Exception:  # noqa: BLE001 - a reader limit gives no number, never a traceback
         return None
 
 
 def buoyancy_alone(case_dir: str | Path | None, config, run,
-                   temperatures: tuple[float, float] | None) -> bool:
+                   temperatures: tuple[float, float] | None, *, inputs: bool = False) -> bool:
     """Whether nothing but buoyancy moves the case's fluid and nothing but its held walls heat it
     (no source and no radiation model), within `temperatures` (the coldest and the hottest the
     Rayleigh number was taken between): the module docstring's "Buoyancy alone". False whenever
-    that is not shown, a file that cannot be read included. Never raises."""
+    that is not shown, a file that cannot be read included. Never raises. `inputs` (TRD VER-47,
+    `physics.laminar_unstable.regime_inputs`): also every wall's start p_rgh holding its flux
+    (`_wall_pressure_holds_flux`) and nothing feeding the flow (`_fed`)."""
     if not case_dir or config is None or run is None or not temperatures:
         return False
     try:
-        return _buoyancy_alone(Path(case_dir), config, run, temperatures)
+        return _buoyancy_alone(Path(case_dir), config, run, temperatures, inputs)
     except Exception:  # noqa: BLE001 - not shown, so not alone
         return False
 
 
-def _roots_and_meshes(case: Path, run, start: str, *, pair):
-    """(the roots the solver read its mesh and fields from, their meshes, each mesh's
-    {patch: the groups it may be in}), or None."""
-    from courant.case import polymesh
-    from courant.case.mesh import POLYMESH_MAX_BYTES, POLYMESH_MAX_FACES, solver_mesh
-    from courant.case.reads import refuse_outside
+def _solver_roots(case: Path, run, start: str, *, pair):
+    """(the mesh directories the solver read, the roots it read its mesh and fields from), or
+    None: the mesh not named (`solver_mesh`, the one rule: a parallel run's ranks, a serial run's
+    own case), more ranks than `_MAX_RANKS`, or a mesh at a time instance. Nothing is read: the
+    directories are only looked for."""
+    from courant.case.mesh import solver_mesh
 
     found = solver_mesh(case, run.log_text, start=float(start), pair=pair)
     if found.why or not found.dirs:
@@ -655,7 +1005,21 @@ def _roots_and_meshes(case: Path, run, start: str, *, pair):
         return None                             # past the work bounds, before any is read
     if any(d != r / "constant" / "polyMesh" for d, r in zip(found.dirs, roots)):
         return None                             # a mesh at a time instance: not read here
-    files = [d / n for d in found.dirs for n in polymesh.FILES]
+    return found.dirs, roots
+
+
+def _roots_and_meshes(case: Path, run, start: str, *, pair):
+    """(the roots the solver read its mesh and fields from, their meshes, each mesh's
+    {patch: the groups it may be in}), or None."""
+    from courant.case import polymesh
+    from courant.case.mesh import POLYMESH_MAX_BYTES, POLYMESH_MAX_FACES
+    from courant.case.reads import refuse_outside
+
+    named = _solver_roots(case, run, start, pair=pair)
+    if named is None:
+        return None
+    dirs, roots = named
+    files = [d / n for d in dirs for n in polymesh.FILES]
     if not all(f.is_file() for f in files):
         return None
     for f in files:
@@ -666,7 +1030,7 @@ def _roots_and_meshes(case: Path, run, start: str, *, pair):
     if sum(len(m.faces) for m in meshes) > POLYMESH_MAX_FACES:
         return None
     groups = []
-    for d, mesh in zip(found.dirs, meshes):
+    for d, mesh in zip(dirs, meshes):
         got = polymesh._read(d / "boundary", _patch_groups)
         if got is None or [n for n, _ in got] != [p.name for p in mesh.boundary]:
             return None
@@ -771,6 +1135,120 @@ def _radiates(case: Path, roots, log_text: str | None, budget: _Budget,
         if got is None or "#" in got or "$" in got or deck.entry(got, "radiationModel") != "none":
             return True
     return False
+
+
+def _fed(case: Path, roots, start: str, log_text: str | None, budget: _Budget) -> bool:
+    """TRD VER-47: whether something besides the boundary conditions may drive or feed the flow
+    (the module docstring's "Read whole"): a dictionary read again (`reread_any`), a porosity
+    model (its line, or its file in the case or a root the solver read, looked for), a flux or an
+    old time in a root's start time (`_start_fed`), or a library or a function object that may
+    write a field (`_functions_fed`). A file that cannot be looked at or read counts."""
+    from courant.watcher.parser import reread_any
+
+    text = log_text or ""
+    if reread_any(text) or _POROSITY_LINE in text:
+        return True
+    if any(os.path.lexists(base / _POROSITY_FILE) for base in dict.fromkeys([case, *roots])):
+        return True
+    return _start_fed(roots, start) or _functions_fed(case, budget)
+
+
+def _start_fed(roots, start: str) -> bool:
+    """Whether a root's start time holds a `phi` (createPhi.H: READ_IF_PRESENT), a `<field>_0`
+    (GeometricField::readOldTimeIfPresent) or a `ddt0(<field>)` (CrankNicolsonDdtScheme::ddt0_),
+    plain or gzipped (IFstream opens either). Looked for by name, never read. A root with no such
+    time, or one that cannot be listed, counts."""
+    from courant.spec.as_run import _same_time, _times
+
+    t = float(start)
+    for root in roots:
+        directory = next((d for d in _times(root) if _same_time(float(d), t)), None)
+        if directory is None:
+            return True
+        try:
+            names = os.listdir(root / directory)
+        except OSError:
+            return True
+        for name in names:
+            base = name.removesuffix(".gz")
+            if base == "phi" or base.endswith("_0") or base.startswith("ddt0("):
+                return True
+    return False
+
+
+def _functions_fed(case: Path, budget: _Budget) -> bool:
+    """Whether `system/controlDict` may load a library or run a function object that writes a
+    field: the file not read whole (unread, past the `budget`, not read as written
+    (`_read_as_written`), a directive or a `$` in it, braces that do not balance, a quoted key,
+    which a lookup may match as a pattern); a `libs` at its top (Time.C opens it) or in
+    `functions` (functionObjectList.C); the word `functions` at the top level anywhere but as a
+    block's key (an entry, `functions ();`, is not a dictionary); or a function object whose
+    `type` is not one of `_READ_ONLY_FUNCTIONS`, or whose own `libs` or `functionObjectLibs`
+    (functionObject.C) is not a list of `_FUNCTION_LIBS`. The file read is noted for the manifest
+    (VER-14)."""
+    from courant.spec import deck
+
+    text = budget.read(case, "system/controlDict", whole=True)
+    if text is None or "#" in text or "$" in text or not _balanced(text):
+        return True
+    top = deck._quoted_blocks(text)
+    level = deck._top_level(text)
+    if any(quoted for _, quoted, _ in top) or _QUOTED_KEY.search(level):
+        return True
+    if _LIBS_WORD.search(level):
+        return True
+    if len(_FUNCTIONS_WORD.findall(level)) != sum(1 for key, _, _ in top if key == "functions"):
+        return True                             # `functions` not only a block's key: an entry
+    for functions in (body for key, _, body in top if key == "functions"):
+        outer = deck._top_level(functions)
+        if _LIBS_WORD.search(outer) or _QUOTED_KEY.search(outer):
+            return True
+        for _, _, body in deck._quoted_blocks(functions):
+            inner = deck._top_level(body)
+            if deck.entry(body, "type") not in _READ_ONLY_FUNCTIONS or _QUOTED_KEY.search(inner):
+                return True
+            if any(_LIBS_WORD.fullmatch(key) for key, _, _ in deck._quoted_blocks(body)):
+                return True                     # a `libs` written as a block
+            for key in ("libs", "functionObjectLibs"):
+                for raw in deck._entries(body, key):
+                    words = raw.strip()
+                    if not (words.startswith("(") and words.endswith(")")):
+                        return True
+                    if any(deck.lib_name(w) not in _FUNCTION_LIBS for w in words[1:-1].split()):
+                        return True
+    return False
+
+
+_FUNCTIONS_WORD = re.compile(r"\bfunctions\b")
+
+
+def _balanced(text: str) -> bool:
+    """Whether every brace in `text` closes one opened before it and every one opened closes: a
+    block with no end is dropped by `deck._quoted_blocks`, and every entry after it with it."""
+    depth = 0
+    for ch in text:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def _wall_pressure_holds_flux(case: Path, roots, meshes, groups, start: str, kinds,
+                              budget: _Budget) -> bool:
+    """TRD VER-47 (a): whether every wall's `<start>/p_rgh` is `fixedFluxPressure`, read as `U`
+    and `T` are (`_boundary`: the same macro, group, pattern and budget rules), the only condition
+    under which the pressure equation's flux through a still wall is zero (constrainPressure;
+    buoyantBoussinesqPimpleFoam pEqn.H, ``phi = phiHbyA - p_rghEqn.flux()``). No such field, or
+    one not read, is not shown."""
+    read = _boundary(case, roots, meshes, groups, start, "p_rgh", _pressure, _SCALAR_MACROS,
+                     budget)
+    if read is None or set(read[0]) != set(kinds):
+        return False
+    return all(read[0][name][0] == "fixedFluxPressure"
+               for name, kind in kinds.items() if kind == "wall")
 
 
 def _ascii(text: str, found=None) -> bool:
@@ -930,15 +1408,22 @@ def _start_speed(raws, meshes) -> float | None:
     return fastest
 
 
-def _reynolds(case: Path, config, run) -> Reynolds | None:
+def _reynolds(case: Path, config, run, compressible: bool = False,
+              inputs: bool = False) -> Reynolds | None:
     import numpy as np
 
     from courant.case.regime import solver_read_gravity
     from courant.spec.as_run import AsRun
 
     nu = _kinematic_nu(config, run.log_text)
-    if nu is None or solver_read_gravity(run.log_text):
+    if solver_read_gravity(run.log_text):
         return None                             # buoyancy may move it: the Rayleigh number's
+    budget = _Budget(whole=inputs)                # VER-47: read as written
+    law = None                                  # VER-42: the thermo's, where nu is not read
+    if nu is None:
+        law = _compressible_law(case, config, run.log_text, budget) if compressible else None
+        if law is None:
+            return None
     # A cheap first look, before any mesh is read: some patch's own velocity condition fixes one.
     fixing = {"fixedValue", "uniformFixedValue"}
     if not any(fields.get("U") in fixing for fields in (config.boundary or {}).values()):
@@ -955,12 +1440,26 @@ def _reynolds(case: Path, config, run) -> Reynolds | None:
     surface = _surface(meshes)
     if surface is None:
         return None
-    budget = _Budget()
     velocity = _boundary(case, roots, meshes, groups, start, "U", _condition, _U_MACROS, budget)
-    pressure = _boundary(case, roots, meshes, groups, start, "p", _pressure, _SCALAR_MACROS,
-                         budget)
+    if law is None:
+        pressure = _boundary(case, roots, meshes, groups, start, "p", _pressure, _SCALAR_MACROS,
+                             budget)
+    else:                                       # VER-42: the values it sets, for the density
+        pressure = _boundary(case, roots, meshes, groups, start, "p", _set_scalar, _SET_MACROS,
+                             budget)
     if velocity is None or pressure is None:
         return None
+    if law is not None:
+        temperatures = _set_range(_boundary(case, roots, meshes, groups, start, "T", _set_scalar,
+                                            _SET_MACROS, budget), surface.kind) \
+            if law.needs_temperature else None
+        p_hi = _set_range(pressure, surface.kind) if law.needs_pressure else None
+        if (law.needs_temperature and temperatures is None) or \
+                (law.needs_pressure and p_hi is None):
+            return None
+        nu = law.nu_least(temperatures, p_hi[1] if p_hi is not None else None)
+        if nu is None:
+            return None
     conditions, pressure = velocity[0], {n: kind for n, (kind, _) in pressure[0].items()}
     start_speed = _start_speed(velocity[1], meshes)
     if start_speed is None:
@@ -1008,7 +1507,10 @@ def _reynolds(case: Path, config, run) -> Reynolds | None:
     wall_faces = [f for f, n in zip(surface.faces, surface.patch) if kinds[n] == "wall"]
     if not wall_faces or "wedge" in kinds.values():
         return None
-    return _external(surface, kinds, fixed, _solved(surface), wall_faces, nu, start_speed)
+    got = _external(surface, kinds, fixed, _solved(surface), wall_faces, nu, start_speed)
+    if got is not None and inputs and _fed(case, roots, start, run.log_text, budget):
+        return None                             # VER-47: fed past its boundary conditions
+    return got
 
 
 def _pressure_paths(kinds, conditions, pressure, fixed) -> list[str] | None:
@@ -1042,7 +1544,7 @@ def _external(surface, kinds, fixed, solved, wall_faces, nu, start_speed) -> Rey
 
     if len(set(fixed.values())) != 1:
         return None
-    wall_points = set(int(v) for f in wall_faces for v in f)
+    wall_points = {int(v) for f in wall_faces for v in f}
     touching = set()
     for f, n in zip(surface.faces, surface.patch):
         if kinds[n] not in ("wall", "empty"):
@@ -1100,7 +1602,8 @@ def _within(x: float | None, lo: float, hi: float) -> bool:
     return lo - tol <= x <= hi + tol
 
 
-def _buoyancy_alone(case: Path, config, run, temperatures) -> bool:
+def _buoyancy_alone(case: Path, config, run, temperatures,
+                    inputs: bool = False) -> bool:
     from courant.spec.as_run import AsRun
 
     t_cold, t_hot = (float(t) for t in temperatures)
@@ -1113,7 +1616,7 @@ def _buoyancy_alone(case: Path, config, run, temperatures) -> bool:
     if got is None:
         return False
     roots, meshes, groups = got
-    budget = _Budget()
+    budget = _Budget(whole=inputs)              # VER-47: read as written
     if _driven_otherwise(case, roots, config, run.log_text) or \
             _radiates(case, roots, run.log_text, budget):
         return False
@@ -1149,7 +1652,134 @@ def _buoyancy_alone(case: Path, config, run, temperatures) -> bool:
             continue                            # adiabatic
         if kind != "fixedValue" or not _within(value, t_cold, t_hot):
             return False                        # a heater the bound does not count
+    if inputs:                                  # VER-47: the pressure's flux, and nothing fed
+        return _wall_pressure_holds_flux(case, roots, meshes, groups, start, kinds, budget) \
+            and not _fed(case, roots, start, run.log_text, budget)
     return True
 
 
-__all__ = ["Reynolds", "buoyancy_alone", "reynolds_number"]
+# ------------------------------------------------------------- a turbulent inflow (VER-42, 18 Dec)
+#: TRD VER-42 as amended 18 Dec 2026 (T-LAMINAR-RM45, under `--checks next` behind
+#: `physics.laminar_unstable.inflow`): v2406's velocity inflow conditions that feed turbulence
+#: into the flow every time step. `turbulentInlet` (turbulentInletFvPatchField.C, updateCoeffs:
+#: once per time index the patch value is relaxed toward ``referenceField + c (R - 0.5)
+#: fluctuationScale |referenceField|``, R pseudo-random in [0, 1]) feeds it only where both its
+#: `fluctuationScale` and its `referenceField` are nonzero; the synthetic-eddy and digital-filter
+#: inlets (turbulentDFSEMInletFvPatchVectorField.H, turbulentDigitalFilterInletFvPatchField.H,
+#: their `TypeName`s) exist to make a turbulent inflow. Every v2406 tutorial that writes one of
+#: the three runs an LES model (RM-45 part A's box, 18 Dec 2026: 11 of 11 `0/U` files).
+_TURBULENT_INLET = "turbulentInlet"
+_SYNTHETIC_INFLOW = frozenset({"turbulentDFSEMInlet", "turbulentDigitalFilterInlet"})
+_INFLOW_MACROS = _U_MACROS + ("fluctuationScale", "referenceField")
+
+
+def _inflow_condition(body: str, resolve) -> tuple[str, tuple | None]:
+    """(a velocity condition's type, for a `turbulentInlet` its fluctuation scale and reference
+    velocity where both are read and nonzero, else None). Never None itself: every type is read,
+    so the patches' conditions are read whole or not at all (`_boundary`)."""
+    from courant.spec import deck
+
+    kind = (deck.entry(body, "type") or "").strip()
+    if kind != _TURBULENT_INLET:
+        return kind, None
+    scale = _vector(resolve(deck.entry(body, "fluctuationScale")))
+    ref = _uniform_vector(resolve(deck.entry(body, "referenceField")))
+    if scale is None or ref is None or not any(scale) or not any(ref):
+        return kind, None
+    return kind, (scale, ref)
+
+
+def _inflow_words(kind: str, read: tuple | None) -> str | None:
+    """What one inflow condition feeds the flow, in fixed words and numbers (no name the case
+    wrote), or None where it feeds no turbulence that is read."""
+    if kind in _SYNTHETIC_INFLOW:
+        return f"{kind}, a synthetic turbulent inflow"
+    if kind != _TURBULENT_INLET or read is None:
+        return None
+    scale, ref = read
+    speed = math.sqrt(sum(x * x for x in ref))
+    shown = " ".join(f"{x:g}" for x in scale)
+    return (f"turbulentInlet, which adds a pseudo-random part scaled by ({shown}) of its "
+            f"reference speed, {speed:.3g} m/s, every time step")
+
+
+def turbulent_inflow(case_dir: str | Path | None, config, run) -> str | None:
+    """TRD VER-42 as amended 18 Dec 2026: what feeds the run's inflow turbulence, as the solver
+    read it, in words; None where nothing is read to. Read only on a run whose log says the
+    solver built no turbulence model: `Selecting turbulence model type laminar` and no `Selecting
+    RAS|LES ... model` line (`Run.selected_type`, `Run.selected_model`, the as-run reading of the
+    regime that ran). A case file saying `laminar` is not enough: v2406's PDRFoam builds a
+    `compressible::RASModel` directly (createFields.H), whose `New` reads the `RAS` dictionary
+    and never `simulationType`, so its log selects a RAS model whatever the file says. The
+    velocity conditions are `<start>/U`'s in every root the solver read (`_boundary`, the
+    Reynolds reading's own), each patch's as v2406 finds its block: a parallel run's ranks, never
+    the case reader's top-level `0/U` (`_names_an_inflow`). Never raises: anything not read gives
+    None."""
+    if not case_dir or config is None or run is None:
+        return None
+    try:
+        return _turbulent_inflow(Path(case_dir), config, run)
+    except Exception:  # noqa: BLE001 - a reader limit reads nothing, never a traceback
+        return None
+
+
+#: One of the three inflow types (`_TURBULENT_INLET`, `_SYNTHETIC_INFLOW`), as a whole word.
+_INFLOW_WORD = re.compile(
+    r"\b(?:" + "|".join(sorted(_SYNTHETIC_INFLOW | {_TURBULENT_INLET})) + r")\b")
+
+
+def _names_an_inflow(case: Path, run, start: str, *, pair) -> bool:
+    """Whether `<start>/U`, in any root the solver read (`_solver_roots`), names one of the inflow
+    types (`_INFLOW_WORD`) outside a comment. Read through a `_Budget` of its own (each file sized
+    before it is opened and noted for the manifest, VER-14); no mesh is read. False where the
+    roots are not named, a root has no such time, or a file is not read."""
+    from courant.spec.as_run import _same_time, _times
+
+    named = _solver_roots(case, run, start, pair=pair)
+    if named is None:
+        return False
+    _, roots = named
+    t = float(start)
+    budget = _Budget()
+    for root in roots:
+        directory = next((d for d in _times(root) if _same_time(float(d), t)), None)
+        if directory is None:
+            continue
+        text = budget.read(case, (root / directory / "U").relative_to(case).as_posix())
+        if text is not None and _INFLOW_WORD.search(text):
+            return True
+    return False
+
+
+def _turbulent_inflow(case: Path, config, run) -> str | None:
+    from courant.spec.as_run import AsRun
+
+    if run.selected_type != "laminar" or run.selected_model is not None:
+        return None                             # the solver built a turbulence model, or unsaid
+    pair = getattr(config, "pair", None)
+    start, _ = AsRun(case, run, pair=pair).start
+    if start is None:
+        return None
+    # A first look before any mesh is read, in the files the solver read and not the case
+    # reader's top-level `0/` (a parallel run reads its ranks' `<start>/U`, and `restore0Dir
+    # -processor` leaves no top-level `0/`; the review of 1ac5177c): `<start>/U` in every root,
+    # each sized and charged to a budget of its own, its comments stripped, for one of the three
+    # type words. A type set any other way (a `$` macro, an `#include`) is one `_boundary` does
+    # not read either, so this look misses nothing that reading would find.
+    if not _names_an_inflow(case, run, start, pair=pair):
+        return None
+    got = _roots_and_meshes(case, run, start, pair=pair)
+    if got is None:
+        return None
+    roots, meshes, groups = got
+    velocity = _boundary(case, roots, meshes, groups, start, "U", _inflow_condition,
+                         _INFLOW_MACROS, _Budget())
+    if velocity is None:
+        return None
+    said = [w for w in (_inflow_words(kind, read) for kind, read in velocity[0].values())
+            if w is not None]
+    return "; ".join(dict.fromkeys(said)) or None
+
+
+__all__ = ["Reynolds", "ThermoLaw", "buoyancy_alone", "reynolds_number", "thermo_law",
+           "turbulent_inflow"]

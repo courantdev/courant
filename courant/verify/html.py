@@ -13,7 +13,7 @@ import math
 from html import escape
 from typing import cast
 
-from courant.verify import about
+from courant.verify import about, credibility
 from courant.verify.coverage import lines as coverage_lines
 from courant.verify.render import _share
 from courant.verify.verdict2 import AnyVerdict, VerdictV2
@@ -177,9 +177,8 @@ def _series_from_inputs(inputs) -> tuple[dict, dict, dict, int | None, str | Non
     from courant.case.config import CaseConfig
     from courant.events.core import EventKind, ResidualPayload
     from courant.verify.pipeline import parser_for
-    from courant.watcher.exitcode import verdict_exit_code
 
-    code = verdict_exit_code(inputs.log_text, inputs.exit_code, inputs.checks)   # the verdict's
+    code = inputs.exit_code_read()                      # the verdict's
     # The verdict's own parser settings (`pipeline.parser_for`, one place): the chart shows the
     # series the verdict read.
     config = CaseConfig.from_view(inputs.config_view, read_here=inputs.source == "case_dir")
@@ -205,7 +204,7 @@ def _series_from_inputs(inputs) -> tuple[dict, dict, dict, int | None, str | Non
         # configuration and solver, so the chart's stop and binding monitor are the block's.
         conv = assess_case(inputs.case_dir, log_text=inputs.log_text, events=events,
                            config=config, solver=inputs.solver_hint, exit_code=code,
-                           checks=inputs.checks)
+                           checks=inputs.checks, log_cut=inputs.log_cut)
         binding = conv.data.get("binding_monitor")
         stop = conv.data.get("converged_at_step")
         rows = conv.data.get("monitors") or {}
@@ -243,6 +242,10 @@ def verdict_sections(v: AnyVerdict, inputs=None, *, level: int = 2) -> list[str]
                f'<b>{escape(v.grade or "—")}</b>'
                + (f' · basis <span class="mono">{escape(v.basis)}</span>' if v2 else "")
                + "</div>")
+    if v.tool.log_read_limit is not None:       # GATE-10 as amended 19 Dec 2026: never the default's
+        from courant.verify.sentences import read_with_limit
+
+        out.append(f'<p class="meta">{escape(read_with_limit(v.tool.log_read_limit))}</p>')
     accepted = v.verdict in ("TRUSTWORTHY", "accept")
     head = "Notes" if accepted else "Why"
     out.append(f"<{h}>{head}</{h}>")
@@ -269,6 +272,19 @@ def verdict_sections(v: AnyVerdict, inputs=None, *, level: int = 2) -> list[str]
         out.append(f'<div class="card">{escape(said[0])}'
                    + ("<ul>" + "".join(f"<li>{escape(s)}</li>" for s in said[1:]) + "</ul>"
                       if said[1:] else "") + "</div>")
+
+    cred = getattr(v, "credibility", None)       # TRD REP-9: absent from a default verdict
+    if cred is not None:
+        out.append(f"<{h}>{escape(credibility.HEADING)}</{h}>")
+        out.append(f'<div class="card">{escape(credibility.count(cred))}'
+                   + (f"<br><b>{escape(cred.placard)}</b>" if cred.placard else "")
+                   + f'<div class="cap">{escape(credibility.MAPPING)}</div></div>')
+        out.append(_table(credibility.TABLE_LABEL,
+                          ("Standard", "Item", "Measured by Courant", "Evidence", "Note"),
+                          [f"<tr><td>{escape(r.standard)}</td><td>{escape(r.item)}</td>"
+                           f"<td>{escape(r.status)}</td>"
+                           f"<td class=\"mono\">{escape(', '.join(r.evidence) or '—')}</td>"
+                           f"<td>{escape(r.note)}</td></tr>" for r in cred.rows]))
 
     res, co, mon, stop = ({}, {}, {}, None)
     if inputs is not None:

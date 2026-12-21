@@ -1,0 +1,80 @@
+{
+ "cap_s": 900,
+ "case": "ras_cavity",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2312-ras-cavity--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2312/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/pisoFoam/RAS/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.5 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && topoSet > log.topoSet 2>&1 && pisoFoam > log.pisoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-18T02:10:55+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "614b6a71ed2d021b48024538777d3ba6588040a8221a4409ee3b11803c4194fb",
+  "log.blockMesh.gz": "db39ab993236c6bdea080d0f8fe25c92ef27f6557a92e5a9509bb8d6f6819db2",
+  "log.pisoFoam.gz": "de66a01b837e2183f83d61675f249051f45f87bc89811d12153bfc07f630fbd9",
+  "log.topoSet.gz": "125348f40d296b07ea55706c88f8353cc1e8ab93d1722f8a96c199d119ce6276"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "fc4f6b5632f2824c41047e52fde0904d25e439bb517943d67e53af14382effe6",
+  "commit": "ed016ede2fd1d3b4b72a61fc3e057e5c93379612",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "id": "sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "22.04"
+  },
+  "lock_name": "openfoam-esi-2312",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2312",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "topoSet"
+ ],
+ "run": "ras_cavity__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "pisoFoam",
+ "solver_version": "v2312",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 2.6,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/pisoFoam/RAS/cavity",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2312"
+}

@@ -32,6 +32,12 @@ NO_TIME_MARKERS = ("The log's residuals carry no time step: no 'Time =' line was
 #: or a run stopped from outside: none of them is evidence that the solver failed.
 TRUNCATED_LOG = ("The log stops before the solver's End and shows no fatal error or crash "
                  "signal, so whether the run finished, failed or is still running cannot be told.")
+#: GATE-10 as amended 18 Dec 2026 (T-BIG-PARALLEL-READ): VER-5.16's second code,
+#: `log_over_limit`, in place of `TRUNCATED_LOG` on a log longer than the most Courant reads of one
+#: log (`ingest.LOG_READ_LIMIT`). Courant stopped reading, not the run: whether the run stopped is
+#: not known. Courant's own bound, so GATE-4's `courant`. It marks the code (`SECOND_CODE`).
+LOG_OVER_LIMIT = ("The log is longer than the most Courant reads of one log, so its end was not "
+                  "read: whether the run finished, failed or is still running is not judged.")
 
 #: TRD VER-20: a multi-region log, ESI's CHT solvers (`Solving for fluid region <name>` headers)
 #: or OpenFOAM.org's foamMultiRun (each time-loop line behind a prefix naming its region).
@@ -104,6 +110,14 @@ MESH_REGIONS_PARTIAL = ("Mesh quality was read from the checkMesh logs of some r
                         "(log.checkMesh.<region>): the other regions' meshes were not checked.")
 MULTI_REGION_COUPLED = ("Residuals solved after 'Solving energy coupled regions' were not judged: "
                         "the log does not say which region each belongs to.")
+#: TRD VER-44 (`log.regions.coupled`, by default from 1.1.0): the coupled solve's energy line
+#: judged, and the lines after it left unstored, each said apart (the review of T-CHT-COUPLED,
+#: minor 2), so the energy line is never said to be unjudged.
+MULTI_REGION_COUPLED_JUDGED = ("The energy residual solved after 'Solving energy coupled regions' "
+                               "was judged as one matrix over the coupled regions.")
+MULTI_REGION_COUPLED_REST = ("The other residuals solved after 'Solving energy coupled regions' "
+                             "were not judged: the log does not say which region each belongs "
+                             "to.")
 #: Under the default an OpenFOAM.org foamMultiRun log is read as v0.5.0 read it, which reads no
 #: line behind its prefix: no `Time =` line, so no numbered step (VER-5.15), and no region. The
 #: sentence names neither the fork nor the solver (ARC-14: the decision code names none).
@@ -119,9 +133,95 @@ MULTI_REGION_PREFIX_UNREAD = ("This is a multi-region log that writes each line 
 ENDED_SHORT = ("The run ended at t = {reached} ({log}), {where} its endTime {end}: whether it was "
                "meant to stop there was not checked against what ran.")
 
+# ---------------------------------------------------------------- VER-39: the reason, named
+#: TRD VER-39 (`say.why`, by default from 1.1.0): the fact behind a rule's fixed sentence, said
+#: beside it where the case holds it. Words only: no verdict moves. Each is the run's (cause
+#: `run`): what the run wrote, set or ran, which a re-run changes.
+#:
+#: VER-5.16: how far a log whose end is unknown got (`as_run.how_far`, which does not ask that
+#: the run ended): its last time step against the case's endTime, and the last ExecutionTime it
+#: printed.
+TRUNCATED_AT = ("How far the log got: its last time step is t = {last} ({log}), {against}, and "
+                "the last ExecutionTime it printed is {clock} s.")
+TRUNCATED_AT_NO_CLOCK = ("How far the log got: its last time step is t = {last} ({log}), "
+                         "{against}, and it printed no ExecutionTime.")
+#: VER-5.5: the case turns the solves' residual lines off (`_foam_reader.debug_switch`). A solve
+#: prints when `solverControls.getOrDefault<int>("log", solverPerformance::debug)` is not 0
+#: (fvMatrixSolve.C), and every shipped chemFoam tutorial sets the switch to 0 (5 of 5).
+#: It and `CLOUD_ONLY` state the verdict only as the run's own (without a specification): a
+#: nonconformant specification turns VER-5.5 into a VER-5.7 reject (`policy.apply_conformance`),
+#: and the line stands beside that reject (T-SAY-WHY review).
+SOLVER_PERFORMANCE_OFF = ("system/controlDict sets SolverPerformance 0 under DebugSwitches, which "
+                          "turns off the residual line of every solve whose fvSolution entry "
+                          "sets no log level of its own, so the log holds no residual history to "
+                          "judge: without a task specification the run is insufficient however "
+                          "it ran.")
+#: VER-5.5: a solver that solves no field equation of its own and advances a library's cloud
+#: (`solvers.advances_only`). PLAN 16 Dec 2026 section 5, S's decision 3: insufficient by design.
+CLOUD_ONLY = ("{solver} solves no field equation of its own: it advances {calls}, so its log "
+              "holds no residual history, and without a task specification the run is "
+              "insufficient by design. Finite numbers at its end are no evidence that it is "
+              "valid; Courant judges such a run only against a task specification (courant "
+              "verify <case> --spec <spec.json>), which can reject a value set otherwise than "
+              "asked and never accepts it.")
+#: VER-5.1: the log judged holds no solver output, and the case's controlDict names an
+#: application that did not write it (`_foam_reader.application`, `solvers.exec_lines`).
+NO_APPLICATION_OUTPUT = ("system/controlDict names the application {application}, and no output "
+                         "of it was judged: {found}.")
+#: VER-5.3/5.4: the run reached its endTime (`as_run.end_against`) with its own residualControl,
+#: the one its solver stops on, not met at its last iteration (`convergence.control_unmet`).
+END_UNMET = ("The run reached its endTime {end} ({log}) with its own residualControl ({loop}) "
+             "not met at its last iteration: {unmet}.")
+
+_AGAINST = {"before": "short of its endTime {end}", "reached": "at its endTime {end}",
+            "past": "past its endTime {end}"}
+
+
+def truncated_at(last: float, where: str | None, end: float | None, clock: float | None,
+                 log: str) -> str:
+    """VER-5.16's line (`TRUNCATED_AT`): `where` is `as_run.how_far`'s ("before", "reached",
+    "past", or None when no endTime was read)."""
+    from courant.spec.as_run import _fmt
+
+    against = (_AGAINST[where].format(end=_fmt(end)) if where is not None and end is not None
+               else "its endTime not read")
+    if clock is None:
+        return TRUNCATED_AT_NO_CLOCK.format(last=_fmt(last), log=log, against=against)
+    return TRUNCATED_AT.format(last=_fmt(last), log=log, against=against, clock=f"{clock:g}")
+
+
+def cloud_only(solver: str, calls) -> str:
+    """VER-5.5's line for a solver that only advances a cloud (`CLOUD_ONLY`)."""
+    return CLOUD_ONLY.format(solver=solver, calls=_and(list(calls)))
+
+
+def no_application_output(application: str, log: str, program: str | None, utilities) -> str:
+    """VER-5.1's line (`NO_APPLICATION_OUTPUT`): the program that wrote the log judged (its last
+    Exec line's, None for none) and the case's utility logs other than it, by name."""
+    found = (f"the log judged, {log}, was written by {program}" if program
+             else f"the log judged, {log}, names no program on an Exec line")
+    if utilities:
+        found += f"; the case's utility logs: {', '.join(utilities)}"
+    return NO_APPLICATION_OUTPUT.format(application=application, found=found)
+
+
+def end_unmet(end: float, log: str, loop: str, unmet) -> str:
+    """VER-5.3/5.4's line (`END_UNMET`): `unmet` is `convergence.control_unmet`'s (field,
+    residual, tolerance), in the log's order."""
+    from courant.spec.as_run import _fmt
+
+    said = "; ".join(f"{name} {residual:.3g} against {tol:g}" for name, residual, tol in unmet)
+    return END_UNMET.format(end=_fmt(end), log=log, loop=loop, unmet=said)
+
+#: TRD VER-40 (`run.stop_reason`, behind --checks next): the end condition that stopped the run,
+#: and whether the case's own declared stopping criteria were met, on every verdict with a log.
+#: Filled by `courant.spec.stop_reason.sentence` alone (one reading, one sentence; VER-39's
+#: sentences call it). The run's own record, so GATE-4's `run`.
+STOPPED = "Why the run stopped ({log}): {how}; {criteria}."
+
 #: Order in which fixed sentences appear, before per-check sentences.
-ORDER = (NO_OUTPUT, UNRECOGNISED_LOG, TRUNCATED_LOG, NO_RESIDUALS, NO_TIME_MARKERS, NO_CONFIG,
-         NO_MESH, MESH_PARTIAL, NO_FIELDS, DISCRETISATION, VALIDATION)
+ORDER = (NO_OUTPUT, UNRECOGNISED_LOG, TRUNCATED_LOG, LOG_OVER_LIMIT, NO_RESIDUALS,
+         NO_TIME_MARKERS, NO_CONFIG, NO_MESH, MESH_PARTIAL, NO_FIELDS, DISCRETISATION, VALIDATION)
 
 # ---------------------------------------------------------------- VER-7b: which fields were judged
 def fields_unread(time: str, names) -> str:
@@ -174,7 +274,8 @@ def region_files_unread(names) -> str:
 
 
 def flow_prescribed(why: str) -> str:
-    """Behind `reader.rm40_gaps` (TRD VER-30): a run whose flow is prescribed
+    """Under `reader.prescribed_flow` (TRD VER-30, by default from 1.1.0): a run whose flow is
+    prescribed
     (`reading.prescribed_flow`, which gives `why`: the switch and the solver's line) and whose
     log holds no residual history, as such a run's does not."""
     return (f"The flow is prescribed ({why}): no momentum or pressure residual was owed, and "
@@ -483,6 +584,40 @@ def logs_passed_over(names) -> str:
             "the verdict.")
 
 
+#: GATE-10 as amended 18 Dec 2026 (T-BIG-PARALLEL-READ): the line that names a log cut at the
+#: limit (`log_cut`), on every verdict of a cut log whatever its rule. Courant's bound: `courant`.
+LOG_CUT = ("{name} holds more than {limit} characters, the most Courant reads of one log; its "
+           "first {lines} lines were read and the rest was not, so the run after them is not "
+           "judged, its end is not read and it is not accepted on this log.")
+#: GATE-10 as amended 19 Dec 2026 (T-LOG-LIMIT): `LOG_CUT` for a log read with
+#: `--log-read-limit`, whose limit is the one it was read with, not the most Courant reads.
+LOG_CUT_RAISED = ("{name} holds more than {limit} characters, the limit it was read with "
+                  "(--log-read-limit); its first {lines} lines were read and the rest was not, so "
+                  "the run after them is not judged, its end is not read and it is not accepted "
+                  "on this log.")
+
+
+def read_with_limit(limit: int) -> str:
+    """GATE-10 as amended 19 Dec 2026 (T-LOG-LIMIT): the line a verdict read with
+    `--log-read-limit` carries in every report (text, Markdown, HTML), from
+    `ToolInfo.log_read_limit`, so it is never taken for the default's. A report's line, not a
+    not-checked line, so it carries no GATE-4 cause."""
+    from courant.verify.ingest import LOG_READ_LIMIT
+
+    return (f"Read with --log-read-limit: at most {limit:,} characters of the log, where the "
+            f"default reads {LOG_READ_LIMIT:,}; this is not the default's verdict.")
+
+
+def log_cut(name: str, limit: int, lines: int) -> str:
+    """GATE-10 as amended 18 Dec 2026 (T-BIG-PARALLEL-READ): a log longer than the most a verdict
+    reads (`ingest.LOG_READ_LIMIT`), judged on its first `lines` lines (`LOG_CUT`); read with a
+    raised limit (`--log-read-limit`), the limit it was read with (`LOG_CUT_RAISED`)."""
+    from courant.verify.ingest import LOG_READ_LIMIT
+
+    template = LOG_CUT_RAISED if limit > LOG_READ_LIMIT else LOG_CUT
+    return template.format(name=name, limit=f"{limit:,}", lines=f"{lines:,}")
+
+
 def log_section(name: str, programs, solver: str, line: int) -> str:
     """TRD VER-24 (`log.by_content`): a log written by several applications, judged on the
     solver's section alone."""
@@ -503,9 +638,10 @@ SPEC_VOID = ("Conformance to the task specification was not assessed: the specif
 # ---------------------------------------------------------------- GATE-4: insufficient, closed
 #: The cause tags (GATE-4): what a reader must change for the verdict to move. `run` the run's own
 #: output, `spec` the task specification, `fork` the solver fork or version (RRD RM-22 counts them).
-#: `courant`, on a not-checked sentence only: what this release of Courant does not read, which
-#: `--checks next` or a later release may (`VISCOSITY_NONE`, `PRESSURE_P_RGH`); no insufficient
-#: code carries it.
+#: `courant`: what this release of Courant does not read, which `--checks next` or a later release
+#: may (`VISCOSITY_NONE`, `PRESSURE_P_RGH`). One insufficient code carries it, `log_over_limit`
+#: (GATE-4 as amended 18 Dec 2026, T-BIG-PARALLEL-READ's review): the part of a log past the most
+#: Courant reads of one log, which only Courant's own bound left unread.
 CAUSES = ("run", "spec", "fork", "courant")
 
 #: VER-5.1's `unrecognised_log` (TRD ADP-3), the line that says why, beside `UNRECOGNISED_LOG`:
@@ -544,6 +680,13 @@ TIME_SCHEME_UNREADABLE = ("The time scheme could not be read, so the run cannot 
 READING_INCOMPLETE = ("Courant's reading of this run is incomplete, so it cannot be accepted on "
                       "what was read.")
 READING_NOT_READ = "Not read, so the run is not accepted: {missing}."
+#: CONV-15 (`settled.*`, behind --checks next; T-SETTLED): VER-5.17's second code,
+#: `answer_unsettled`. Every sample was read; the answer the run monitored did not settle by a
+#: criterion switched on. The line that names each criterion and monitor is `ANSWER_NOT_SETTLED`,
+#: which marks the code (`SECOND_CODE`).
+ANSWER_UNSETTLED = ("The answer this run monitored is not shown settled, so the run cannot be "
+                    "accepted yet.")
+ANSWER_NOT_SETTLED = "Not settled, so the run is not accepted: {held}."
 #: VER-5.18 (`version.unread`, behind --checks next; P-BANNER-DEPTH): the fork or the version
 #: could not be read, so the run cannot be placed inside the set the error rates were measured on.
 #: The not-checked line ADP-1 adds says what was read and why the rest was not.
@@ -656,7 +799,7 @@ def input_unread_in(rule: str, not_assessed) -> str | None:
 
 
 # ---------------------------------------------------------------- VER-29: the limits the gate hits
-#: TRD VER-29 (`say.limits`; docs/specs/release-1.0.0.md R-IN-8, D6): a limit the gate hits is
+#: TRD VER-29 (`say.limits`; the 1.0.0 release spec R-IN-8, D6): a limit the gate hits is
 #: printed with the limit, never silent. The mesh bounds are cost bounds of Courant's
 #: (`courant.case.mesh.POLYMESH_MAX_FACES`, `POLYMESH_MAX_BYTES`), so their cause is `courant`:
 #: what this release does not read. A mesh above them is not read for its metrics. The main field
@@ -718,9 +861,67 @@ def check_off_on_pair(advisory, read: str) -> str:
                                  measured=forks.measured_label())
 
 
+def duplicate_entry_set_aside(n: int) -> str:
+    """TRD VER-38 (b): the item `policy.apply_noaccept` names for the stacks a "Duplicate entry"
+    warning printed (`LogParser.duplicate_entry_traces`)."""
+    return (f"the stack trace{'s' if n != 1 else ''} printed after OpenFOAM's \"Duplicate entry "
+            f"... in runtime table\" warning ({n}), read as no crash by a reader correction not "
+            "yet measured (VER-38)")
+
+
+#: APL-17 as amended 18 Dec 2026 (`fa.equations`, behind next): the area Courant number of a
+#: finite-area-only solver, computed from the case (`courant.case.area_courant`) over the largest
+#: step the run records (`area_courant.run_step`), and judged against the stability limit of 1
+#: because the solver reads no adjustTimeStep (`courant_limit(fixed_step=True)`).
+AREA_COURANT_COMPUTED = (
+    "The area Courant number was computed from the case: largest {largest} over {steps} steps "
+    "of {step} ({step_source}, the largest step the run records), CourantNo.H's number on "
+    "{faces} area faces with the edge flux the solver builds from {source}; cfl.max judged it "
+    "against the stability limit of 1, because the solver reads no adjustTimeStep (the series "
+    "is computed, so it is not read as an initial field or a climb).")
+#: The same, where the number could not be computed: the reading check owes the time step.
+AREA_TIME_STEP_NOT_JUDGED = (
+    "The finite-area time step was not judged: the area Courant number could not be computed "
+    "from the case ({why}).")
+
+
+def area_courant_computed(*, largest: float, steps: int, step: float | None, step_source: str,
+                          faces: int, source: str) -> str:
+    """APL-17's line where the area Courant number was computed (`AREA_COURANT_COMPUTED`)."""
+    return AREA_COURANT_COMPUTED.format(largest=f"{largest:g}", steps=steps,
+                                        step=repr(float(step)) if step is not None else "no step",
+                                        step_source=step_source, faces=faces, source=source)
+
+
+def area_time_step_not_judged(why: str) -> str:
+    """APL-17's line where it was not (`AREA_TIME_STEP_NOT_JUDGED`)."""
+    return AREA_TIME_STEP_NOT_JUDGED.format(why=why)
+
+
 def reading_not_read(missing) -> str:
     """APL-7's line: what the reading check did not find (`reading.Reading.missing`)."""
     return READING_NOT_READ.format(missing="; ".join(missing))
+
+
+def answer_not_settled(held) -> str:
+    """CONV-15's line: each criterion that found the answer not settled
+    (`courant.converge.settled.held`)."""
+    return ANSWER_NOT_SETTLED.format(held="; ".join(held))
+
+
+def answer_unsettled_in(not_assessed) -> str | None:
+    """What `answer_not_settled` named, from a verdict's not-checked lines; None if none says it.
+    The value `insufficient.answer_unsettled` carries (GATE-4)."""
+    return _filled_in(ANSWER_NOT_SETTLED, not_assessed)
+
+
+def _filled_in(template: str, not_assessed) -> str | None:
+    """The value of a one-field template's first line among `not_assessed`, or None."""
+    head, tail = _FIELD.split(template)
+    for line in not_assessed:
+        if line.startswith(head) and line.endswith(tail) and len(line) > len(head) + len(tail):
+            return line[len(head):len(line) - len(tail)]
+    return None
 
 
 def reading_missing_in(not_assessed) -> str | None:
@@ -939,6 +1140,18 @@ INSUFFICIENT: dict[str, Insufficient] = {e.name: e for e in (
                  "the case dictionaries the verdict reads (system/, constant/, 0/)",
                  "case reader: each dictionary that exists, opened and parsed; one that could "
                  "not be is named (VER-27)"),
+    # CONV-15 (T-SETTLED, behind --checks next): VER-5.17's second code (`SECOND_CODE`).
+    Insufficient("answer_unsettled", "VER-5.17", ANSWER_UNSETTLED, "run",
+                 "the monitored quantities' series in postProcessing/ the convergence block read",
+                 "settling criteria, each its own switch: MSER-5, the trailing window's change, "
+                 "the autocorrelation tests, an Eca-Hoekstra iterative-error estimate against "
+                 "the monitor's own tolerance (CONV-15)"),
+    # GATE-10 (T-BIG-PARALLEL-READ): VER-5.16's second code (`SECOND_CODE`), a log longer than
+    # the most Courant reads of one log, whose end was not read.
+    Insufficient("log_over_limit", "VER-5.16", LOG_OVER_LIMIT, "courant",
+                 "solver log", "log reader: the log's length against the most Courant reads of "
+                 "one log (ingest.LOG_READ_LIMIT); read to the last whole line within it, and "
+                 "an End, or an exit code of 0, in what was read not taken for the run's end"),
 )}
 
 #: The rule that decided, to the code its reason carries. VER-5.1 gives `no_output`, and its
@@ -964,6 +1177,10 @@ BY_RULE: dict[str, Insufficient] = {
 #: version 1 document maps to it again, `verdict2.to_v2`): VER-5.1's `unrecognised_log` (ADP-3).
 SECOND_CODE: dict[str, tuple[Insufficient, str]] = {
     "VER-5.1": (INSUFFICIENT["unrecognised_log"], UNRECOGNISED_LOG),
+    # CONV-15 (behind --checks next): a line filled from the template marks it.
+    "VER-5.17": (INSUFFICIENT["answer_unsettled"], ANSWER_NOT_SETTLED),
+    # GATE-10 (T-BIG-PARALLEL-READ): a log cut at the limit, its first not-checked line.
+    "VER-5.16": (INSUFFICIENT["log_over_limit"], LOG_OVER_LIMIT),
 }
 
 #: The next actions 0.8.0's verdict writes for an insufficient code's rule
@@ -982,6 +1199,13 @@ NEXT_ACTION: dict[str, str] = {
                          "as no verdict is read from it."),
     "truncated_log": ("If the run is still going, verify it once it has finished; if it has "
                       "finished, verify its whole log."),
+    "log_over_limit": ("Courant read only the head of this log (see 'Not checked'), so the "
+                       "run's end was not judged: verify the one run again with courant verify "
+                       "--log-read-limit above the log's size and a --timeout to match (the "
+                       "reading takes minutes per GiB), on a machine with the memory for it "
+                       "(the verdict then states the limit it was read with; courant gate and "
+                       "--batch read with the default only), or check the end of the log by "
+                       "hand, or re-run the case writing less to its log."),
     "unread_version": ("Courant could not read which OpenFOAM fork and version solved this run "
                        "(see 'Not checked'): verify the solver log with the banner the solver "
                        "printed at its start, or review the result by hand."),
@@ -990,6 +1214,9 @@ NEXT_ACTION: dict[str, str] = {
                             "this case before using the result."),
     "collated_decomposition": ("Reconstruct the case (reconstructPar), or decompose it with one "
                                "processor<N>/ directory per rank, then re-verify."),
+    "answer_unsettled": ("The answer this run monitored had not settled (see 'Not checked'): run "
+                         "the case further, or tighten its residualControl, until each quantity "
+                         "named stops moving within its tolerance, then re-verify."),
     "dictionary_unread": ("Correct each dictionary 'Not checked' names until it can be opened "
                           "and parses, then re-verify."),
 }
@@ -1001,6 +1228,10 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     NO_OUTPUT: "run", NO_RESIDUALS: "run", NO_TIME_MARKERS: "run", TRUNCATED_LOG: "run",
     NO_CONFIG: "run", NO_MESH: "run", NO_FIELDS: "run",
     ENDED_SHORT: "spec",
+    # VER-39 (`say.why`): what the run wrote, set or ran, named beside its rule's sentence.
+    TRUNCATED_AT: "run", TRUNCATED_AT_NO_CLOCK: "run", SOLVER_PERFORMANCE_OFF: "run",
+    CLOUD_ONLY: "run", NO_APPLICATION_OUTPUT: "run", END_UNMET: "run",
+    STOPPED: "run",
     VISCOSITY_NONE: "courant", PRESSURE_P_RGH: "courant",
     MESH_PARTIAL: "run",
     DISCRETISATION: "run", NO_MONITORS: "run",
@@ -1008,12 +1239,19 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     UNRECOGNISED_LOG: "fork", UNSUPPORTED_VERSION: "fork", TIME_SCHEME_UNREADABLE: "fork",
     UNRECOGNISED_FORK: "fork", UNRECOGNISED_SHARE: "fork",
     READING_INCOMPLETE: "fork", READING_NOT_READ: "fork", UNREAD_VERSION: "fork",
+    # CONV-15: the run's own answer had not settled; every sample was read.
+    ANSWER_UNSETTLED: "run", ANSWER_NOT_SETTLED: "run",
     PRACTICE_UNMEASURED: "fork", PRACTICE_NOT_MEASURED: "fork",
     # VER-5.20, VER-5.21: what the run's case holds and Courant did not read.
     COLLATED_DECOMPOSITION: "run", COLLATED_NOT_READ: "run",
     DICTIONARY_UNREAD: "run", DICTIONARIES_NOT_READ: "run",
     # VER-29: Courant's cost bounds; a rule of practice off on this kind of case or this pair.
     MESH_OVER_FACES: "courant", MESH_OVER_BYTES: "courant",
+    # GATE-10 (T-BIG-PARALLEL-READ): a log longer than the most Courant reads of one log.
+    LOG_OVER_LIMIT: "courant", LOG_CUT: "courant", LOG_CUT_RAISED: "courant",
+    # APL-17 (`fa.equations`): the area Courant number Courant computed from the case, or could
+    # not compute (its reading's reach, as READING_NOT_READ).
+    AREA_COURANT_COMPUTED: "courant", AREA_TIME_STEP_NOT_JUDGED: "fork",
     CHECK_OFF_ZONE: "fork", CHECK_OFF_PAIR: "fork",
     # VER-31: the starting-field bound off, or not read (Courant's); set aside by the run's setup.
     INITIAL_FIELD_OFF: "courant", INITIAL_FIELD_NOT_READ: "courant",
@@ -1033,6 +1271,7 @@ NOT_CHECKED_CAUSE: dict[str, str] = {
     MULTI_REGION_KEYED_THERMO_PART: "run", MULTI_REGION_KEYED_COURANT_THERMO_PART: "run",
     MESH_REGIONS_PARTIAL: "run",
     MULTI_REGION_COUPLED: "run", MULTI_REGION_PREFIX_UNREAD: "fork",
+    MULTI_REGION_COUPLED_JUDGED: "run", MULTI_REGION_COUPLED_REST: "run",
     # What the gate does not sum, on a mesh that moves or a non-conformal interface: Courant's.
     SLIDING_INTERFACE: "courant", NONCONFORMAL_INTERFACE: "courant", MOVING_MESH: "courant",
     MESH_MOTION_UNREAD: "courant",
@@ -1078,7 +1317,8 @@ def insufficient_for(rule: str, not_assessed=()) -> Insufficient:
     second code (`SECOND_CODE`) where the verdict's not-checked lines (`not_assessed`) hold its
     marking line, else the rule's code. A rule outside the table is a bug, never a new code."""
     second = SECOND_CODE.get(rule)
-    if second is not None and second[1] in not_assessed:
+    if second is not None and (second[1] in not_assessed if not _FIELD.search(second[1])
+                               else _filled_in(second[1], not_assessed) is not None):
         return second[0]
     try:
         return BY_RULE[rule]

@@ -35,8 +35,9 @@ no log, mesh or field file, to send instead of the cases ([Quickstart](QUICKSTAR
 
 ## A bug or a question
 
-Open an issue at https://github.com/courantdev/courant/issues. Courant never sends anything by
-itself: what you send is what you attach.
+Open an issue at https://github.com/courantdev/courant/issues. Apart from usage counts (off with
+`COURANT_TELEMETRY=0`, [NETWORK.md](NETWORK.md)), Courant sends nothing of yours by itself: what
+you send is what you attach.
 
 ## A security problem
 
@@ -49,5 +50,6 @@ whose signature check can be bypassed all count
 
 ## Paid help
 
-Paid help on your own cases: write to hello@courant.dev. Courant itself has no account, no
-checkout and no telemetry, and the gate is the same whoever runs it.
+Paid help on your own cases: write to hello@courant.dev. Courant itself has no account and no
+checkout; it sends only usage counts, off on request ([NETWORK.md](NETWORK.md)), and the gate is
+the same whoever runs it.

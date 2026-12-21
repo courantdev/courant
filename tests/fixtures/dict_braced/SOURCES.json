@@ -1,0 +1,29 @@
+{
+  "note": "The shipped system/fvSchemes of the 4 combustion tutorials whose fvSchemes foamlib 1.7.10 cannot parse (a braced block in a divSchemes value, multivariateSelection; research/notes/unseen-nonaccept-2026-12-16/PLAN.md section 2 fix 2), copied byte for byte from the ESI v2606 tutorial tree on the laptop (~/courant-data/esi-tutorials/v2606, the only shipped tutorial tree held locally). T-DICT-BRACED, TRD VER-34. T-BRACED-SOLVED (VER-34 amended 18 Dec 2026) adds the two Xi decks RM-45's braced set edits (XiFoam/RAS/moriyoshiHomogeneous, homogeneousMixture; XiDyMFoam/oscillatingCylinder, inhomogeneousMixture), each writing fu, a field v2406 XiFoam never looks up.",
+  "files": {
+    "smallPoolFire2D.fvSchemes": {
+      "source": "v2606/tutorials/combustion/fireFoam/LES/smallPoolFire2D/system/fvSchemes",
+      "sha256": "92709da060f1f1a3e635a1e71e1f34e1157d9ae60c7c61127070325d076f2ee9"
+    },
+    "groundAbsorption.fvSchemes": {
+      "source": "v2606/tutorials/combustion/rhoReactingFoam/groundAbsorption/system/fvSchemes",
+      "sha256": "4527ae0e9666b69a8c0222d77f92f434517abce9b54227c4357c568a1d0da9c1"
+    },
+    "pipeLattice.fvSchemes": {
+      "source": "v2606/tutorials/combustion/PDRFoam/pipeLattice/system/fvSchemes",
+      "sha256": "ec1fd5308ceee7ea5b7000df1f668ee3a1fbe1d9221d0c7d48ff01cd55e7d6f5"
+    },
+    "oppositeBurningPanels.fvSchemes": {
+      "source": "v2606/tutorials/combustion/fireFoam/LES/oppositeBurningPanels/system/fvSchemes",
+      "sha256": "b2b0e543db1b266aef7a38f7f9cebc972aa2980a29947e98e1c25abaa267bde2"
+    },
+    "moriyoshiHomogeneous.fvSchemes": {
+      "source": "v2606/tutorials/combustion/XiFoam/RAS/moriyoshiHomogeneous/system/fvSchemes",
+      "sha256": "3cb291bd3ab3e8c858c10aea0caef444ceaae46cd71b114bdae961c30ed33671"
+    },
+    "oscillatingCylinder.fvSchemes": {
+      "source": "v2606/tutorials/combustion/XiDyMFoam/oscillatingCylinder/system/fvSchemes",
+      "sha256": "b52968dd139771576e57945919237ad16c19b69085746c46364c44a457373511"
+    }
+  }
+}

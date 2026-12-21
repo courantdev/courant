@@ -156,6 +156,12 @@ def _pay(budgets: tuple[_Budget, ...], cost: int) -> bool:
 
 
 # ---------------------------------------------------------------- matching
+def is_literal(pattern: str) -> bool:
+    """Whether `pattern` has no regular-expression metacharacter, so the one name it matches in
+    full is its own text (`fullmatch` answers it by equality)."""
+    return not _METACHARS.intersection(pattern)
+
+
 def fullmatch(pattern: str, name: str) -> bool | None:
     """Whether `name` matches `pattern` in full, as `re.fullmatch(pattern, name)` says.
 
@@ -163,7 +169,7 @@ def fullmatch(pattern: str, name: str) -> bool | None:
     it). None when the answer is not given: a construct that needs backtracking, an automaton
     over `MAX_STATES`, or a match its budget cannot pay for.
     """
-    if not _METACHARS.intersection(pattern):
+    if is_literal(pattern):
         return pattern == name                           # a literal keyword: no automaton
     if not _BUDGETS.get():
         with budget(MATCH_STEPS):

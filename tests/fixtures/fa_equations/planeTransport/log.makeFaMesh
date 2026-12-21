@@ -1,0 +1,59 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : makeFaMesh
+Date   : Dec 18 2026
+Time   : 17:10:07
+Host   :
+PID    : 224
+I/O    : uncollated
+Case   :
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create polyMesh for time = 0
+
+Creating faMesh from definition: "system/finite-area/faMeshDefinition"
+Create areaMesh for polyMesh at time = 0
+----------------
+Mesh Information
+----------------
+  boundingBox: (0 0 0.01) (0.3 0.1 0.01)
+  Number of faces: 2400
+  Number of points: 2501
+  Number of edges: 4900
+  Number of internal edges: 4700
+  Number of boundary edges: 200
+----------------
+Patches
+----------------
+  patch 0 (size: 20) name: inlet1
+  patch 1 (size: 20) name: inlet2
+  patch 2 (size: 40) name: outlet
+  patch 3 (size: 120) name: bound
+----------------
+Used polyPatches: (4 5)
+
+Face area:
+    min = 1.25e-05 max = 1.25e-05
+Edge length (internal):
+    min = 0.0025 max = 0.005
+Edge length:
+    min = 0.0025 max = 0.005
+
+Write finite area mesh.
+
+
+End
+

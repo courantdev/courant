@@ -26,8 +26,9 @@ def from_run_inputs(inputs, options: Options = Options()) -> Convergence:
     from courant.watcher.exitcode import verdict_exit_code
     from courant.watcher.parser import LogParser
 
-    exit_code = verdict_exit_code(inputs.log_text, inputs.exit_code,
-                                  getattr(inputs, "checks", "default"))
+    exit_code = (inputs.exit_code_read() if hasattr(inputs, "exit_code_read") else
+                 verdict_exit_code(inputs.log_text, inputs.exit_code,
+                                   getattr(inputs, "checks", "default")))
     events = list(LogParser(run_id=inputs.run_id).parse_text(inputs.log_text, return_code=exit_code))
     config = None
     if inputs.config_view:
@@ -37,7 +38,7 @@ def from_run_inputs(inputs, options: Options = Options()) -> Convergence:
             config = None
     return assess_case(inputs.case_dir, log_text=inputs.log_text, events=events, config=config,
                        solver=inputs.solver_hint, options=options, read=inputs.inputs,
-                       exit_code=exit_code)
+                       exit_code=exit_code, log_cut=getattr(inputs, "log_cut", False))
 
 
 def convergence_path(path: str | Path, case_json: str | Path | None = None,

@@ -24,21 +24,21 @@
   "source /usr/lib/openfoam/openfoam2412/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/pisoFoam/RAS/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.5 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && topoSet > log.topoSet 2>&1 && pisoFoam > log.pisoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
  ],
  "cores": 2.0,
- "date": "2026-11-30T16:26:05+00:00",
+ "date": "2026-12-19T08:04:55+00:00",
  "expect_end": true,
  "fault": null,
  "files": {
-  "inputs.tar.gz": "fc3064679d7a5d4dd5e69ba1b3765ed56e2c03e324bbe300de8f2745e2bbf064",
-  "log.blockMesh.gz": "7a213b2a27f98566d92b8dc51290be6150b6d6bc32c7be44ca33a26954f58e1d",
-  "log.pisoFoam.gz": "3d603526b4e6edd9da01eb5f8d340c0454547c4d35b97ea20a3b5d501524311d",
-  "log.topoSet.gz": "6f88792efc885e3d75fd263a25bd06c53f9dcf254674449deae03be54a43d77a"
+  "inputs.tar.gz": "0e8155e429c4d561a0389869e7c119971063c49384858ce4106a61d52928b9ba",
+  "log.blockMesh.gz": "496d96b55754c8f929fbbae349060d9a9a26859e1cf677e39471e70c9dc51858",
+  "log.pisoFoam.gz": "834dfd4b4500737a8e06368146567465963bddfcebfd0c7aa13b9b45f88b4bd4",
+  "log.topoSet.gz": "787d922fb220fafe9ca554ae73c86506e6c5c45ced73ffd9fc6c8bd6fda6e046"
  },
  "fork": "esi",
  "generator": {
-  "cases_sha256": "44de0786eee7c3d44b8966c20c6869ebf1c98a14db8d0040fabee93b90662c5a",
-  "commit": "cac98a5fbcb66cec3bb62e1c060e9f5a264b3b08",
+  "cases_sha256": "b6ef66a9d216718542a10529860aab00d3c6e511c3c6af0ceec39bae1eed1b4d",
+  "commit": "a49f165604021d70702e4abf81ff19558ccd5175",
   "script": "scripts/fork_fixtures.py",
-  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+  "script_sha256": "1de08049ce44b05191ff582e9a4e93e0ed3f0273441d415a1e5d660bf69e1983"
  },
  "healthy": true,
  "image": {

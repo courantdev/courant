@@ -161,7 +161,8 @@ def extract(
     """Draft a specification from a task in words through the model door (SPEC-7).
 
     The task's text is sent to the provider the door chooses, named before it is contacted;
-    a call the door refuses contacts nothing. The draft is shown, hashed and marked extracted. Until a person confirms it
+    if the door refuses the call, this command opens no network connection of its own. The
+    draft is shown, hashed and marked extracted. Until a person confirms it
     (`courant spec confirm --by NAME`) it is not binding: a mismatch can only make a verdict
     insufficient, never reject. If no model may extract it, the exit code is 4 (SPEC-8: only a model
     measured by RRD RM-23).
@@ -184,9 +185,9 @@ def extract(
     chosen = door.eligible(task="spec-extract", data=data, model=model)
     if not chosen:
         why = door.why_not(task="spec-extract", data=data, model=model)
-        print(f"courant spec extract: no model may extract this specification: {why}. Nothing "
-              "was contacted. Write it by hand, or draft it from a reference case (courant spec "
-              "init).", file=sys.stderr)
+        print(f"courant spec extract: no model may extract this specification: {why}. This "
+              "command itself contacted nothing. Write it by hand, or draft it from a "
+              "reference case (courant spec init).", file=sys.stderr)
         raise typer.Exit(exits.UNREADABLE)
     print(f"courant spec extract: {contact_notice(chosen[0].provider)}; the task's text is sent",
           file=sys.stderr)

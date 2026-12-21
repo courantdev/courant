@@ -134,7 +134,12 @@ def test_the_fixed_sentences_carry_a_cause_tag():
     assert sentences.NOT_CHECKED_CAUSE[sentences.VISCOSITY_NONE] == "courant"
     assert sentences.NOT_CHECKED_CAUSE[sentences.PRESSURE_P_RGH] == "courant"
     assert "courant" in sentences.CAUSES
-    assert {e.cause for e in sentences.INSUFFICIENT.values()} <= {"run", "spec", "fork"}
+    # One insufficient code is Courant's own (GATE-4 as amended 18 Dec 2026, T-BIG-PARALLEL-READ's
+    # review): a log past the most Courant reads of one log. Every other is the run's, the
+    # specification's or the fork's.
+    assert sentences.INSUFFICIENT["log_over_limit"].cause == "courant"
+    assert {e.cause for e in sentences.INSUFFICIENT.values()
+            if e.name != "log_over_limit"} <= {"run", "spec", "fork"}
     assert (sentences.VISCOSITY_NONE, sentences.PRESSURE_P_RGH) == (NONE, P_RGH)
 
 

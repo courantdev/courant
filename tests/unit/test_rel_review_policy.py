@@ -12,12 +12,16 @@
 - policy-5: the tier 2 next action says no law that was checked is broken, not that no law is.
 
 The runs are the committed fork fixtures (`tests/fixtures/forks/`, T-FORK-FIX), the committed
-certification corpus and the committed real logs, a banner edited where a test says so.
+certification corpus and the committed real logs, a banner edited where a test says so. The tier 2
+ESI pair is the newest ESI pair in `forks.TIER_2` (v2306 since 1.1.0, which moved v2412 to tier 1);
+no fork fixture was run on it, so the v2412 fixtures are read as it, the version in their banners
+and dictionary headers rewritten (`_as_tier_2`).
 """
 
 from __future__ import annotations
 
 import gzip
+import re
 import shutil
 import tarfile
 from pathlib import Path
@@ -36,16 +40,43 @@ REAL = ROOT / "tests" / "fixtures" / "real_openfoam"
 #: What a utility wrote, not the solver: not the run's log.
 _UTILITIES = ("log.blockMesh.gz", "log.setFields.gz", "log.topoSet.gz")
 
+#: The ESI pair held here as tier 2 (read, not measured): the newest ESI pair in `forks.TIER_2`.
+TIER_2_ESI = max((p for p in forks.TIER_2 if p.fork == "esi"), key=lambda p: p.version)
+TIER_2 = f"esi-{TIER_2_ESI.version}"
+#: The fork fixtures read as `TIER_2` (no fixture was run on a tier 2 ESI pair).
+_STAND_IN = "esi-v2412"
+
+
+def _as_tier_2(case: Path) -> None:
+    """Every file of `case` (the stand-in's inputs and logs) with the stand-in's version, in a
+    log's banner and `Build` line, a dictionary's header and a fatal error's tag, rewritten to
+    `TIER_2_ESI`'s. Nothing else is touched (the build's date, 20241224, stays)."""
+    old = _STAND_IN.removeprefix("esi-v").encode()
+    new = TIER_2_ESI.version.removeprefix("v").encode()
+    for path in sorted(p for p in case.rglob("*") if p.is_file()):
+        data = path.read_bytes()
+        for a, b in ((b"Version:  v" + old, b"Version:  v" + new),
+                     (b"Version:  " + old, b"Version:  " + new),
+                     (b"OPENFOAM=" + old + b" version=" + old,
+                      b"OPENFOAM=" + new + b" version=" + new),
+                     (b"(openfoam-" + old + b")", b"(openfoam-" + new + b")")):
+            data = data.replace(a, b)
+        assert not re.search(rb"(?<!\d)" + old + rb"(?!\d)", data), path
+        path.write_bytes(data)
+
 
 def _unpacked(tmp_path: Path, version: str, run: str) -> tuple[Path, Path]:
-    """(the case directory, its solver log copied out alone) of a fork fixture."""
-    src = FIXTURES / version / run
+    """(the case directory, its solver log copied out alone) of a fork fixture; `TIER_2` is the
+    stand-in's fixture read as the tier 2 ESI pair."""
+    src = FIXTURES / (_STAND_IN if version == TIER_2 else version) / run
     case = tmp_path / "case" / version / run
     case.mkdir(parents=True)
     with tarfile.open(src / "inputs.tar.gz") as tar:
         tar.extractall(case, filter="data")
     for log in src.glob("log.*.gz"):
         (case / log.name[:-3]).write_bytes(gzip.decompress(log.read_bytes()))
+    if version == TIER_2:
+        _as_tier_2(case)
     [solver] = [p for p in src.glob("log.*.gz") if p.name not in _UTILITIES]
     alone = tmp_path / "alone" / version / run
     alone.mkdir(parents=True)
@@ -54,7 +85,7 @@ def _unpacked(tmp_path: Path, version: str, run: str) -> tuple[Path, Path]:
 
 
 # ---------------------------------------------------------------- policy-1: the fixtures
-@pytest.mark.parametrize("version", ["esi-v2412", "foundation-10"])
+@pytest.mark.parametrize("version", [TIER_2, "foundation-10"])
 @pytest.mark.parametrize("run, expected", [
     ("laminar_cavity__healthy", ("insufficient", "VER-5.10")),
     ("vof_dambreak__healthy", ("insufficient", "VER-5.10")),
@@ -75,7 +106,7 @@ def test_a_tier_2_log_alone_gets_its_case_directorys_verdict(tmp_path, version, 
 def test_the_rules_of_practice_that_found_something_are_named_and_do_not_decide(tmp_path):
     """On the log alone the rules of practice that found something are listed as advisories,
     each with why it did not decide (the pair is not measured), and cap nothing."""
-    _, log = _unpacked(tmp_path, "esi-v2412", "vof_dambreak__max_co_too_high")
+    _, log = _unpacked(tmp_path, TIER_2, "vof_dambreak__max_co_too_high")
     v = verify_path(log)
     assert (v.verdict, v.rule) == ("insufficient", "VER-5.10")
     found = {a.code for a in v.advisories}
@@ -88,15 +119,16 @@ def test_the_rules_of_practice_that_found_something_are_named_and_do_not_decide(
 
 def test_a_tier_2_log_with_its_case_sidecar_is_not_rejected_on_practice(tmp_path):
     """The `--case-json` route (and the MCP `case_json`, which reads it the same way): the
-    corpus's damBreak run held to too high a Courant limit, its banner read as v2412, was
-    rejected on cfl.climbing and cfl.max, both rules of practice; it is insufficient."""
+    corpus's damBreak run held to too high a Courant limit, its banner read as the tier 2 ESI pair
+    (v2306), was rejected on cfl.climbing and cfl.max, both rules of practice; it is insufficient."""
+    n = TIER_2_ESI.version.removeprefix("v")
     text = gzip.decompress((REAL / "interFoam_damBreak_max_co_10.log.gz").read_bytes()).decode()
     assert "Version:  2406" in text and "OPENFOAM=2406 version=2406" in text
-    text = text.replace("Version:  2406", "Version:  2412").replace(
-        "OPENFOAM=2406 version=2406", "OPENFOAM=2412 version=2412")
-    log = tmp_path / "damBreak_v2412.log"
+    text = text.replace("Version:  2406", f"Version:  {n}").replace(
+        "OPENFOAM=2406 version=2406", f"OPENFOAM={n} version={n}")
+    log = tmp_path / f"damBreak_{TIER_2_ESI.version}.log"
     log.write_text(text)
-    sidecar = tmp_path / "damBreak_v2412.case.json"
+    sidecar = tmp_path / f"damBreak_{TIER_2_ESI.version}.case.json"
     shutil.copy(REAL / "interFoam_damBreak_max_co_10.case.json", sidecar)
     v = verify_path(log, sidecar)
     assert v.run.tier == 2
@@ -115,8 +147,8 @@ def test_a_tier_1_log_alone_is_judged_as_before(tmp_path):
 
 def test_checks_080_judges_a_tier_2_log_alone_as_080_did(tmp_path):
     """`--checks 0.8.0` has no decision (`decide.applicability` is off), so the fix changes
-    nothing there: the v2412 blow-up's log alone is rejected as 0.8.0 rejected it."""
-    _, log = _unpacked(tmp_path, "esi-v2412", "laminar_cavity__cfl_blowup")
+    nothing there: the tier 2 blow-up's log alone is rejected as 0.8.0 rejected it."""
+    _, log = _unpacked(tmp_path, TIER_2, "laminar_cavity__cfl_blowup")
     v = verify_path(log, checks="0.8.0")
     assert (v.verdict, v.rule) == ("reject", "VER-5.3")
 
@@ -221,7 +253,7 @@ def test_the_fork_refusal_says_the_log_was_not_read(tmp_path):
 def test_the_tier_2_next_action_claims_only_the_laws_checked(tmp_path):
     """policy-5: the tier 2 answer says no law that was checked is broken; the not-checked list
     says what was not."""
-    case, _ = _unpacked(tmp_path, "esi-v2412", "laminar_cavity__healthy")
+    case, _ = _unpacked(tmp_path, TIER_2, "laminar_cavity__healthy")
     v = verify_path(case)
     assert v.reasons[0].code == "insufficient.unsupported_version"
     said = v.next_action
@@ -229,4 +261,4 @@ def test_the_tier_2_next_action_claims_only_the_laws_checked(tmp_path):
     assert "no law of a sound run that was checked is broken" in said
     assert "'Not checked'" in said
     assert said == codes.REGISTRY["insufficient.unsupported_version"].say(
-        read=forks.label("esi", "v2412"), measured=forks.measured_label(), conform="")
+        read=forks.label("esi", TIER_2_ESI.version), measured=forks.measured_label(), conform="")

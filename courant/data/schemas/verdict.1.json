@@ -591,6 +591,18 @@
      "default": null,
      "title": "Foamlib"
     },
+    "log_read_limit": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Log Read Limit"
+    },
     "name": {
      "default": "courant",
      "title": "Name",

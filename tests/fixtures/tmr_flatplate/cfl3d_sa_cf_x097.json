@@ -1,0 +1,64 @@
+{
+ "source": {
+  "page": "https://tmbwg.github.io/turbmodels/flatplate_sa.html",
+  "note": "NASA Langley Turbulence Modeling Resource, SA flat plate; turbmodels.larc.nasa.gov failed TLS host-name verification on 17 Dec 2026, so the files were read from the TMBWG mirror the page links",
+  "files": {
+   "cf_convergence.dat": "966a9f9c8036c3c6d8a1f2c4f1744b6a79f395f5986c8a2b37941803faf67695",
+   "drag_convergence.dat": "c665787fdcd2257da8552973fe373e2f037e055d39e0d148c21f473d5a46bc39"
+  },
+  "downloaded": "2026-12-17",
+  "approved_by": "S, 17 Dec 2026, in chat (H-TMR-DATA)"
+ },
+ "grids": [
+  {
+   "name": "544x384",
+   "n_cells": 208896,
+   "cf_x097": 0.00270562153
+  },
+  {
+   "name": "272x192",
+   "n_cells": 52224,
+   "cf_x097": 0.00270673749
+  },
+  {
+   "name": "136x96",
+   "n_cells": 13056,
+   "cf_x097": 0.00271115173
+  }
+ ],
+ "published": {
+  "p": 1.98,
+  "gci_pct": 0.017
+ },
+ "published_all": {
+  "cf_x097": {
+   "CFL3D": {
+    "p": 1.98,
+    "ea21_pct": 0.041,
+    "eext21_pct": 0.014,
+    "gci_pct": 0.017
+   },
+   "FUN3D": {
+    "p": 1.34,
+    "ea21_pct": 0.034,
+    "eext21_pct": 0.022,
+    "gci_pct": 0.028
+   }
+  },
+  "cd": {
+   "CFL3D": {
+    "p": 1.75,
+    "ea21_pct": 0.051,
+    "eext21_pct": 0.022,
+    "gci_pct": 0.027
+   },
+   "FUN3D": {
+    "p": 0.8,
+    "ea21_pct": 0.159,
+    "eext21_pct": 0.215,
+    "gci_pct": 0.269
+   }
+  }
+ },
+ "published_note": "The page's tables, from the finest 3 grids by the ASME procedure (Celik et al. 2008)"
+}

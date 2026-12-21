@@ -33,6 +33,16 @@ answer of no:
   printable ASCII nor ASCII whitespace (v2406 reads bytes, and only the ASCII whitespace is
   `isspace`).
 
+With `braced` (TRD VER-34, `case.braced_values`, under `--checks next`) the scan follows one more
+form: a value made of one or more words, then one balanced braced dictionary, then the `;` that
+ends it (`div(phi,Yi_h) Gauss multivariateSelection { O2 limitedLinear01 1; };`, which v2406's
+`primitiveEntry::read` reads to the `;` at depth zero, braces counted, and
+multivariateSelectionScheme.C reads as a dictionary from the scheme's stream). The block's
+entries are plain: a keyword and a value the scan follows, no dictionary among them, and no
+brace, string, `#` or `$` in a value. Its entries are listed at the scope `(..., keyword)`, the
+entry is marked `braced`, and the block's span is in `Scan.blocks`. Anything else in braces in a
+value (a block in a list, two blocks, a word or no `;` after the block) is still not followed.
+
 Linear in the file's length: every character is looked at a bounded number of times, and each
 comment's end is found with `str.find` (the review of hp6/final: the deck reader's
 `/\\*.*?\\*/` and its entry pattern took time in the square of the length on unclosed comment
@@ -63,11 +73,17 @@ class Entry:
     key: str
     #: Whether it is a dictionary (a keyword followed by braces).
     dictionary: bool
+    #: Whether its value holds one braced dictionary after its words (`scan(braced=True)`,
+    #: TRD VER-34); its entries are listed at the scope `scope + (key,)`.
+    braced: bool = False
 
 
 @dataclass(frozen=True)
 class Scan:
     entries: tuple[Entry, ...]
+    #: Each braced value's block (`scan(braced=True)`): the index of its `{` and the index after
+    #: its `}`, in the order the file writes them.
+    blocks: tuple[tuple[int, int], ...] = ()
 
     def keys(self, *scope: str) -> list[str]:
         """The keywords written directly in the dictionary at `scope`, in order, as written."""
@@ -157,11 +173,13 @@ def _word_end(text: str, i: int) -> int:
     return -1 if depth else j
 
 
-def scan(text: str) -> Scan | None:
+def scan(text: str, *, braced: bool = False) -> Scan | None:
     """Every keyword `text` writes, in order, with the dictionaries it lies in; None when the
-    text is not one this scan follows all of (the module docstring)."""
+    text is not one this scan follows all of (the module docstring). `braced`: a value holding
+    one braced dictionary after its words is followed too (TRD VER-34)."""
     n = len(text)
     entries: list[Entry] = []
+    blocks: list[tuple[int, int]] = []
     scope: list[str] = []
     i = 0
     while True:
@@ -194,13 +212,99 @@ def scan(text: str) -> Scan | None:
             scope.append(key)
             i += 1
             continue
+        end = _value_end(text, i)
+        if end < 0 and braced:
+            found = _braced_value(text, i)
+            if found is None:
+                return None
+            end, block, inner = found
+            entries.append(Entry(tuple(scope), key, False, True))
+            entries.extend(Entry((*scope, key), k, False) for k in inner)
+            blocks.append(block)
+            i = end
+            continue
         entries.append(Entry(tuple(scope), key, False))
-        i = _value_end(text, i)
+        i = end
         if i < 0:
             return None
     if scope:
         return None
-    return Scan(tuple(entries))
+    return Scan(tuple(entries), tuple(blocks))
+
+
+def _braced_value(text: str, i: int) -> tuple[int, tuple[int, int], list[str]] | None:
+    """For a value starting at `i` made of words, one braced dictionary of plain entries, then
+    `;` (TRD VER-34): (the index after the `;`, the block's span, its keywords as written), or
+    None for any other value."""
+    n = len(text)
+    words = 0
+    while True:                                       # the words before the block
+        i = _skip(text, i)
+        if i < 0 or i >= n:
+            return None
+        c = text[i]
+        if c == "{":
+            break
+        if c in ';}()"':
+            return None
+        j = _word_end(text, i)
+        if j <= i:
+            return None
+        words += 1
+        i = j
+    if not words:
+        return None
+    start = i
+    i += 1
+    keys: list[str] = []
+    while True:                                       # the block's entries
+        i = _skip(text, i)
+        if i < 0 or i >= n:
+            return None
+        c = text[i]
+        if c == "}":
+            break
+        if c == ";":                                  # a spurious terminator
+            i += 1
+            continue
+        if c not in _KEY_START:
+            return None
+        j = _string_end(text, i, key=True) if c == '"' else _word_end(text, i)
+        if j < 0:
+            return None
+        key = text[i:j]
+        i = _skip(text, j)
+        if i < 0 or i >= n or text[i] == "{":         # a dictionary in the block: not followed
+            return None
+        if _has_string(text, i):
+            return None
+        i = _value_end(text, i)
+        if i < 0:
+            return None
+        keys.append(key)
+    end = i + 1
+    i = _skip(text, end)
+    if i < 0 or i >= n or text[i] != ";":
+        return None
+    return i + 1, (start, end), keys
+
+
+def _has_string(text: str, i: int) -> bool:
+    """Whether the value starting at `i` holds a string before the `;` that ends it."""
+    n = len(text)
+    while True:
+        i = _skip(text, i)
+        if i < 0 or i >= n or text[i] in ";{}":
+            return False
+        if text[i] == '"':
+            return True
+        if text[i] in "()":
+            i += 1
+            continue
+        j = _word_end(text, i)
+        if j <= i:
+            return False
+        i = j
 
 
 def _value_end(text: str, i: int) -> int:

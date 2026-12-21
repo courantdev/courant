@@ -1,5 +1,5 @@
 """`courant history`: the verdicts recorded with `--record`, listed, and one static page that links
-their reports (TRD REC-3; docs/specs/release-1.0.0.md R-HIST-1).
+their reports (TRD REC-3; the 1.0.0 release spec R-HIST-1).
 
     courant history [PATH ...] [--html FILE]
 
@@ -12,8 +12,10 @@ Exit codes:
 - 4 a path does not exist, the page would be written over a record or report it lists or
   through a link, or could not be written: one line says which
 
-Reads local files only and writes only the page named, never over the evidence it lists and never
-through a link (TST-4, as `courant report` decides it: by file identity). No network, no account.
+Reads local files only. The command itself writes only the page named, never over the evidence it
+lists and never through a link (TST-4, as `courant report` decides it: by file identity), and opens
+no network connection of its own; usage counts may be recorded and sent after it
+(docs/NETWORK.md). No account.
 """
 
 from __future__ import annotations
@@ -52,7 +54,10 @@ def history(
     debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal error."),
 ) -> None:
     """The verdicts you recorded with --record: case, date, version read, verdict, reasons and
-    report, and one static page that links them. Local files only."""
+    report, and one static page that links them. Reads local files only.
+
+    It opens no network connection of its own; usage counts may be recorded and sent after it
+    (docs/NETWORK.md)."""
     from courant.record.history import find, render_page, render_text
     from courant.verify.render import _one_line, _shown
 

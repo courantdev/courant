@@ -10,7 +10,8 @@ Exit codes:
 - 0 the entry (or the tables) was printed
 - 4 no entry has this id: one line names it and the three nearest ids
 
-Reads only the package; no file, no network.
+Reads only the package and opens no network connection of its own (usage counts may be
+recorded and sent after it: docs/NETWORK.md).
 """
 
 from __future__ import annotations

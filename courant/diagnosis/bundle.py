@@ -95,15 +95,15 @@ def _extract_residual_series(events: list[Event]) -> tuple[dict[str, list[float]
     idx = _downsample(xs_full, MAX_RESIDUAL_POINTS)
     fields: dict[str, list[float]] = {}
     for i in idx:
-        for name, val in payloads[i].initial_residuals.items():
+        for name in payloads[i].initial_residuals:
             fields.setdefault(name, [])
     # fill aligned series (NaN-safe: use None where missing -> filtered to float where present)
     series: dict[str, list[float]] = {name: [] for name in fields}
     for i in idx:
         res = payloads[i].initial_residuals
-        for name in series:
+        for name, values in series.items():
             v = res.get(name)
-            series[name].append(float(v) if v is not None else float("nan"))
+            values.append(float(v) if v is not None else float("nan"))
     return series, [float(xs_full[i]) for i in idx]
 
 
@@ -153,7 +153,6 @@ def assemble_bundle(
     """Deterministically assemble the Evidence Bundle from run artifacts. `checks` is
     `--checks` (GATE-13), for the knowledge base's configuration predicates."""
     config_view = _config_view(config)
-    digest = _digest(config_view)
 
     series, iters = _extract_residual_series(events)
     kb_matches = kb.query(findings=findings, log_text=log_text, config=config, top_k=5,
@@ -161,9 +160,12 @@ def assemble_bundle(
 
     from courant.diagnosis.redact import (
         log_window_of,
+        place_bundle_patches,
         place_bundle_regions,
         redact_log_lines,
         region_places,
+        rename_words,
+        residual_renames,
     )
 
     # the log is filtered once; the window is `redact_log_window` of the same lines (perf-070)
@@ -175,7 +177,7 @@ def assemble_bundle(
         case_summary=CaseSummary(
             solver=config.solver if config else None,
             cell_count=cell_count or (mesh.n_cells if mesh else None),
-            key_dicts_digest=digest,
+            key_dicts_digest=_digest(config_view),
         ),
         config_view=config_view,
         mesh_quality=(mesh.model_dump(mode="json", exclude_none=True) if mesh else None),
@@ -194,9 +196,65 @@ def assemble_bundle(
     # are not these copies, and keep the case's words.
     places = region_places(config.regions if config is not None else (), log_text,
                            list(series))
-    if not places:
+    sent = place_bundle_regions(bundle.model_dump(), places) if places else bundle.model_dump()
+    # A field's name may be the case author's word (a function object's `field`, MPPICFoam's
+    # cloud in `<cloud>:alpha`), so it crosses as `redact_text` gives it, as the kept log line it
+    # came from does, two names never as one (`redact.key_crossings`): in the series' keys, the
+    # event window, a finding (the review of T-SOLVES-LIBRARY, major 1), and the configuration's
+    # maps keyed by field (its re-review, major A). After the regions are placed, so `h@region1`
+    # keeps its field and its place. A name `redact_text` leaves alone is left alone.
+    renames = residual_renames(sorted(_field_names(sent), key=str))
+    if renames:
+        for key in ("residual_series", "event_window", "config_view"):
+            sent[key] = rename_words(sent[key], renames)
+        sent["det_findings"] = [{**f, **{k: rename_words(f.get(k), renames)
+                                         for k in _FINDING_WORDS if k in f}}
+                                for f in sent["det_findings"]]
+    # A patch's name is the case author's word too (`turbine_blade_root_v3`, or one shaped like a
+    # host): it crosses as the one pseudonym the cloud's copy gives it (`redact.patch_crossings`,
+    # `patch1`, `patch2`, ... in sorted-name order), in `boundary`'s keys (each keeping the place
+    # its reader wrote), the patches the mesh names and a finding's text (pre-1.1.0; found in the
+    # review of T-SOLVES-LIBRARY). Last, so a region inside a patch's name is already placed.
+    patched = place_bundle_patches(sent)
+    if not places and not renames and patched is sent:
         return bundle
-    placed = place_bundle_regions(bundle.model_dump(), places)
-    # the digest is of the configuration that is sent, so it holds no region's name either
-    placed["case_summary"]["key_dicts_digest"] = _digest(placed["config_view"])
-    return EvidenceBundle.model_validate(placed)
+    sent = patched
+    # the digest is of the configuration that is sent, so it holds no region's name, no patch's
+    # and no name renamed above
+    sent["case_summary"]["key_dicts_digest"] = _digest(sent["config_view"])
+    return EvidenceBundle.model_validate(sent)
+
+
+#: A finding's fields that may quote a field's name (`assemble_bundle`).
+_FINDING_WORDS = ("title", "detail", "field", "location")
+#: `config_view`'s maps keyed by a field's name (`CaseConfig`): what fvSolution solves, relaxes
+#: and stops on.
+_FIELD_KEYED = ("linear_solvers", "relaxation_factors", "relaxation_scopes",
+                "relaxation_equations")
+
+
+def _field_names(sent: dict) -> set:
+    """The names of fields a dumped bundle carries where the case may have chosen them: the
+    residual series' keys, each event's residual keys and `field`, each finding's `field`, and the
+    configuration's field-keyed maps (`_FIELD_KEYED`, each linear solver's `field`, each
+    `residual_control` loop's keys, each patch's fields in `boundary`)."""
+    names = set(sent.get("residual_series") or {})
+    for event in sent.get("event_window") or []:
+        for key, part in (event.get("payload") or {}).items():
+            if isinstance(part, dict):
+                names.update(part)
+            elif key == "field":
+                names.add(part)
+    names.update(f.get("field") for f in sent.get("det_findings") or [] if f.get("field"))
+    view = sent.get("config_view") or {}
+    for key in _FIELD_KEYED:
+        if isinstance(view.get(key), dict):
+            names.update(view[key])
+    for spec in (view.get("linear_solvers") or {}).values():
+        if isinstance(spec, dict) and spec.get("field"):
+            names.add(spec["field"])
+    for group in ("residual_control", "boundary"):
+        for part in (view.get(group) or {}).values():
+            if isinstance(part, dict):
+                names.update(part)
+    return names

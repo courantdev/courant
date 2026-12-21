@@ -1,0 +1,91 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : blockMesh
+Date   : Dec 17 2026
+Time   : 01:12:03
+Host   : b43e1d07cc92
+PID    : 236
+I/O    : uncollated
+Case   : /out/fvoptions
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Creating block mesh from "system/blockMeshDict"
+Creating block edges
+No non-planar block faces defined
+Creating topology blocks
+
+Creating topology patches - from boundary section
+
+Creating block mesh topology - scaling/transform applied later
+
+Check topology
+
+	Basic statistics
+		Number of internal faces : 0
+		Number of boundary faces : 12
+		Number of defined boundary faces : 12
+		Number of undefined boundary faces : 0
+	Checking patch -> block consistency
+
+Creating block offsets
+Creating merge list (topological search)...
+
+Creating polyMesh from blockMesh
+Creating points with scale (0.1 0.1 0.1)
+    Block 0 cell size :
+        i : 0.0166667 .. 0.0166667
+        j : 0.0333333 .. 0.0333333
+        k : 0.01 .. 0.01
+
+    Block 1 cell size :
+        i : 0.025 .. 0.025
+        j : 0.05 .. 0.05
+        k : 0.01 .. 0.01
+
+Creating cells
+Creating patches
+Adding cell zones
+    0	left
+    1	right
+No patch pairs to merge
+
+Writing polyMesh with 2 cellZones
+----------------
+Mesh Information
+----------------
+  boundingBox: (0 0 0) (0.1 0.1 0.01)
+  nPoints: 50
+  nCells: 13
+  nFaces: 62
+  nInternalFaces: 16
+----------------
+Cell Zones
+----------------
+  zone 0 (size: 9) name: left
+  zone 1 (size: 4) name: right
+----------------
+Patches
+----------------
+  patch 0 (start: 16 size: 3) name: AMI1
+  patch 1 (start: 19 size: 2) name: AMI2
+  patch 2 (start: 21 size: 5) name: top
+  patch 3 (start: 26 size: 5) name: bottom
+  patch 4 (start: 31 size: 3) name: left
+  patch 5 (start: 34 size: 2) name: right
+  patch 6 (start: 36 size: 26) name: frontAndBack
+
+End
+

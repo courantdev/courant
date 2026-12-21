@@ -41,8 +41,13 @@ So the energy a face carries into the region is `-phi_f (e_f - e_ref) + (mu/Pr) 
 T_P) |Sf|`, with `e = Cp T + |U|^2/2 - g . Cf` and `e_ref` its mass-weighted value over the faces
 the flow enters by, in W, positive into the region as `wallHeatFlux`'s rows are.
 
+**A run decomposed and not reconstructed** (TRD VER-37, behind `reader.region_written`):
+`read_rank_openings` reads each rank's openings from its own `processor<N>` boundary and its own
+`<time>/<region>/phi`, `T` and `U`, and takes every rank's faces together, so the flow-in
+temperature is weighted over every rank's faces. Off, such a run's mesh is not read.
+
 **Not judged, and why** (a sentence, never a traceback): a mesh not read from one directory
-(a decomposed run); a mesh, a thermophysicalProperties or a turbulenceProperties that cannot be
+(a decomposed run, but on its ranks as above); any rank not read; a mesh, a thermophysicalProperties or a turbulenceProperties that cannot be
 read whole; a region that is not laminar; a thermo other than `hConst`, an energy other than an
 enthalpy, an equation of state other than `perfectGas`, a transport other than `const`, a
 mixture other than `pureMixture`, or a `Cp`, `mu` or `Pr` that is not a positive number; no
@@ -269,10 +274,63 @@ def read_openings(case: Path, region: str, openings, mesh_dir: Path, last: float
     the boundary `_heat_reader` read), at the log's last time `last`, or why it is not read (a
     clause the caller words into its sentence). `mesh_dir` is the one polyMesh directory the
     solver read for the region; `region_dir` is "" or "<region>/"; `q` quotes a case word."""
-    from courant.case.mesh import POLYMESH_MAX_BYTES, POLYMESH_MAX_FACES, polymesh_bytes
-    from courant.case.polymesh import FILES, read_polymesh_dir
-    from courant.verification._fluid_reader import _FLUX_KINDS
+    props = _region_props(case, region_dir, q)
+    if isinstance(props, str):
+        return props
+    got = _faces_on(case, case, openings, mesh_dir, last, region_dir, q, props[3])
+    if isinstance(got, str):
+        return got
+    faces, read = got
+    return _carried([faces], props, read)
 
+
+def read_rank_openings(case: Path, region: str, names, ranks, last: float, region_dir: str,
+                       q) -> Openings | str:
+    """`read_openings` on a run decomposed and not reconstructed (TRD VER-37, behind
+    `reader.region_written`): `ranks` is each rank's (directory, the polyMesh directory the solver
+    read for `region` there), in rank order; `names` the openings' patch names. Each rank's
+    openings are its own boundary's patches of those names (a rank whose patch has no faces
+    carries nothing through it), its fields its own `<time>/<region>/phi`, `T` and `U`; the
+    faces of every rank are then taken together, so the temperature of the flow in is the
+    mass-weighted one over every rank's faces, as on the reconstructed mesh. The thermo, the
+    turbulence dictionary, the geometry scheme and `g` are the case's, which every rank read.
+    Any rank not read is why the whole is not read."""
+    from courant.case.polymesh import read_boundary
+
+    props = _region_props(case, region_dir, q)
+    if isinstance(props, str):
+        return props
+    every: list[dict] = []
+    read: list[str] = []
+    for root, mesh_dir in ranks:
+        mesh_rel = mesh_dir.relative_to(case).as_posix()
+        boundary = mesh_dir / "boundary"
+        if not (may_read(boundary) and may_read(f"{boundary}.gz")):
+            return f"the mesh {q(mesh_rel)} is outside the roots this reading may read"
+        try:
+            own = {p.name: p for p in read_boundary(plain_or_gz(str(boundary)))}
+        except Exception:                               # noqa: BLE001 - said, never raised
+            return f"the mesh {q(mesh_rel)} could not be read whole"
+        lacking = [n for n in names if n not in own]
+        if lacking:
+            return (f"{', '.join(q(n) for n in lacking)} {'is' if len(lacking) == 1 else 'are'} "
+                    f"not a patch of {q(mesh_rel)}")
+        patches = [own[n] for n in names if own[n].n]
+        if not patches:
+            continue                                    # no face of an opening on this rank
+        got = _faces_on(case, root, patches, mesh_dir, last, region_dir, q, props[3])
+        if isinstance(got, str):
+            return got
+        every.append(got[0])
+        read.extend(got[1])
+    if not every:
+        return "no rank holds a face of an opening"
+    return _carried(every, props, tuple(read))
+
+
+def _region_props(case: Path, region_dir: str, q):
+    """(Cp, mu, Pr, g, the files read for them) of the region's thermo, turbulence dictionary,
+    geometry scheme and gravity, or why not (a clause)."""
     thermo_rel = f"constant/{region_dir}thermophysicalProperties"
     turbulence_rel = f"constant/{region_dir}turbulenceProperties"
     # OpenFOAM.org's layout: a region's thermo is its `physicalProperties`, so a
@@ -298,8 +356,25 @@ def read_openings(case: Path, region: str, openings, mesh_dir: Path, last: float
     if isinstance(gravity, str):
         return gravity
     g, g_rel = gravity
-    time = _time_dir(case, last)
+    return cp, mu, pr, g, (g_rel, thermo_rel, turbulence_rel)
+
+
+def _faces_on(case: Path, root: Path, openings, mesh_dir: Path, last: float, region_dir: str,
+              q, g):
+    """({opening: its faces' (phi, T, the cell's T, |Sf|, 1/(n . d), the mechanical energy)},
+    the files read) on the mesh in `mesh_dir` and the fields under `root` (the case, or a rank
+    of it), or why not (a clause)."""
+    from courant.case.mesh import POLYMESH_MAX_BYTES, POLYMESH_MAX_FACES, polymesh_bytes
+    from courant.case.polymesh import FILES, read_polymesh_dir
+    from courant.verification._fluid_reader import _FLUX_KINDS
+
+    # A rank's own words name it ("processor1/3000/air/phi"); the case's name nothing more.
+    pre = "" if root == case else f"{root.relative_to(case).as_posix()}/"
+    time = _time_dir(root, last)
     if time is None:
+        if pre:
+            return (f"{q(pre.rstrip('/'))} holds no one time directory at the log's last time, "
+                    f"{last:g}")
         return f"the case holds no one time directory at the log's last time, {last:g}"
     # ---- the mesh the solver read, every file bounded (`courant.case.mesh`'s bounds)
     mesh_rel = mesh_dir.relative_to(case).as_posix()
@@ -326,17 +401,18 @@ def read_openings(case: Path, region: str, openings, mesh_dir: Path, last: float
     read: dict[str, tuple] = {}
     for name, cls in (("phi", "surfaceScalarField"), ("T", "volScalarField"),
                       ("U", "volVectorField")):
-        plain = case / time / region_dir / name
+        plain = root / time / region_dir / name
+        named = f"{pre}{time}/{region_dir}{name}"
         if not (may_read(plain) and may_read(f"{plain}.gz")):    # MCP-3: before it is looked for
-            return f"{q(f'{time}/{region_dir}{name}')} is outside the roots this reading may read"
+            return f"{q(named)} is outside the roots this reading may read"
         path = Path(plain_or_gz(str(plain)))
         rel = path.relative_to(case).as_posix()
         found = kind(path, stat.S_ISREG)
         if found is None:
-            return (f"{q(f'{time}/{region_dir}{name}')} could not be looked for (a directory on "
+            return (f"{q(named)} could not be looked for (a directory on "
                     f"the way could not be searched: {reason(unknown(path))})")
         if not found:
-            return f"there is no {q(f'{time}/{region_dir}{name}')} at the log's last time"
+            return f"there is no {q(named)} at the log's last time"
         if path.stat().st_size > POLYMESH_MAX_BYTES:
             return f"{q(rel)} is past the {POLYMESH_MAX_BYTES // 2**20} MiB read"
         try:
@@ -386,6 +462,19 @@ def read_openings(case: Path, region: str, openings, mesh_dir: Path, last: float
     if not all(math.isfinite(x) for x in values):
         return (f"{q(phi_rel)}, {q(t_rel)} or {q(u_rel)} holds a value that is not finite on an "
                 f"opening")
+    return faces, (phi_rel, t_rel, u_rel, f"{mesh_rel}/boundary")
+
+
+def _carried(every: list[dict], props, read: tuple[str, ...]) -> Openings:
+    """The heat the openings carry, from each mesh's faces (`_faces_on`, one per rank, in rank
+    order; one for a mesh in one directory) taken together, opening by opening."""
+    cp, mu, pr, _g, (g_rel, thermo_rel, turbulence_rel) = props
+    faces: dict[str, tuple] = {}
+    for one in every:
+        for name, parts in one.items():
+            seen = faces.get(name)
+            faces[name] = parts if seen is None else tuple(
+                np.concatenate([a, b]) for a, b in zip(seen, parts, strict=True))
     phi_all = np.concatenate([v[0] for v in faces.values()]) if faces else np.zeros(0)
     e_all = np.concatenate([cp * v[1] + v[5] for v in faces.values()]) if faces else np.zeros(0)
     t_all = np.concatenate([v[1] for v in faces.values()]) if faces else np.zeros(0)
@@ -405,10 +494,13 @@ def read_openings(case: Path, region: str, openings, mesh_dir: Path, last: float
         heat_out -= float(q_face[q_face < 0].sum())
         carried_mech += float((-phi * mech).sum())
         scale = max(scale, float((np.abs(phi) * np.abs(e_face)).max(initial=0.0)))
+    # Each mesh's (phi, T, U, boundary) first, then the files every mesh shares, as the one
+    # mesh's reading has always listed them.
+    meshes = [read[i:i + 4] for i in range(0, len(read), 4)]
     return Openings(heat=heat, heat_in=heat_in, heat_out=heat_out, scale=scale, t_ref=t_ref,
                     mechanical=carried_mech,
-                    files=(phi_rel, t_rel, u_rel, g_rel, f"{mesh_rel}/boundary", thermo_rel,
-                           turbulence_rel))
+                    files=(*(f for m in meshes for f in m[:3]), g_rel,
+                           *(m[3] for m in meshes), thermo_rel, turbulence_rel))
 
 
 def _face_values(entry: dict, n: int, cells: np.ndarray, width: int = 0) -> np.ndarray | None:
@@ -421,4 +513,4 @@ def _face_values(entry: dict, n: int, cells: np.ndarray, width: int = 0) -> np.n
     return None
 
 
-__all__ = ["Openings", "read_openings"]
+__all__ = ["Openings", "read_openings", "read_rank_openings"]

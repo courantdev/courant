@@ -312,9 +312,11 @@ def polymesh_bytes(files) -> int:
     `POLYMESH_MAX_BYTES`. The bound on a mesh read plain or gzipped, so a mesh is read gzipped
     exactly when it is read unzipped (T-GZ-CASE round 2). Each file must be regular before it is
     opened (`reads.regular_file`), so a FIFO raises `NotRegularFile` and never blocks. Raises
-    `OSError` (or a gzip error) for a file that cannot be read."""
+    `OSError` for a file that cannot be read, and `ValueError` for a `.gz` cut short or corrupt
+    (`polymesh.inflating`, the mesh reader's one rule)."""
     import gzip
 
+    from courant.case.polymesh import inflating
     from courant.case.reads import regular_file
 
     total = 0
@@ -324,7 +326,7 @@ def polymesh_bytes(files) -> int:
         if not f.name.endswith(".gz"):
             total += f.stat().st_size
         else:
-            with gzip.open(f, "rb") as fh:
+            with inflating(f), gzip.open(f, "rb") as fh:
                 while total <= POLYMESH_MAX_BYTES:
                     piece = fh.read(2**20)
                     if not piece:
@@ -599,11 +601,14 @@ def _over_bounds(files: dict) -> MeshLimit | None:
     Raises as `polymesh_bytes` does."""
     import gzip
 
+    from courant.case.polymesh import inflating
+
     size = polymesh_bytes(files.values())
     if size > POLYMESH_MAX_BYTES:
         return MeshLimit("bytes", size, POLYMESH_MAX_BYTES)
     owner = files["owner"]
-    with (gzip.open(owner, "rb") if owner.name.endswith(".gz") else open(owner, "rb")) as fh:
+    with inflating(owner), \
+            (gzip.open(owner, "rb") if owner.name.endswith(".gz") else open(owner, "rb")) as fh:
         m = re.search(rb"nFaces:[ \t]*(\d{1,12})", fh.read(4096))
     if m and int(m.group(1)) > POLYMESH_MAX_FACES:
         return MeshLimit("faces", int(m.group(1)), POLYMESH_MAX_FACES)

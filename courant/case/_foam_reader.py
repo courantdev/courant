@@ -122,7 +122,7 @@ def _entries_of(scope) -> list[tuple[str, object]]:
     if not hasattr(scope, "keys"):
         return []
     try:
-        keys = [k for k in scope.keys() if k is not None]
+        keys = [k for k in scope.keys() if k is not None]  # noqa: SIM118
     except Exception:  # noqa: BLE001
         return []
     counts = Counter(keys)
@@ -224,13 +224,18 @@ class _Dictionary:
         """The file's text as written, its comments kept (`courant.case.dictscan` reads them as
         the solver does, where `text` strips them without regard to strings), or None when it
         cannot be read. Read when asked, for TRD VER-13a under `--checks next` alone, and noted
-        as `text` notes it (VER-14; MCP-3 asked first)."""
+        as `text` notes it (VER-14; MCP-3 asked first). A `.gz` (faSchemes opened as OpenFOAM
+        opens it, `area_march_declared_steady`) is inflated by the mesh reader's one rule
+        (`polymesh._raw`: its bound, and a `.gz` that does not inflate is not read); a plain
+        file is read as it always was."""
+        from pathlib import Path
+
+        from courant.case.polymesh import _raw
         from courant.case.reads import reading
 
         try:
             with reading(self.path):
-                with open(self.path, "rb") as f:
-                    return f.read().decode("utf-8", errors="replace")
+                return _raw(Path(self.path)).decode("utf-8", errors="replace")
         except Exception:  # noqa: BLE001 — outside the roots, gone, not a file: not read
             return None
 
@@ -509,6 +514,33 @@ def application(case_dir: str | os.PathLike[str]) -> str | None:
     return str(value) if value is not None else None
 
 
+def debug_switch(case_dir: str | os.PathLike[str], name: str) -> int | None:
+    """`system/controlDict`'s `DebugSwitches/<name>`, the integer level the case sets for a
+    class's debug switch, or None when the file, the dictionary or the entry is not there or the
+    value is not an integer (a `$macro`, a directive). v2406 reads it at the solver's start and
+    sets the class's switch from it (`Time::readDict`, src/OpenFOAM/db/Time/TimeIO.C lines 103
+    to 115: `debug::debugObjects().setValues(*localDict, true)`). Noted when read (VER-14);
+    asked only by TRD VER-39's sentence of a log with no residual history (`SolverPerformance`,
+    `sentences.SOLVER_PERFORMANCE_OFF`), under `say.why`."""
+    from foamlib import FoamFile
+
+    path = os.path.join(os.fspath(case_dir), "system", "controlDict")
+    if not may_read(path) or not path_kind(path, stat.S_ISREG):
+        return None
+    try:
+        f = FoamFile(path)
+        _parse(f, path)
+    except Exception:  # noqa: BLE001 - unreadable: nothing read
+        return None
+    value = _get(f, "DebugSwitches", name)
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 def momentum_predictor(case_dir: str | os.PathLike[str], loop: str) -> bool | None:
     """`system/fvSolution`'s `<loop>/momentumPredictor` (`loop` is `SIMPLE`, `PIMPLE` or `PISO`,
     the dictionary the solver's control reads), as a `Switch` (`_switch`); None when the file, the
@@ -656,8 +688,9 @@ def _ddt_read_whole(fs: _Dictionary, case_dir: str) -> bool:
     """TRD VER-13a, under `--checks next` only (`cfl.steady`): whether foamlib's reading of
     `ddtSchemes` in `system/fvSchemes` is the solver's, every entry, so that its `default` and
     its other entries (`CaseConfig.ddt_terms`) are the case's declaration
-    (`CaseConfig.ddt_read_whole`). Asked right after `ddtSchemes/default` is read. Yes only when
-    every one of these holds, else no, and the run is judged as v0.5.0 judged it:
+    (`CaseConfig.ddt_read_whole`). Asked right after `ddtSchemes/default` is read. The same rule
+    is asked of `system/finite-area/faSchemes` (`area_march_declared_steady`, `fa.equations`).
+    Yes only when every one of these holds, else no, and the run is judged as v0.5.0 judged it:
 
     - foamlib parsed the file as written (`fs.raw`), the reader did not read it again expanded
       (`fs.expanded`), and no value under `ddtSchemes` was noted as unread;
@@ -719,6 +752,99 @@ def _ddt_read_whole(fs: _Dictionary, case_dir: str) -> bool:
     return ([k for k, _ in _entries_of(fs.raw)] == [e.key for e in top]
             and [k for k, _ in _entries_of(_get_quiet(fs.raw, "ddtSchemes"))]
             == [e.key for e in inner])
+
+
+#: The word a braced block is replaced by for the re-parse (`_braced_read`), with its index; a
+#: file that already writes it is not read this way.
+_BRACED_MARK = "__courant_braced_"
+
+
+def _schemes_file(rel: str) -> bool:
+    """Whether `rel` is a case's `system/fvSchemes` or a region's `system/<region>/fvSchemes`."""
+    parts = rel.replace(os.sep, "/").split("/")
+    return parts[0] == "system" and parts[-1] == "fvSchemes" and len(parts) in (2, 3)
+
+
+def _braced_read(d: _Dictionary) -> bool:
+    """TRD VER-34, under `--checks next` only (`case.braced_values`): read a `fvSchemes` foamlib
+    could not parse, whose `divSchemes` holds a value with one braced dictionary
+    (`div(phi,Yi_h) Gauss multivariateSelection { O2 limitedLinear01 1; ... };`), and whether
+    that gave a dictionary. Two reads, which must agree entry for entry:
+
+    - `courant.case.dictscan.scan(braced=True)` follows all of the file, as v2406's tokenizer
+      reads it (no `#`, no `$`; each block a dictionary of plain entries), every braced value
+      lies directly in `divSchemes` (where a multi-variable convection scheme is read), and it
+      finds at least one;
+    - foamlib parses the file with each block replaced by a placeholder word, and each block
+      alone; at the file's top level, in every dictionary of it and in every block, foamlib's
+      keywords are the scan's, in order, as written (a keyword written twice, which foamlib
+      holds once, is a disagreement), and each braced value ends in its placeholder.
+
+    Then the file is read from that parse, each braced value rendered as its words and its block
+    (`Gauss multivariateSelection { O2 limitedLinear01 1; ... }`, `courant.case.schemes` reads
+    it), and noted as read (`as_written`, VER-14). Else nothing is read and the file stays in
+    `CaseConfig.unreadable` (VER-5.21). The reading is held as `expanded`, so `_ddt_read_whole`
+    answers no on it, as on any file read again."""
+    import warnings
+    from pathlib import Path
+
+    from foamlib import FoamFile
+
+    from courant.case import dictscan, foamguard
+
+    text = d.as_written()
+    if text is None or _BRACED_MARK in text:
+        return False
+    found = dictscan.scan(text, braced=True)
+    if found is None or not found.blocks:
+        return False
+    braced = [e for e in found.entries if e.braced]
+    if any(e.scope != ("divSchemes",) for e in braced):
+        return False
+    parts, inners, last = [], [], 0
+    for k, (a, b) in enumerate(found.blocks):
+        parts += [text[last:a], f" {_BRACED_MARK}{k} "]
+        inners.append(text[a + 1:b - 1])
+        last = b
+    parts.append(text[last:])
+    name = Path(d.path).name
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")             # foamlib on a merged repeated key
+            normal = "".join(parts)
+            foamguard.check_text(normal, name)
+            outer = FoamFile.loads(normal)
+            blocks = []
+            for inner in inners:
+                foamguard.check_text(inner, name)
+                blocks.append(FoamFile.loads(inner))
+    except Exception:  # noqa: BLE001 — not read: the file stays unreadable
+        return False
+
+    def keys(scope) -> list[str]:
+        return [k for k, _ in _entries_of(scope) if k != "FoamFile"]
+
+    if [e.key for e in found.at()].count("FoamFile") > 1:
+        return False
+    # The header (`FoamFile`), which foamlib lists as no keyword, is not compared.
+    scopes = [()] + [(*e.scope, e.key) for e in found.entries
+                     if e.dictionary and (*e.scope, e.key)[0] != "FoamFile"]
+    for scope in scopes:
+        want = [e.key for e in found.at(*scope) if scope or e.key != "FoamFile"]
+        got = _get_quiet(outer, *scope) if scope else outer
+        if keys(got) != want:
+            return False
+    for k, (e, block) in enumerate(zip(braced, blocks)):
+        if keys(block) != [x.key for x in found.at(*e.scope, e.key)]:
+            return False
+        held = _get_quiet(outer, *e.scope)
+        words = (_tokens(held.get(e.key)) or "").split() if isinstance(held, dict) else []
+        if not words or words[-1] != f"{_BRACED_MARK}{k}":
+            return False
+        rendered = " ".join(f"{key} {_tokens(v)};" for key, v in _entries_of(block))
+        held[e.key] = " ".join([*words[:-1], "{", rendered, "}"])
+    d.expanded, d._tried = outer, True
+    return True
 
 
 #: The dictionaries every OpenFOAM solver reads before its first step. A case directory without
@@ -852,14 +978,14 @@ def _fv_solution(fv) -> dict:
         for k, v in items:
             if k in ("fields", "equations"):
                 try:
-                    for kk, _vv in fv.scope("relaxationFactors", k).items():
+                    for kk, _vv in fv.scope("relaxationFactors", k).items():  # noqa: PERF102
                         s = _scalar(_get(fv, "relaxationFactors", k, kk))
                         if k == "equations":
                             equations[str(kk)] = s
                         if s is not None:
                             relax[kk] = s
                             scopes[kk] = k
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110
                     pass
             else:
                 s = _scalar(_get(fv, "relaxationFactors", k))
@@ -885,6 +1011,17 @@ def _fv_solution(fv) -> dict:
     control = _residual_control(fv)
     if control:
         data["residual_control"] = control
+    solvers = _solver_entries(fv)
+    if solvers:
+        data["linear_solvers"] = solvers
+    return data
+
+
+def _solver_entries(fv) -> dict[str, LinearSolverSpec]:
+    """A solution dictionary's `solvers` block, entry by entry, as the checks read it (`solver`,
+    `tolerance`, `relTol`, `log`): the one reader, of `system/fvSolution` (`_fv_solution`) and,
+    under `fa.equations` (TRD APL-17 as amended 18 Dec 2026), of the finite-area
+    `system/finite-area/faSolution` (`FA_SOLUTION`), a `solution` dictionary of the same form."""
     solvers: dict[str, LinearSolverSpec] = {}
     for field, spec in _subdict_items(fv, "solvers"):
         if not hasattr(spec, "get"):
@@ -895,11 +1032,78 @@ def _fv_solution(fv) -> dict:
                 tolerance=_scalar(_get(fv, "solvers", field, "tolerance")),
                 rel_tol=_scalar(_get(fv, "solvers", field, "relTol")),
                 log=_solver_log(_get(fv, "solvers", field, "log")))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
-    if solvers:
-        data["linear_solvers"] = solvers
-    return data
+    return solvers
+
+
+#: The finite-area solution dictionary v2406 reads (TRD APL-17 as amended 18 Dec 2026): the
+#: faMesh constructor builds `faSolution(faMesh::thisDb(), MUST_READ)` (faMesh.C), a `solution`
+#: whose IOobject is `(dictName, time().system(), obr)` (solution.C), in the faMesh's registry,
+#: whose directory for the default area region is `finite-area` (faMeshRegistry.C, faMesh.C's
+#: `prefix_`). No fallback to `system/faSolution` is read there or in faMeshNew.C. The same
+#: layout on v2412, v2512 and v2606.
+FA_SOLUTION = "system/finite-area/faSolution"
+#: The key a faSolution entry takes in `CaseConfig.linear_solvers` when fvSolution already holds
+#: an entry of its name: both are kept, the volume one under its own key (`_area_solvers`).
+FA_SOLUTION_KEY = "faSolution/{}"
+
+
+#: The finite-area schemes dictionary v2406 reads, beside `FA_SOLUTION`: `faSchemes` is a
+#: `schemesLookup` (faSchemes.H) built in the faMesh's registry, so `system/finite-area/faSchemes`;
+#: `fam::ddt(vf)` asks `ddtScheme("ddt(" + vf.name() + ')')` first, then `default` (facDdt.C).
+FA_SCHEMES = "system/finite-area/faSchemes"
+
+
+def area_march_declared_steady(case_dir: str) -> bool:
+    """TRD APL-17 as amended 18 Dec 2026 (`fa.equations`, behind `--checks next`): whether the
+    case's `system/finite-area/faSchemes` declares the area march steady, by the rule the volume
+    run's `system/fvSchemes` is held to (`checkers.declares_steady`, VER-13a), and by the same
+    reader: the file opened as `read_case_config` opens a dictionary (`_readable`,
+    `_Dictionary`), `ddtSchemes/default` and every other `ddtSchemes` entry steadyState
+    (`checkers.steady_entries`: v2406 looks `ddt(Cs)` up before the default), and foamlib's
+    reading of `ddtSchemes` the solver's (`_ddt_read_whole`: no `#include`, `$macro`,
+    `#inputMode`, slash-scoped keyword, `select` or second `ddtSchemes`). The file is opened as
+    OpenFOAM opens it (`reads.plain_or_gz`: `faSchemes`, else `faSchemes.gz`). No file, a file
+    that does not parse, or anything not read whole is False: the time step is owed. Noted
+    (VER-14)."""
+    from foamlib import FoamFile
+
+    from courant.case.reads import plain_or_gz
+    from courant.diagnosis.checkers import steady_entries
+
+    path = os.path.join(case_dir, FA_SCHEMES)
+    if not (may_read(path) and may_read(path + ".gz")):
+        return False
+    path = plain_or_gz(path)       # as OpenFOAM opens it: faSchemes, else faSchemes.gz
+    f = FoamFile(path)
+    if not _readable(f, path, FA_SCHEMES, {}, [], required=False):
+        return False
+    fs = _Dictionary(f, path, FA_SCHEMES, case_dir, False)
+    default = _tokens(_get(fs, "ddtSchemes", "default"))
+    if default is None:
+        return False
+    terms = {str(k): _tokens(v) for k, v in _entries_of(_get_quiet(fs.raw, "ddtSchemes"))
+             if k != "default"}
+    return _ddt_read_whole(fs, case_dir) and steady_entries(default, terms)
+
+
+def _area_solvers(data: dict, fa) -> None:
+    """Add faSolution's solver entries (`_solver_entries`) to `data["linear_solvers"]`, each
+    under the first key no entry already holds: its own name, else `FA_SOLUTION_KEY`'s, else
+    that with ` #2`, ` #3`, ... Nothing fvSolution says (nor an area entry added before it) is
+    ever written over, whatever its keys are (an fvSolution entry may be named
+    `faSolution/Cs` too)."""
+    entries = _solver_entries(fa)
+    if not entries:
+        return
+    held = data.setdefault("linear_solvers", {})
+    for key, spec in entries.items():
+        name, n = key, 1
+        while name in held:
+            name = FA_SOLUTION_KEY.format(key) + (f" #{n}" if n > 1 else "")
+            n += 1
+        held[name] = spec
 
 
 #: How `CaseConfig.unreadable` names the start-time directory when it cannot be listed or
@@ -949,7 +1153,8 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
                      regions: bool = False, regions_whole: bool = False,
                      solver: str | None = None, merge_values: bool = False,
                      compressed: bool = False, patches: bool = False,
-                     pair: Pair | None = None) -> CaseConfig:
+                     pair: Pair | None = None, braced: bool = False,
+                     area: bool = False) -> CaseConfig:
     """The case's settings as the checks need them. A value its dictionary writes through a
     directive the reader did not follow is reported in `unread_values` (TRD VER-3b); with
     `directives` (`--checks next`) the dictionary is read as the solver reads it, its includes
@@ -1005,7 +1210,21 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
     field-oracle sweep, FO-2).
 
     `pair` (TRD APL-8): the (fork, version) pair the caller read the run as, or None; the solver
-    lookups here take it (`multi_region`) and the configuration keeps it (`CaseConfig.pair`)."""
+    lookups here take it (`multi_region`) and the configuration keeps it (`CaseConfig.pair`).
+
+    `braced` (`--checks next`, `case.braced_values`, TRD VER-34): a `system/fvSchemes` (or a
+    region's) foamlib cannot parse, whose `divSchemes` holds a value with one braced dictionary
+    (`multivariateSelection { ... }`), is read whole when two reads agree entry for entry
+    (`_braced_read`); else, and without it, it is `unreadable` as before.
+
+    `area` (`--checks next`, `fa.equations`, TRD APL-17 as amended 18 Dec 2026): for a run whose
+    solver solves only on the finite-area mesh (`solvers.solves_on_area_only`), the solver the
+    verdict names (`solvers.run_solver`, the one rule: `solver`, the caller's reading of the
+    log's Exec line, else `controlDict`'s `application`, so a `-noBanner` log is read as the
+    verdict reads it), `system/finite-area/faSolution`'s
+    solver entries are read with fvSolution's (`_solver_entries`) into `linear_solvers`
+    (`_area_solvers`); the file is required, as the solver requires it. Without it, or for any
+    other solver, the file is not opened."""
     from foamlib import FoamFile
 
     data: dict = {}
@@ -1025,8 +1244,9 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
         failed: dict[str, str] = {}
         parsed = _readable(f, p, rel, failed, missing, required=required)
         d = _Dictionary(f if parsed else None, p, rel, case_dir, directives, merge_values)
-        if not parsed and not (directives and d.expand()):     # `${name}` stops foamlib
-            unreadable.update(failed)
+        if not parsed and not (directives and d.expand()) and \
+                not (braced and _schemes_file(rel) and _braced_read(d)):  # VER-34
+            unreadable.update(failed)                          # `${name}` stops foamlib
             return None
         opened.append(d)
         return d
@@ -1099,6 +1319,20 @@ def read_case_config(case_dir: str, *, buoyancy: bool = True, directives: bool =
         nouter = _count(_get(fv, "PIMPLE", "nOuterCorrectors"))
         if nouter is not None:
             data["n_outer_correctors"] = nouter
+
+    # --- faSolution (`area`, `fa.equations`, under --checks next): a finite-area-only solver's
+    # own solution dictionary, read as fvSolution is ---
+    if area and not multi:
+        from courant.case.solvers import run_solver, solves_on_area_only
+
+        named = run_solver(None, solver, data.get("solver"))
+        if named and solves_on_area_only(named, pair=pair) is True:
+            try:
+                fa = open_file(FA_SOLUTION, required=True)
+                if fa is not None:
+                    _area_solvers(data, fa)
+            except Exception as exc:  # noqa: BLE001 - said: the switch only adds (GATE-26)
+                unreadable[FA_SOLUTION] = _parse_failure(exc)
 
     # --- each region's own (T-MULTI-REGION, `regions`, under --checks next) ---
     ran = solver or data.get("solver")
@@ -1406,14 +1640,50 @@ def _thermo_values(thermo) -> tuple[dict[str, float], str | None]:
     """A thermophysicalProperties' values the checks read (`_THERMO_KEYS`) and its
     `thermoType/equationOfState`: the one reading, for the case's own file and each region's
     (T-MULTI-REGION-2, the review, B1)."""
+    eos = _get(thermo, "thermoType", "equationOfState")
+    return _mixture_values(thermo, _THERMO_KEYS), (str(eos) if eos is not None else None)
+
+
+def _mixture_values(thermo, groups) -> dict[str, float]:
+    """`mixture/<group>/<key>` for each (group, keys) of `groups`, each a finite scalar
+    (`_scalar`) or left out: the one reading of a thermophysicalProperties' values, for
+    `_THERMO_KEYS` (`_thermo_values`) and `_THERMO_LAW_KEYS` (`thermo_reading`) alike."""
     values: dict[str, float] = {}
-    for group, keys in _THERMO_KEYS:
+    for group, keys in groups:
         for key in keys:
             value = _scalar(_get(thermo, "mixture", group, key))
             if value is not None:
                 values[key] = value
-    eos = _get(thermo, "thermoType", "equationOfState")
-    return values, (str(eos) if eos is not None else None)
+    return values
+
+
+#: What TRD VER-42's Reynolds bound (`courant.case.reynolds.thermo_law`) reads of the same file
+#: beside `_THERMO_KEYS`, as `mixture/<group>/<key>`: sutherland's `As` and `Ts`
+#: (sutherlandTransportI.H) and incompressiblePerfectGas's own `pRef` (incompressiblePerfectGas.C).
+_THERMO_LAW_KEYS = (("transport", ("As", "Ts")), ("equationOfState", ("pRef",)))
+#: The `thermoType` words it reads (basicThermoTemplates.C prints them as the file writes them).
+THERMO_WORDS = ("type", "mixture", "transport", "thermo", "equationOfState", "specie", "energy")
+
+
+def thermo_reading(text: str) -> tuple[dict[str, float], str | None, dict[str, float],
+                                       dict[str, str]]:
+    """A `thermophysicalProperties` text read as the case reader reads the file (T-LAMINAR-SCOPE,
+    the review): foamlib's parse, each value through `_Dictionary.need` and `_scalar`. Returns
+    (`_thermo_values`'s values, its equation of state, `_THERMO_LAW_KEYS`' values, the
+    `thermoType` words). The first two are what `CaseConfig.transport` and `equation_of_state`
+    take from the file, so `physics.nu` and VER-42's bound read one fluid through one reader.
+    Raises when foamlib cannot parse the text (the caller gives no number)."""
+    from foamlib import FoamFile
+
+    from courant.case import foamguard
+
+    foamguard.check_text(text, "thermophysicalProperties")
+    thermo = _Dictionary(FoamFile.loads(text), "", "constant/thermophysicalProperties", "",
+                         False)
+    values, eos = _thermo_values(thermo)
+    law = _mixture_values(thermo, _THERMO_LAW_KEYS)
+    words = {k: w for k in THERMO_WORDS if isinstance(w := _get(thermo, "thermoType", k), str)}
+    return values, eos, law, words
 
 
 def _uniform_field(case_dir: str, rel: str, compressed: bool = False) -> float | None:
@@ -1509,6 +1779,8 @@ def _written_twice(fpath: str) -> bool:
 SET_CONSTRAINT_TYPES = ("cyclic", "cyclicAMI", "cyclicACMI", "cyclicSlip", "empty",
                         "nonuniformTransformCyclic", "processor", "processorCyclic",
                         "symmetryPlane", "symmetry", "wedge", "overset")
+#: The types whose patches v2406 puts in a group of the type's name (`type_groups`).
+_TYPE_GROUPS = frozenset({"wall", *SET_CONSTRAINT_TYPES})
 
 
 def _mesh_patches(case_dir: str, region: str | None) -> list[tuple[str, str, frozenset]] | None:
@@ -1536,62 +1808,91 @@ def _mesh_patches(case_dir: str, region: str | None) -> list[tuple[str, str, fro
         return None
     if groups is None or [n for n, _ in groups] != [p.name for p in listed]:
         return None
-    joined = {"wall", *SET_CONSTRAINT_TYPES}
-    return [(p.name, p.type, words | ({p.type} & joined)) for p, (_, words) in zip(listed, groups)]
+    return [(p.name, p.type, words | type_groups(p.type)) for p, (_, words) in zip(listed, groups)]
 
 
-def _resolved(entries: list | None,
-              mesh: list[tuple[str, str, frozenset]]) -> dict[str, str] | None:
-    """{patch: type} for each mesh patch one field's `boundaryField` entries give a type, as
-    v2406's `GeometricBoundaryField::readField` gives it (read in the pinned image): 1. a
-    dictionary entry whose unquoted key is the patch's name; 2. one whose unquoted key names one
-    of its groups, the last written first; 3. `empty` for an `empty` patch; else the entry
-    `dictionary::findDict` finds by its name (`wordre.csearch`: its text, quoted or not, then the
-    patterns). A key naming no patch gives nothing. `#includeEtc "caseDicts/setConstraintTypes"`
-    is its entries (`SET_CONSTRAINT_TYPES`) in its place. None when the entries cannot be read so:
-    any other directive or a `$name;` merge, a pattern the matcher does not evaluate, or
-    `entries` None (a key written twice: `_written_twice`)."""
+def type_groups(patch_type: str | None) -> frozenset[str]:
+    """The group v2406 puts a patch in by its type: `wall` for a wall (wallPolyPatch.C) and its
+    own type for a constraint patch (polyPatch.C `addGroup`; the types `SET_CONSTRAINT_TYPES`
+    names), none for a `patch`. The one rule, for the polyMesh's patches (`_mesh_patches`) and
+    the finite-area patches (`courant.case.area_courant`)."""
+    return frozenset({patch_type} & _TYPE_GROUPS) if patch_type else frozenset()
+
+
+def resolved_entries(entries: list | None, mesh: list[tuple[str, str, frozenset]], *,
+                     union: bool = False) -> dict[str, list[tuple[str | None, object]]] | None:
+    """{patch: [(type, entry), ...]}: the `boundaryField` entry each patch of `mesh` ((name,
+    type, groups), in order) takes, as v2406's `GeometricBoundaryField::readField` gives it
+    (read in the pinned image): 1. a dictionary entry whose unquoted key is the patch's name;
+    2. one whose unquoted key names one of its groups, the last written first; 3. `empty` for an
+    `empty` patch (no entry: `(empty, None)`); else the entry `dictionary::findDict` finds by
+    its name (`wordre.csearch`: its text, quoted or not, then the patterns). A key naming no
+    patch gives nothing; a patch no entry reaches is absent. `#includeEtc
+    "caseDicts/setConstraintTypes"` is its entries (`SET_CONSTRAINT_TYPES`, each `{type: <it>}`)
+    in its place. Each list holds the one entry found, except with `union`: where a pattern
+    tried before the one found is not evaluated (`wordre.csearch`'s unsure), every such
+    pattern's entry joins it, so the list holds whatever OpenFOAM may have taken (an upper
+    bound, `courant.case.area_courant`). None when the entries cannot be read so: any other
+    directive or a `$name;` merge, a pattern the matcher does not evaluate (without `union`), or
+    `entries` None (a key written twice: `_written_twice`). The one reading of which entry a
+    patch takes: `_resolved` (its type) and the area Courant number (its value) ask it."""
     from courant.case import wordre
 
     if entries is None:
         return None
 
-    flat: list[tuple[str, bool, str | None, bool]] = []     # (text, quoted, type, a dictionary)
+    # (text, quoted, type, the entry: a dictionary, or None)
+    flat: list[tuple[str, bool, str | None, object]] = []
     for key, value in entries:
         if key == "#includeEtc" and str(value).strip().strip('"') == "caseDicts/setConstraintTypes":
-            flat += [(t, False, t, True) for t in SET_CONSTRAINT_TYPES]
+            flat += [(t, False, t, {"type": t}) for t in SET_CONSTRAINT_TYPES]
             continue
         if key.startswith(("#", "$")):
             return None
         quoted = len(key) > 1 and key[0] == key[-1] == '"'
         is_dict = hasattr(value, "get")
         flat.append((key[1:-1] if quoted else key, quoted,
-                     _tokens(value.get("type")) if is_dict else None, is_dict))
-    out: dict[str, str | None] = {}
+                     _tokens(value.get("type")) if is_dict else None,
+                     value if is_dict else None))
+    out: dict[str, list[tuple[str | None, object]]] = {}
     names = {name for name, _, _ in mesh}
-    for text, quoted, ptype, is_dict in flat:               # 1. its own name
-        if is_dict and not quoted and text in names:
-            out[text] = ptype                               # a later writing merges over it
-    for text, quoted, ptype, is_dict in reversed(flat):     # 2. its groups, the last first
+    for text, quoted, ptype, entry in flat:                 # 1. its own name
+        if entry is not None and not quoted and text in names:
+            out[text] = [(ptype, entry)]                    # a later writing merges over it
+    for text, quoted, ptype, entry in reversed(flat):       # 2. its groups, the last first
         # `polyBoundaryMesh::indices(key, true)`: a key that names a patch names that patch alone
         # (set in 1.), never the group of the same name.
-        if is_dict and not quoted and text not in names:
+        if entry is not None and not quoted and text not in names:
             for name, _, groups in mesh:
                 if name not in out and text in groups:
-                    out[name] = ptype
+                    out[name] = [(ptype, entry)]
     keys = [(text, quoted) for text, quoted, _, _ in flat]
     for name, mesh_type, _ in mesh:                         # 3. empty, then findDict
         if name in out:
             continue
         if mesh_type == "empty":
-            out[name] = "empty"
+            out[name] = [("empty", None)]
             continue
         hits, unsure = wordre.csearch(keys, name)
-        if unsure:
+        if unsure and not union:
             return None
-        if hits and flat[hits[-1]][3]:
-            out[name] = flat[hits[-1]][2]
-    return {name: out[name] for name, _, _ in mesh if out.get(name)}
+        found = [(flat[hits[-1]][2], flat[hits[-1]][3])] if hits and flat[hits[-1]][3] \
+            is not None else []
+        found += [(flat[i][2], flat[i][3]) for i in unsure if flat[i][3] is not None]
+        if found:
+            out[name] = found
+    return {name: out[name] for name, _, _ in mesh if name in out}
+
+
+def _resolved(entries: list | None,
+              mesh: list[tuple[str, str, frozenset]]) -> dict[str, str] | None:
+    """{patch: type} for each mesh patch one field's `boundaryField` entries give a type, as
+    v2406's `GeometricBoundaryField::readField` gives it (`resolved_entries`, the one reading:
+    its entry's `type`). None where that is None."""
+    got = resolved_entries(entries, mesh)
+    if got is None:
+        return None
+    return {name: found[0][0] for name, found in got.items() if found[0][0]}
 
 
 def _by_patch(case_dir: str, region: str | None, boundary: dict[str, dict[str, str]],
@@ -1848,3 +2149,53 @@ def patch_entries(case_dir: str | os.PathLike[str], rel: str, compressed: bool =
                            "value": _numbers(getattr(value, "value", value)),
                            "supersonic": _switch(spec.get("supersonic"))}
     return out
+
+
+#: A directive or a macro in a dictionary's text: foamlib does not expand them, so what it reads
+#: of such a file need not be what the solver read.
+_DIRECTIVE_OR_MACRO = re.compile(r"(?m)^\s*#\s*\w|\$")
+
+
+def janaf_gas(case_dir: str | os.PathLike[str]) -> dict[str, object] | None:
+    """TRD VER-38 (a): the JANAF gas of a case's own `constant/thermophysicalProperties`, as
+    `regime.janaf_cp` reads it (`Tlow`, `Thigh`, `Tcommon`, `low`, `high`, `molWeight`), or
+    None. Only a file read whole by foamlib (no directive or macro in its text), whose
+    `thermoType` names `thermo janaf` and `equationOfState perfectGas` (gamma = Cp / (Cp - R)
+    holds of a perfect gas only), with `mixture/thermodynamics`' three temperatures and seven
+    coefficients in each set all numbers, and `mixture/specie/molWeight` a finite number above
+    zero (the review of T-READER-NOACCEPT: `molWeight 0` divided by zero). Read through
+    `_field_file` (guarded and noted, VER-14). What cannot be read shows nothing."""
+    case = os.fspath(case_dir)
+    rel = "constant/thermophysicalProperties"
+    path = os.path.join(case, rel)
+    if not may_read(path) or not os.path.isfile(path):
+        return None
+    try:
+        with reading(path), open(path, encoding="utf-8", errors="replace") as fh:
+            if _DIRECTIVE_OR_MACRO.search(fh.read()):
+                return None
+    except OSError:
+        return None
+    f = _field_file(case, rel)
+    if f is None:
+        return None
+    if _tokens(_get(f, "thermoType", "thermo")) != "janaf" or \
+            _tokens(_get(f, "thermoType", "equationOfState")) != "perfectGas":
+        return None
+    gas: dict[str, object] = {}
+    for key in ("Tlow", "Thigh", "Tcommon"):
+        value = _get(f, "mixture", "thermodynamics", key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        gas[key] = float(value)
+    for key, name in (("low", "lowCpCoeffs"), ("high", "highCpCoeffs")):
+        values = _numbers(_get(f, "mixture", "thermodynamics", name))
+        if values is None or len(values) != 7:
+            return None
+        gas[key] = tuple(values)
+    mw = _get(f, "mixture", "specie", "molWeight")
+    if isinstance(mw, bool) or not isinstance(mw, (int, float)) \
+            or not math.isfinite(float(mw)) or float(mw) <= 0:
+        return None                      # R = R_universal / molWeight needs molWeight > 0
+    gas["molWeight"] = float(mw)
+    return gas

@@ -77,12 +77,16 @@ PROCESS_ALLOWED = {"courant.verify.batch": ("multiprocessing", "concurrent.futur
 #: Packages whose every module hands a verdict on, or decides one.
 VERDICT_PACKAGES = ("verify", "gate", "mcp", "record", "live")
 #: Commands that read a run and print what they found, and `explain`, which prints what a code
-#: in a verdict means: it reads only the package, so it is held to the verdict's path too; and
-#: `history`, which lists the verdicts records hold (REC-3).
+#: in a verdict means: it reads only the package, so it is held to the verdict's path too;
+#: `history`, which lists the verdicts records hold (REC-3); and `usage`, which reads and writes
+#: the local usage file and spool only (T-USAGE-RECORD); and `pack`, which checks a signed pack
+#: offline and re-derives its verdict (REC-4).
 VERDICT_COMMANDS = ("verify", "gate", "tour", "live", "mcp", "preflight", "convergence", "audit",
-                    "precheck", "report", "explain", "history")
+                    "precheck", "report", "explain", "history", "usage", "pack")
 #: Commands whose purpose is to reach a model or the network, and which say so (NETWORK.md).
-MAY_REACH_OUT = ("ctest", "spec", "doctor", "update")
+#: `usage_flush` is `courant usage flush`, which sends the spooled usage events (T-USAGE-SEND C9);
+#: `courant usage`'s other subcommands stay on the verdict path, in `usage`.
+MAY_REACH_OUT = ("ctest", "spec", "doctor", "update", "usage_flush")
 
 
 # ---------------------------------------------------------------------------- reading imports

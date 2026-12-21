@@ -24,7 +24,7 @@ import pytest
 from typer.testing import CliRunner
 
 from courant.cli.tail import choose_log, find_log
-from courant.verify import verify_path
+from courant.verify import sentences, verify_path
 from courant.verify.checks import LOG_BY_CONTENT, NEXT
 from courant.verify.ingest import InputError
 
@@ -69,14 +69,33 @@ def reference(tmp_path_factory) -> dict:
     return _doc(_case(tmp_path_factory.mktemp("ref") / "cavity", "log.icoFoam"))
 
 
-def _same_judgement(got: dict, ref: dict) -> None:
-    """The verdict the solver's own log gets: everything but the manifest and the log notes."""
+def _stopped(log: str) -> str:
+    """The stop sentence's words up to what it says (`sentences.STOPPED`, TRD VER-40), naming
+    `log`; with `log` "" the words before any log's name."""
+    head = sentences.STOPPED.split("{how}")[0]
+    return head.format(log=log) if log else head.split("{log}")[0]
+
+
+def _as_reference(not_assessed: list[str], log: str) -> list[str]:
+    """`not_assessed` with the stop sentence, which names the log the verdict read, naming the
+    reference's `log.icoFoam` in its place. There is exactly one stop sentence and it names
+    `log`, so one naming another log is not taken for the reference's."""
+    own, ref = _stopped(log), _stopped("log.icoFoam")
+    stops = [s for s in not_assessed if s.startswith(_stopped(""))]
+    assert len(stops) == 1 and stops[0].startswith(own), (log, stops)
+    return [ref + s[len(own):] if s.startswith(own) else s for s in not_assessed]
+
+
+def _same_judgement(got: dict, ref: dict, log: str) -> None:
+    """The verdict the solver's own log gets: everything but the manifest and the log notes
+    (the stop sentence names `log`, the log read)."""
     for key in ("verdict", "rule", "grade", "reasons", "convergence", "stats", "basis",
                 "probable_causes", "next_action", "advisories"):
         assert got[key] == ref[key], key
     for key in ("fork", "solver", "solver_version", "tier", "source"):
         assert got["run"][key] == ref["run"][key], key
-    assert [s for s in got["not_assessed"] if s in ref["not_assessed"]] == ref["not_assessed"]
+    said = _as_reference(got["not_assessed"], log)
+    assert [s for s in said if s in ref["not_assessed"]] == ref["not_assessed"]
 
 
 def _paths(doc: dict) -> list[str]:
@@ -103,7 +122,7 @@ def _found_by_content(tmp_path, reference, name):
     assert find_log(case) is None
     assert find_log(case, checks="next", finished=True) == case / name
     doc = _doc(case)
-    _same_judgement(doc, reference)
+    _same_judgement(doc, reference, name)
     assert name in _paths(doc)
 
 
@@ -147,8 +166,9 @@ def test_combined_scheduler_file(tmp_path, reference):
     assert combined[start:end] == SOLVER
     assert programs == ("blockMesh", "checkMesh", "icoFoam", "transformPoints")
     doc = _doc(case)
-    _same_judgement(doc, reference)
-    said = [s for s in doc["not_assessed"] if s not in reference["not_assessed"]]
+    _same_judgement(doc, reference, "slurm-4711.out")
+    said = [s for s in _as_reference(doc["not_assessed"], "slurm-4711.out")
+            if s not in reference["not_assessed"]]
     assert len(said) == 1 and "slurm-4711.out" in said[0] and "icoFoam" in said[0], said
     line = combined[:start].count("\n") + 1
     assert f"line {line}" in said[0], said
@@ -335,7 +355,7 @@ def outside(tmp_path) -> tuple[Path, Path]:
 def test_log_argument_outside_the_case(outside, reference):
     case, log = outside
     doc = _doc(case, log=log)
-    _same_judgement(doc, reference)
+    _same_judgement(doc, reference, "../out/slurm-4711.out")
     assert "../out/slurm-4711.out" in _paths(doc)
     default = _doc(case, checks="default", log=log)
     assert default["verdict"] == "accept"
@@ -345,7 +365,7 @@ def test_log_argument_is_cut_under_next(tmp_path, reference):
     case = _deck(tmp_path / "cavity")
     log = case / "scheduler.txt"
     log.write_text(BLOCKMESH + SOLVER + TRANSFORM)
-    _same_judgement(_doc(case, log=log), reference)
+    _same_judgement(_doc(case, log=log), reference, "scheduler.txt")
 
 
 def test_log_argument_refused_for_a_log_path(outside):

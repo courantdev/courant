@@ -44,21 +44,36 @@ def _committed_fvschemes() -> list[Path]:
 _NOT_FOLLOWED = re.compile(r"[$#]|(?<![\w.])\d+\s*\{")
 
 
+def _braced_value(text: str) -> bool:
+    """Whether `text` writes the one other brace in a value the module docstring names, a value
+    holding one braced dictionary after its words (`div(phi,Yi_h) Gauss multivariateSelection
+    { O2 limitedLinear01 1; };`, the four combustion `fvSchemes` committed with T-DICT-BRACED in
+    24066356): the scan follows it only with `braced` (TRD VER-34, behind `--checks next`), which
+    otherwise reads a file as the scan without it does (`test_dict_braced`), so a file it then
+    follows, a block among it, was refused for that form alone. foamlib reads no entry of one."""
+    found = dictscan.scan(text, braced=True)
+    return found is not None and bool(found.blocks)
+
+
+def _refused_for_a_named_form(text: str) -> bool:
+    return bool(_NOT_FOLLOWED.search(deck.strip_comments(text))) or _braced_value(text)
+
+
 def test_every_committed_fvschemes_is_read_as_foamlib_reads_it_or_holds_a_macro():
     """Every committed `fvSchemes`: the scan gives foamlib's top-level keywords, in order, on every
     one that writes nothing the scan does not follow, and refuses the rest, each of which writes
-    a `$macro` (pitzDaily's `$turbulence`, and the like) or a uniform list in braces: nothing else
-    is refused. 56 files here on 24 Nov (44 read, 11 refused for a macro, 1 for a uniform list);
-    the public tree holds fewer, since the corpus stays private, so the counts are the tree's own
-    (0.6.0's public release gate, 26 Oct)."""
+    a `$macro` (pitzDaily's `$turbulence`, and the like), a uniform list in braces, or a braced
+    dictionary in a value (`_braced_value`): nothing else is refused. 56 files here on 24 Nov (44
+    read, 11 refused for a macro, 1 for a uniform list), and 4 more refused for a braced value
+    since T-DICT-BRACED (16 Dec); the public tree holds fewer, since the corpus stays private, so
+    the counts are the tree's own (0.6.0's public release gate, 26 Oct)."""
     from foamlib import FoamFile
 
     from courant.case._foam_reader import _entries_of
 
     files = _committed_fvschemes()
     assert len(files) >= 10
-    not_followed = sum(1 for f in files if _NOT_FOLLOWED.search(
-        deck.strip_comments(f.read_text(errors="replace"))))
+    not_followed = sum(1 for f in files if _refused_for_a_named_form(f.read_text(errors="replace")))
     followed = 0
     for f in files:
         text = f.read_text(errors="replace")
@@ -67,7 +82,7 @@ def test_every_committed_fvschemes_is_read_as_foamlib_reads_it_or_holds_a_macro(
             top = [k for k, _ in _entries_of(FoamFile(f))]
         keys = _keys(text)
         if keys is None:
-            assert _NOT_FOLLOWED.search(deck.strip_comments(text)), f
+            assert _refused_for_a_named_form(text), f
             continue
         followed += 1
         assert [k for k in keys if k != "FoamFile"] == top, f

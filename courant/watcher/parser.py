@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -75,10 +76,21 @@ _RE_MOTION_SOLVE = re.compile(r"Solving for (?:cellDisplacement|cellMotionU)\w*,
 #: 1e-02 throughout.
 #:
 #: Every multiphase and multi-region solver OpenFOAM ships names fields this way.
+#:
+#: The field-name pattern is one constant, `FIELD_NAME`, which every residual-line regex here and
+#: `courant.verify.reading._RESIDUAL_LINE` are built from (TRD VER-46). `SCOPED_FIELD_NAME` adds
+#: `:`, for the scoped names a library prints (`IOobject::scopedName`: MPPIC's packing model solves
+#: `kinematicCloud:alpha`, Implicit.C:52 and :215); read only under `log.scoped_names`
+#: (`LogParser(scoped=True)`, behind `--checks next`). `@` is in neither, so it stays the region
+#: separator alone (`REGION_SEPARATOR`).
+FIELD_NAME = r"[\w.]+"
+SCOPED_FIELD_NAME = r"[\w.:]+"
 _RE_RESIDUAL = re.compile(
-    r"Solving for ([\w.]+),\s*Initial residual = (\S+),\s*Final residual = (\S+),"
+    r"Solving for (" + FIELD_NAME + r"),\s*Initial residual = (\S+),\s*Final residual = (\S+),"
     r"\s*No Iterations (\d+)"
 )
+#: `_RE_RESIDUAL` reading a scoped name too (`log.scoped_names`).
+_RE_SCOPED_RESIDUAL = re.compile(_RE_RESIDUAL.pattern.replace(FIELD_NAME, SCOPED_FIELD_NAME))
 #: The region headers v2406's multi-region solvers print before solving a region (read from
 #: `chtMultiRegionFoam.C`, `chtMultiRegionSimpleFoam.C`, `chtMultiRegionTwoPhaseEulerFoam.C` and
 #: their `solveFluid.H`, `solveSolid.H`): `Solving for fluid region bottomAir`, `Solving for
@@ -173,10 +185,43 @@ _RE_PREFIXED_TIME = re.compile(r"^( +)Time = \S")
 #: A prefix, once its width is known: a region's name and its padding, or blanks.
 _RE_PREFIX = re.compile(r"^(\S*) +$")
 #: The separator between a field and its region in a residual key under `regions=True`: `h@heater`.
-#: `@` is outside the field-name pattern `_RE_RESIDUAL` reads (`[\w.]+`), so no field read from a
-#: log carries one, and a suffix keeps the field's own name first: `alpha.water@fluid` is still a
-#: phase fraction to every reader that asks `startswith("alpha.")`.
+#: `@` is outside both field-name patterns the residual lines are read with (`FIELD_NAME`,
+#: `[\w.]+`, and `SCOPED_FIELD_NAME`, `[\w.:]+`), so no field read from a log carries one, and a
+#: suffix keeps the field's own name first: `alpha.water@fluid` is still a volume fraction to
+#: `is_volume_fraction`.
 REGION_SEPARATOR = "@"
+#: The volume fraction an MPPIC packing model solves for its cloud (`PackingModels/Implicit/
+#: Implicit.C:52`, `IOobject::scopedName(owner().name(), "alpha")`, solved at :215;
+#: `tests/fixtures/solvers/v2406-library.json`'s `selectable.packingModel`, `{word}:alpha`): the
+#: cloud's `word`, the scope separator, `alpha`. Read only under `log.scoped_names`.
+_PACKING_FRACTION = re.compile(FIELD_NAME + r":alpha")
+
+
+def is_volume_fraction(field: str) -> bool:
+    """Whether a residual key is a volume fraction's, whose initial residual tracks how far the
+    fraction moved rather than how far the solution is from its equations, so no flow bar and
+    no slope fit judges it (`verification.convergence`, `watcher.anomaly`, `live.engine`): a
+    phase's (`alpha.water`, `alpha.air@fluid`, multiphaseInterFoam's `alphas`) or a packing
+    model's (`kinematicCloud:alpha`, TRD VER-46). Still read, named and judged otherwise: a NaN
+    in one is a divergence like any other. The one predicate; no reader keeps its own. The live
+    engine reads it too, so its phase test is now case-insensitive (`Alpha.water`), where its
+    own `_phase` was not."""
+    lowered = field.lower()
+    return (lowered.startswith("alpha.") or lowered == "alphas"
+            or _PACKING_FRACTION.fullmatch(field.split(REGION_SEPARATOR, 1)[0]) is not None)
+#: TRD VER-44 (`log.regions.coupled`, behind `--checks next`): the place a coupled energy solve's
+#: residual is keyed under, `h@(coupled regions)`. OpenFOAM's `word` holds no blank and no
+#: parenthesis, so it is never a region's name, and the trust boundary takes no word of it for one
+#: (`redact.region_places` skips a key with a blank; `support._keyed_regions` reads a word).
+COUPLED_PLACE = "(coupled regions)"
+
+
+def _is_energy(name: str) -> bool:
+    """Whether a printed name is the thermo's energy, `{energy}` as the solver tables read it
+    (`solvers.names_field`, the one reading: h, e, ha or ea)."""
+    from courant.case.solvers import names_field
+
+    return bool(names_field("{energy}", name))
 
 
 def regions_in(text: str) -> tuple[str, ...]:
@@ -209,18 +254,54 @@ def names_regions(text: str | None) -> bool:
 #: A foamMultiRun residual line behind a region's prefix: the region's name, the padding, then the
 #: linear solver's own line (`bottomAir DILUPBiCGStab:  Solving for h, Initial residual = ...`).
 #: Its prefix names its region whether or not the prefix's width is known yet.
-_RE_PREFIXED_RESIDUAL = re.compile(r"^(\S+) +\S+:\s+Solving for [\w.]+,\s*Initial residual")
+_RE_PREFIXED_RESIDUAL = re.compile(r"^(\S+) +\S+:\s+Solving for " + FIELD_NAME
+                                   + r",\s*Initial residual")
+#: `_RE_PREFIXED_RESIDUAL` reading a scoped name too: what `log_regions` reads, whatever the mode
+#: (a superset, so the trust boundary can only learn more places to redact; `:` makes no place).
+_RE_SCOPED_PREFIXED_RESIDUAL = re.compile(
+    _RE_PREFIXED_RESIDUAL.pattern.replace(FIELD_NAME, SCOPED_FIELD_NAME))
 #: The lines foamMultiRun writes behind the blank prefix that the trust boundary keeps, any of
 #: which gives the prefix's width: `Time =`, `deltaT =`, `ExecutionTime =`, `End`.
 _RE_BLANK_PREFIXED = re.compile(r"^( +)(?:Time = \S|deltaT = |ExecutionTime = |End[ \t]*$)")
+
+
+#: T-LOG-LIMIT: how much of a log `iter_lines` splits at once, in characters.
+LINE_PIECE = 1 << 20
+
+
+def line_pieces(text: str, chunk: int = LINE_PIECE):
+    """`text` in pieces of about `chunk` characters, each ending just after a "\\n" (the last
+    piece at the end of `text`), whose concatenation is `text`: the one rule by which a long log
+    is walked a piece at a time (`iter_lines`, `courant.diagnosis.kb.words_found`; T-LOG-LIMIT,
+    GATE-10 as amended 19 Dec 2026). A "\\n" ends a line for `str.splitlines` whatever comes
+    before it (a "\\r\\n" stays whole, its "\\r" before the cut), and no plain word of the
+    knowledge base holds one, so no line and no word spans two pieces."""
+    pos, n = 0, len(text)
+    while pos < n:
+        cut = pos + chunk
+        if cut >= n:
+            end = n
+        else:
+            nl = text.find("\n", cut - 1)
+            end = n if nl == -1 else nl + 1
+        yield text[pos:end]
+        pos = end
+
+
+def iter_lines(text: str, keepends: bool = False, *, chunk: int = LINE_PIECE):
+    """`text.splitlines(keepends)`'s items, one piece of about `chunk` characters at a time
+    (`line_pieces`), so a reader of a long log holds one piece's lines, never a list of every line
+    (T-LOG-LIMIT, GATE-10 as amended 19 Dec 2026); the items are the same, in order."""
+    for piece in line_pieces(text, chunk):
+        yield from piece.splitlines(keepends)
 
 
 def log_regions(text: str | None) -> tuple[str, ...]:
     """Every region a multi-region log names, in any way this parser reads one, in the order the
     log first names them: an ESI region header (`Solving for fluid region air`), a `Region: air
     Courant Number` line, the region in foamMultiRun's prefix of a residual line
-    (`_RE_PREFIXED_RESIDUAL`), and of a Courant line once a line behind the blank prefix has
-    given the prefix's width (`_RE_BLANK_PREFIXED`, `_RE_PREFIX`, as `LogParser` reads it under
+    (`_RE_SCOPED_PREFIXED_RESIDUAL`, a scoped name read too), and of a Courant line once a line
+    behind the blank prefix has given the prefix's width (`_RE_BLANK_PREFIXED`, `_RE_PREFIX`, as `LogParser` reads it under
     `multirun`). A window of the log (the 200 lines the trust boundary keeps of a run with many
     regions) may hold no `Time =` line, so the width is not taken from that line alone (the
     review of T-REGION-KEYS-BUNDLE). Read from the text whatever the mode and the solver, so the
@@ -228,9 +309,9 @@ def log_regions(text: str | None) -> tuple[str, ...]:
     (`courant.diagnosis.redact.region_places`). A one-region log names none."""
     names: dict[str, None] = {}
     width = None
-    for line in (text or "").splitlines():
+    for line in iter_lines(text or ""):                 # T-LOG-LIMIT: no list of every line
         m = (_RE_REGION.match(line) or _RE_REGION_COURANT.match(line)
-             or _RE_PREFIXED_RESIDUAL.match(line))
+             or _RE_SCOPED_PREFIXED_RESIDUAL.match(line))
         if m:
             names.setdefault(m.group(1))
             continue
@@ -309,6 +390,13 @@ def reread_fvschemes(text: str | None) -> bool:
     return False
 
 
+def reread_any(text: str | None) -> bool:
+    """Whether a log says the solver read any watched dictionary again during the run (`_REREAD`
+    anywhere): the values it read at the start were then not the ones the whole run used (TRD
+    VER-47, `courant.case.reynolds._fed`). One search, linear in the log's length."""
+    return _REREAD in (text or "")
+
+
 _RE_CONTINUITY = re.compile(
     r"time step continuity errors :\s*sum local = (\S+),\s*global = (\S+),"
     r"\s*cumulative = (\S+)"
@@ -349,6 +437,12 @@ _RE_FATAL_SIGNAL = re.compile(
 #: separately from the patterns above because it says *that* a signal fired
 #: without saying which — the naming frame follows it.
 _RE_STACK_TRACE_HEADER = re.compile(r"\[stack trace\]")
+
+#: TRD VER-38 (b): OpenFOAM's warning that a type was registered twice in a run-time selection
+#: table (a library loaded twice, or two libraries naming one type). runTimeSelectionTables.H
+#: writes it to `std::cerr` and then calls `error::safePrintStack`, whose `[stack trace]` is no
+#: fatal signal: the run goes on. Read only under `LogParser(duplicate_entry=True)`.
+_RE_DUPLICATE_ENTRY = re.compile(r"^Duplicate entry \S+ in runtime table \S+")
 
 #: Which signal, when the log says. Ordered: the handler name is definitive, the
 #: shell message is a fallback.
@@ -568,13 +662,14 @@ class LogParser:
     def __init__(self, run_id: str, start_seq: int = 0, *, regions: bool = False,
                  multirun: bool = False, region_courant_first: bool = False,
                  phi_courant: bool = False, central_courant: bool = False,
-                 pair: tuple[str, str] | None = None):
+                 pair: tuple[str, str] | None = None, step_marker: str | None = None,
+                 duplicate_entry: bool = False, coupled: bool = False, scoped: bool = False):
         """`regions` (TRD VER-20; `log.regions`, behind `--checks next` in the verdict): key each
         residual by the region the log names for it, `<field>@<region>`, so a multi-region
         log's regions are never merged; take a step's Courant number as the largest region's,
         as `compressibleMultiRegionCourantNo.H` takes it for the time step; and store no
         residual from a coupled energy solve, which no region header names (a NaN there is
-        still a divergence). Off, a multi-region log parses as v0.5.0 parsed it: one set of
+        still a divergence), but its energy line under `coupled`. Off, a multi-region log parses as v0.5.0 parsed it: one set of
         fields, a field's last solve in a step standing for every region that solves it.
 
         `multirun` (with `regions`): the run is OpenFOAM.org's `foamMultiRun`, whose lines name
@@ -692,14 +787,42 @@ class LogParser:
         carried opens the series, as before rule (4); a solver whose Courant line follows its
         `Time =` (every one but rhoCentralFoam) prints no central value, so rule (4) never takes
         its first step for another's, and a previous application's solves still open its series.
-        Off, none of the four: the series runs across applications as 0.8.0 reads it."""
+        Off, none of the four: the series runs across applications as 0.8.0 reads it.
+
+        `step_marker` (TRD VER-36, `log.step_marker`, behind `--checks next`): the words the log's
+        solver prints its step with in place of `Time = ` (`time_markers.log_step_marker`, which
+        `courant.verify.pipeline.parser_for` passes: electrostaticFoam's `Iteration = `, the
+        solid-displacement solvers' `Iteration: `, shallowWaterFoam's ` Time = `). A line that begins with them is read as the
+        `Time =` line with the same value, by every rule above. None (every other log), as
+        before.
+
+        `coupled` (with `regions`; TRD VER-44, `log.regions.coupled`, behind `--checks next`): the
+        first residual line after each `Solving energy coupled regions` header whose field is
+        the thermo's energy (`solvers.names_field("{energy}", ...)`: h, e, ha or ea) is stored as
+        `<field>@(coupled regions)` (`COUPLED_PLACE`), apart from every region. v2406 solves the
+        assembled matrix once and prints one line for it, named after the first fluid's energy
+        (chtMultiRegionFoam.C:134-135, fvScalarMatrix.C:257-289). What is taken resets at each
+        coupled header and at `Time =`. Every other line before the next region header or `Time
+        =` (chtMultiRegionSimpleFoam's header-less p_rgh, radiation's G) is unattributed, as
+        before. A NaN or Inf there is a divergence of the field as printed (`h`), either way.
+        Off, nothing after a coupled header is stored, as before.
+
+        `scoped` (TRD VER-46, `log.scoped_names`, behind `--checks next`): a residual line's field
+        is read as `SCOPED_FIELD_NAME`, `[\\w.:]+`, so a scoped name a library prints
+        (`kinematicCloud:alpha`) is a residual key like any other. Off, `FIELD_NAME`, and such a
+        line is dropped, as before."""
         self.run_id = run_id
+        #: The residual line read (`scoped`): `_RE_SCOPED_RESIDUAL`, else `_RE_RESIDUAL`.
+        self._re_residual = _RE_SCOPED_RESIDUAL if scoped else _RE_RESIDUAL
+        self._step_marker = step_marker or None
         self._regions = regions
         self._multirun = regions and multirun
         #: The settings it was built with, read by the verdict's sentences so the pipeline keeps no
         #: second copy (`courant.verify.pipeline.parser_for`, the one place they are set).
         self.keyed = regions
         self.multirun_solver = multirun
+        #: Whether a coupled energy solve's line is stored (`coupled`, with `regions`).
+        self.coupled_energy = regions and coupled
         self._region_courant_first = regions and region_courant_first
         self._phi_courant = phi_courant
         #: Read by `courant.verify.pipeline.parser_for`'s callers, as `keyed` is.
@@ -740,8 +863,11 @@ class LogParser:
         self._kept_at_start: tuple[_StepBuilder, float | None, float | None] | None = None
         self._region: str | None = None      # the region the last header or prefix named
         self._coupled = False                # inside a coupled energy solve, this step
+        self._coupled_taken = False          # its energy line was stored (`coupled`)
         #: Residual lines inside a coupled energy solve that were not stored (`regions=True`).
         self.unattributed = 0
+        #: Coupled energy lines stored as `<field>@(coupled regions)` (`coupled`, VER-44).
+        self.coupled_stored = 0
         #: The width of foamMultiRun's prefix, once read (`multirun`); None until then.
         self.prefix_width: int | None = None
         #: Whether a region's own Courant number was read (`regions=True`): the verdict says the
@@ -761,6 +887,14 @@ class LogParser:
         self._foam_fatal_seen = False
         self._crash_emitted = False      # dedupe inline crash vs close() crash
         self._stack_trace_at: int | None = None   # a deferred [stack trace]
+        #: TRD VER-38 (b) (`reader.noaccept`, behind `--checks next` in the verdict): a `[stack
+        #: trace]` line directly after OpenFOAM's `Duplicate entry <key> in runtime table
+        #: <table>` warning (`_RE_DUPLICATE_ENTRY`) sets no crash; each one passed over is
+        #: counted in `duplicate_entry_traces`, which the verdict reads. A signal frame inside
+        #: it, a FOAM FATAL ERROR, any other `[stack trace]`, a non-zero exit code still crash.
+        self.duplicate_entry = duplicate_entry
+        self.duplicate_entry_traces = 0
+        self._after_duplicate = False
         #: TRD ADP-3: of the log's non-blank lines from its first `Time =` on (the time loop;
         #: the banner and the setup before it are no step's), those a pattern here read and
         #: those it did not (`recognised_share`). Counted beside the events, which they change
@@ -1040,6 +1174,8 @@ class LogParser:
         order (`_release_held`), before the line itself is read (after an application's start
         that left the last step pending, a child's banner, the lines after it are held again);
         any other line is held."""
+        if self._step_marker is not None and line.startswith(self._step_marker):
+            line = "Time = " + line[len(self._step_marker):]     # VER-36: the solver's own step
         if self._held is None:
             return self._read_counted(line, offset)
         if _RE_CENTRAL_COURANT.match(line):
@@ -1106,6 +1242,13 @@ class LogParser:
             if line is None:
                 return events
 
+        if self.duplicate_entry:                # VER-38 (b): the line right after the warning
+            after, self._after_duplicate = self._after_duplicate, bool(
+                _RE_DUPLICATE_ENTRY.match(line))
+            if after and line.strip() == "[stack trace]":
+                self.duplicate_entry_traces += 1
+                return events
+
         if self.central_courant:
             started = self._section_start(line)
             if started is not None:
@@ -1163,7 +1306,7 @@ class LogParser:
             self._step._opened = True
             self._in_loop = True
             self._iter_index += 1
-            self._region, self._coupled = None, False
+            self._region, self._coupled, self._coupled_taken = None, False, False
             val = _to_float(m.group(1))
             self._step.time = val
             # steady solvers print integer 'Time' = iteration index
@@ -1215,33 +1358,43 @@ class LogParser:
                 self._region, self._coupled = m.group(1), False
                 return events
             if _RE_COUPLED.match(line):
-                self._region, self._coupled = None, True
+                self._region, self._coupled, self._coupled_taken = None, True, False
                 return events
             m = _RE_REGION_COURANT.match(line)
             if m:
                 self._take_region_courant(_to_float(m.group(3)))
                 return events
 
-        m = _RE_RESIDUAL.search(line)
+        m = self._re_residual.search(line)
         if m:
             fieldname, init_s, final_s, iters_s = m.groups()
             init = _to_float(init_s)
             fin = _to_float(final_s)
             if self._regions and self._region is not None:
                 fieldname = f"{fieldname}{REGION_SEPARATOR}{self._region}"
+            key = fieldname
             if self._regions and self._coupled:
-                # No region the log names: stored under none, never merged into one.
-                self.unattributed += 1
-            else:
+                if self.coupled_energy and not self._coupled_taken and _is_energy(fieldname):
+                    # VER-44: the assembled matrix's one line, apart from every region.
+                    self._coupled_taken = True
+                    self.coupled_stored += 1
+                    key = f"{fieldname}{REGION_SEPARATOR}{COUPLED_PLACE}"
+                else:
+                    # No region the log names: stored under none, never merged into one.
+                    self.unattributed += 1
+                    key = None
+            if key is not None:
+                # T-LOG-LIMIT: one string per name, not a new one each step (equal strings)
+                key = sys.intern(key)
                 if init is not None:
-                    self._step.initial_residuals[fieldname] = init
-                    self._step.first_initial_residuals.setdefault(fieldname, init)
-                    self._step.first_offsets.setdefault(fieldname, offset)
+                    self._step.initial_residuals[key] = init
+                    self._step.first_initial_residuals.setdefault(key, init)
+                    self._step.first_offsets.setdefault(key, offset)
                 if fin is not None:
-                    self._step.final_residuals[fieldname] = fin
+                    self._step.final_residuals[key] = fin
                 if len(iters_s) <= 19:      # a label (64 bits at most); past Python's
                     # 4,300-digit `int()` limit a longer one would end the read
-                    self._step.solver_iterations[fieldname] = int(iters_s)
+                    self._step.solver_iterations[key] = int(iters_s)
                 self._step._has_data = True
             # per-line divergence: a NaN/Inf residual is an immediate red flag
             if _is_bad(init) or _is_bad(fin):

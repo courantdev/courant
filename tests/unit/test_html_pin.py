@@ -59,13 +59,30 @@ BLOWUP = CORPUS / "icoFoam_cavity__cfl_blowup"
 #: rates by study (the hashes before were 11eee7e1…, 093c788b… and a949251f…). Against b54795bd's
 #: render (4cd64bc3…, 97e48543…, 6f34e551…, reproduced in a detached worktree) exactly two lines
 #: differ on each page, the verdict's `tool.version` line and `about.footer()`; html.py did not change.
+#: Recorded again on 18 Dec 2026 (fix/suite2-verdict-path), for 1.0.2: b24f6bcc's bump to 1.0.2 and
+#: RM-01 v15 in certification.json (2e888554) moved them; the release chain did not record them
+#: again. The hashes before, afb9d8cb's, were 43ef0ce0…, 86532192… and 5db46907…, reproduced by
+#: rendering the three pages with `checks_as_080` from afb9d8cb's tree; 2e888554's tree gives the
+#: hashes below, as eea846bc's does, so T-CRED-REPORT's html.py change (behind next) moves none.
+#: On each page exactly two lines differ, the verdict's `tool.version` line (1.0.1 to 1.0.2) and
+#: `about.footer()`: 1.0.2's measured error rates (11 Dec 2026), and the healthy-run rates by study
+#: "not stated for this build", since the packaged supported-versions table was written for
+#: 1.0.1's tree 9ac6c5f2, not 1.0.2's 5cad29da (T-ABOUT-RM21's rule).
+#: Recorded again on 20 Dec 2026 at RELEASE-1.1.0 step 15b, after S's relock and the table
+#: written at 422fc9d1 for 1.1.0's frozen tree 37670857. The hashes before (2e888554's,
+#: 8c744264…, 62c20209…, 3288f375…) are reproduced by rendering the three pages with
+#: `checks_as_080` from a detached worktree at 2e888554. On each page exactly two lines differ, the
+#: verdict's `tool.version` line (1.0.2 to 1.1.0) and `about.footer()`: 1.1.0's measured error
+#: rates (RM-01 v16, 19 Dec 2026) and the healthy-run rates by study, now stated (RM-21 version 2
+#: on ESI v2312, v2412, v2506, v2512 and v2606; RM-43 on v2406, measured at 1.0.0); html.py did
+#: not change.
 RENDER_HTML_AT_1_0_0 = {
     "demo case with its inputs":
-        "43ef0ce0a17ebd7b4fc8578646e06eb425a1f645f5535c00420b74643f23e3ea",
+        "36d5405aa2e73eea7b9ad1fef938a4392df873651fe7375745b8d9154843f640",
     "cfl_blowup corpus log with its inputs":
-        "86532192550dae44232b3f4ecd815064ee18ef3b7f7f292dd90778a82ed399f8",
+        "51fcb621d2f167a2a1da0f758c0547a03a783ea799a281f3964d6a0efa41d343",
     "demo case with a non-matching spec":
-        "5db46907217f71d81d5056eeb4c4774db443ad5cfa5e13863a02508f8dfb4c6a",
+        "5958997c74d0143f9ad0f5bfed01b322b96802fdf80092ae9b7cf58d3be53b69",
 }
 
 

@@ -201,21 +201,18 @@ def case_log(case: str | Path) -> str | None:
     it cannot be read: what the drafter reads a reference with, and what conformance reads a
     case with when no run was given (`courant spec check`), so both read one case alike. A log
     written by several applications (a scheduler file found by its content, TRD VER-24) is the
-    solver's section of it (`tail.solver_section`), the text `courant verify` judges."""
-    import gzip
-
+    solver's section of it (`tail.solver_section`), the text `courant verify` judges. Read by
+    the verdict's own reader (`ingest.read_log`): a log longer than the most Courant reads of one
+    log is read to the same last whole line (GATE-10, T-BIG-PARALLEL-READ), so no fact is drafted
+    or checked from text the verdict did not read."""
     from courant.cli.tail import find_log, solver_section
+    from courant.verify.ingest import read_log
 
     try:
         log = find_log(case, checks="next", finished=True)
         if log is None:
             return None
-        log = Path(log)
-        if log.suffix == ".gz":
-            with gzip.open(log, "rt", encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-        else:
-            text = log.read_text(encoding="utf-8", errors="replace")
+        text, _cut = read_log(Path(log), "next")
         cut = solver_section(text)
         return text if cut is None else text[cut[0]:cut[1]]
     except Exception:  # noqa: BLE001 - no log read: the facts it gives are unknown, not pinned

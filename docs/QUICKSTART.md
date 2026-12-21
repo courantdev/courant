@@ -2,7 +2,9 @@
 
 This page takes one OpenFOAM case of yours from install to a verdict you can send. `./my_case` is
 your case directory after its solve (its `system/`, `constant/`, time directories and the solver
-log). Every command reads files and none edits the case, runs a solver or uses the network.
+log). Every command reads files and none edits the case or runs a solver. None uses the network
+but for the usage counts Courant sends by default (what each event holds: [Network](NETWORK.md)),
+which never hold a file, a path or a value (off with `COURANT_TELEMETRY=0`, `DO_NOT_TRACK=1` or `courant usage off`; [Network](NETWORK.md)).
 
 ## 1. Install, and check the machine
 
@@ -74,7 +76,7 @@ courant precheck --check precheck.zip
 
 `precheck` judges every run under the folder and writes one archive: an evidence pack per run and
 a summary, with no log, mesh or field file unless you add `--include-logs`. `--redact-paths`
-replaces run names with labels. It sends nothing; the archive stays where it is until you send it.
+replaces run names with labels. It does not send the archive; it stays where it is until you send it.
 
 ## 6. Keep a history
 
@@ -85,6 +87,6 @@ courant history records --html history.html
 
 `--record` writes a verified record (`courant.record/1`); `courant history` lists every record it
 finds (case, date, version read, verdict, reasons, report) and writes one static page that links
-them. Local files only.
+them. Reads local files only.
 
 Next: [what is checked](CHECKS.md), [the agent tools](MCP.md), [the GitHub Action](ACTION.md).

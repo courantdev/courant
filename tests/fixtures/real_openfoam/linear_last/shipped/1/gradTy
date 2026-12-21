@@ -1,0 +1,79 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       volScalarField;
+    location    "1";
+    object      gradTy;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 -1 0 1 0 0 0];
+
+internalField   nonuniform List<scalar> 
+13
+(
+-3.45557e-07
+-1.17461e-06
+-5.63778e-07
+-3.11635e-07
+-1.71213e-06
+-6.57845e-07
+3.3922e-08
+-5.37528e-07
+-9.40671e-08
+2.80694e-08
+-3.01681e-08
+2.80694e-08
+-3.01681e-08
+)
+;
+
+boundaryField
+{
+    AMI1
+    {
+        type            cyclicAMI;
+        value           nonuniform List<scalar> 3(-3.27039e-07 -3.83479e-07 -4.52125e-08);
+    }
+    AMI2
+    {
+        type            cyclicAMI;
+        value           nonuniform List<scalar> 2(-3.45853e-07 -1.57968e-07);
+    }
+    top
+    {
+        type            calculated;
+        value           uniform 0;
+    }
+    bottom
+    {
+        type            calculated;
+        value           uniform 0;
+    }
+    left
+    {
+        type            calculated;
+        value           nonuniform List<scalar> 3(-3.45557e-07 -3.11635e-07 3.3922e-08);
+    }
+    right
+    {
+        type            calculated;
+        value           nonuniform List<scalar> 2(-3.01681e-08 -3.01681e-08);
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+
+// ************************************************************************* //

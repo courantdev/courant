@@ -1,0 +1,86 @@
+{
+ "cap_s": 900,
+ "case": "laminar_cavity",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2506-laminar-cavity--cfl-blowup",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2506/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/icoFoam/cavity/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\n__v=$(foamDictionary -entry 'deltaT' -value system/controlDict) && __s=$(awk -v c=\"$__v\" 'BEGIN{printf \"%g\", c * 10.0}') && foamDictionary -entry 'deltaT' -set \"$__s\" system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && icoFoam > log.icoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-18T02:10:51+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "__v=$(foamDictionary -entry 'deltaT' -value system/controlDict) && __s=$(awk -v c=\"$__v\" 'BEGIN{printf \"%g\", c * 10.0}') && foamDictionary -entry 'deltaT' -set \"$__s\" system/controlDict > /dev/null"
+  ],
+  "expects_code": "NUM.CFL_VIOLATION",
+  "id": "cfl_blowup",
+  "override": null,
+  "silent": false
+ },
+ "files": {
+  "inputs.tar.gz": "17df7c13beb69052ed621fa17a608ded1060113cd2ad87a30ab7a67690e559c6",
+  "log.blockMesh.gz": "c9d32d0a9b5c5a1b1d6044a248b2164d4bb923d850b74c8b418117f968d553cb",
+  "log.icoFoam.gz": "cba7175dfd7d7a1ae1556cad8771a07bf6b3be97714ac257aec5d357046e7c61"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "fc4f6b5632f2824c41047e52fde0904d25e439bb517943d67e53af14382effe6",
+  "commit": "ed016ede2fd1d3b4b72a61fc3e057e5c93379612",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "id": "sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-esi-2506",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2506",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "laminar_cavity__cfl_blowup",
+ "schema": "courant.fork-fixture/1",
+ "solver": "icoFoam",
+ "solver_version": "v2506",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 0.8,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/icoFoam/cavity/cavity",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2506"
+}

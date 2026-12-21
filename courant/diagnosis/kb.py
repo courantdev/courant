@@ -24,7 +24,7 @@ from typing import Callable
 from pydantic import BaseModel, ConfigDict, Field
 
 from courant.case.config import CaseConfig
-from courant.case.schemes import unbounded_convection_schemes
+from courant.case.schemes import judged_unbounded
 from courant.case.viscosity import kinematic
 from courant.diagnosis.findings import FindingSet
 from courant.taxonomy import EscalationTier, get as taxo_get
@@ -107,9 +107,9 @@ CONFIG_PREDICATES: dict[str, Callable[..., bool]] = {
     # full phase after the checker's copy was corrected, so it went on scoring
     # `NUM.UNBOUNDED_SCHEME` +2.0 on every RAS case for `limitedLinear`, a
     # definitionally limited scheme. Nothing noticed, because nothing tested the
-    # two implementations against each other. See `courant/case/schemes.py`.
-    "unbounded_div": lambda c, checks="default": bool(
-        unbounded_convection_schemes(c.div_schemes)),
+    # two implementations against each other. See `courant/case/schemes.py`. In the checker's
+    # mode, as `scheme.unbounded_div` reads it (`judged_unbounded`, TRD VER-34 amended).
+    "unbounded_div": lambda c, checks="default": bool(judged_unbounded(c, checks)),
 }
 
 
@@ -131,6 +131,30 @@ def plain_words(pattern: str) -> tuple[str, ...] | None:
     if not _PLAIN_WORDS.fullmatch(pattern):
         return None
     return tuple(w.replace("\\.", ".").lower() for w in pattern.split("|"))
+
+
+#: T-LOG-LIMIT: how much of a log `words_found` lowercases at once, in characters.
+WORD_PIECE = 1 << 20
+
+
+def words_found(log_text: str, words, *, chunk: int = WORD_PIECE) -> frozenset[str]:
+    """The `words` that are substrings of `log_text.lower()`, found by lowercasing one piece of
+    about `chunk` characters at a time (`courant.watcher.parser.line_pieces`), never a lowered
+    copy of the whole log (T-LOG-LIMIT, GATE-10 as amended 19 Dec 2026). Each piece ends just
+    after a "\\n", and no plain word holds one (`_PLAIN_WORDS`), so no word spans two pieces;
+    `str.lower` maps one character at a time on the ASCII logs it is asked of (`query`), so each
+    piece lowers as it does in the whole."""
+    from courant.watcher.parser import line_pieces
+
+    left, found = set(words), set()
+    for piece in line_pieces(log_text, chunk):
+        if not left:
+            break
+        low = piece.lower()
+        hit = {w for w in left if w in low}
+        found |= hit
+        left -= hit
+    return frozenset(found)
 
 
 class KnowledgeBase:
@@ -176,8 +200,10 @@ class KnowledgeBase:
             e.code: [plain_words(p) for p in e.signature.log_patterns]
             for e in entries
         }
+        #: Every plain word any log pattern is an alternation of (`words_found`).
+        self.log_words = frozenset(w for ws in self._words.values() for t in ws if t for w in t)
 
-    def _log_hit(self, code: str, i: int, log_text: str, lowered: str | None) -> bool:
+    def _log_hit(self, code: str, i: int, log_text: str, lowered: frozenset[str] | None) -> bool:
         """Whether log pattern `i` of `code` matches `log_text` anywhere, as `re.search` with
         IGNORECASE says. A pattern of plain words on an ASCII log is asked as a substring of the
         lowercased log instead, which gives the same answer (`plain_words`) at a fraction of the
@@ -194,7 +220,9 @@ class KnowledgeBase:
         for the configuration predicates."""
         finding_ids = findings.ids if findings else set()
         suggested = set((findings.suggested_codes() if findings else []))
-        lowered = log_text.lower() if log_text and log_text.isascii() else None
+        # The plain words in the lowercased log, asked once (`words_found`; T-LOG-LIMIT).
+        lowered = (words_found(log_text, self.log_words)
+                   if log_text and log_text.isascii() else None)
 
         matches: list[KBMatch] = []
         for code, entry in self.entries.items():

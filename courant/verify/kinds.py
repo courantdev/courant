@@ -1,4 +1,4 @@
-"""Every check that can enter a verdict, with its kind (TRD APL-1; docs/specs/spec-applicability.md
+"""Every check that can enter a verdict, with its kind (TRD APL-1; the applicability spec
 D1 and §4).
 
 Data, and nothing that decides. Building this registry changes no verdict: no module of the gate
@@ -230,8 +230,8 @@ REGISTRY: tuple[Entry, ...] = (
          "solve on a switch the case writes on, read from the generated solver tables, and no "
          "step of the log solves its pressure or velocity), and the steps of any other run of "
          "such a solver whose log shows them frozen (no residual of its pressure or velocity, "
-         "whatever the switch reads at the end: `reading.frozen_phase_fraction`), behind "
-         "reader.rm40_gaps. A phase "
+         "whatever the switch reads at the end: `reading.frozen_phase_fraction`), under "
+         "reader.prescribed_flow, by default from 1.1.0. A phase "
          "fraction is a volume share, finite by its definition: every number on the lines the "
          "generated table for the run's pair says the solver prints "
          "(`solvers.phase_fraction_printed`: the "
@@ -256,7 +256,8 @@ REGISTRY: tuple[Entry, ...] = (
                     "and caps no verdict, in zone 1, in zone 2, without the applicability "
                     "decision, and with the envelope unreadable (where every other check "
                     "decides): it is advisory_only (applicability.ADVISORY_ONLY), so it is "
-                    "listed and marks no grade; behind reader.rm40_gaps")),
+                    "listed and marks no grade; under reader.prescribed_flow, by default from "
+                    "1.1.0")),
     _law("mesh.negative_volume", "checkMesh found cells of negative volume.", FINDING,
          "every mesh: a finite-volume cell has positive volume"),
     # ---- balances --------------------------------------------------------------------------
@@ -321,6 +322,11 @@ REGISTRY: tuple[Entry, ...] = (
               "case (VER-5.7).", PIPELINE,
               "a specification is given; one a model extracted and nobody confirmed gives "
               "insufficient, never reject (VER-5.12)"),
+    _contract("conformance.qoi.<item>", "A quantity of interest the run wrote lies outside the "
+              "reference the task specification declares (SPEC-14, VER-5.7).", PIPELINE,
+              "a specification that declares the quantity, locked before the run and matching "
+              "its lock, under --checks next (`spec.qoi`); the quantity read from this run's "
+              "postProcessing/ output"),
     _contract("conformance.spec_changed", "The specification is not the one locked before the "
               "run (VER-5.8).", PIPELINE, "a specification and a locked hash are given"),
     _contract("conformance.spec_invalid", "The specification is impossible in itself (SPEC-9, "
@@ -451,9 +457,19 @@ REGISTRY: tuple[Entry, ...] = (
               "4.", FINDING),
     _practice("mesh.aspect_ratio", "The maximum cell aspect ratio is above 1000.", FINDING),
     # ---- practice, never fed on a real case ----------------------------------------------------
-    _practice("nearwall.yplus", "At least 80% of wall faces have y+ in [30, 300].", CHECK,
-              measured=(), note="not implemented: no reader feeds it, so it skips on every "
-                                "real case (VER-7c)"),
+    _practice("nearwall.yplus", "y+ on each wall patch suits that patch's own wall treatment "
+              "(a band only where the treatment's source documents one: nutLowReWallFunction's "
+              "viscous sublayer, up to the solver's yPlusLam) and agrees with the run's own "
+              "yPlus output.", CHECK,
+              measured=(), note="not computed by default: no reader feeds it, so it skips on "
+                                "every real case (VER-7c), and its flat band "
+                                "(`checks.YPlusCheck`) is never reached; that band goes at "
+                                "promotion (T-YPLUS-CAL). Under --checks next "
+                                "(nearwall.yplus.treatment, TRD FLD-8) it is computed per wall "
+                                "patch from the written fields and held to the run's own yPlus "
+                                "output and to the band its nut type's own source documents "
+                                "(courant.verification.yplus.TREATMENTS, uncalibrated until "
+                                "T-YPLUS-CAL); still no measurement, so it caps in zone 2 only"),
     _practice("regime.reynolds", "A laminar model is not used above Re 2300, nor a turbulence "
               "model below Re 1000.", CHECK,
               measured=(), note="not implemented: no reader feeds it a length scale, so it "

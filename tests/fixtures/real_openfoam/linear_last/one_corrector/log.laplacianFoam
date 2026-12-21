@@ -1,0 +1,50 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : laplacianFoam
+Date   : Dec 17 2026
+Time   : 01:12:02
+Host   : b43e1d07cc92
+PID    : 228
+I/O    : uncollated
+Case   : /out/one_corrector
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+
+SIMPLE: no convergence criteria found. Calculations will run for 1 steps.
+
+Reading field T
+
+AMI: Creating AMI for source:AMI1 and target:AMI2
+AMI: Patch source faces: 3
+AMI: Patch target faces: 2
+AMI: Patch source sum(weights) min:1 max:1 average:1
+AMI: Patch target sum(weights) min:1 max:1 average:1
+Reading diffusivity DT
+
+No finite volume options present
+
+Calculating temperature distribution
+
+Time = 1
+
+Creating lduPrimitiveAssembly: lduAssembly01
+DICPCG:  Solving for T, Initial residual = 1, Final residual = 1.8079e-07, No Iterations 6
+ExecutionTime = 0.01 s  ClockTime = 0 s
+
+End
+

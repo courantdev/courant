@@ -1,0 +1,345 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : decomposePar -allRegions
+Date   : Dec 18 2026
+Time   : 14:40:40
+Host   : 22ebd4aab0ed
+PID    : 509
+I/O    : uncollated
+Case   : /tmp/case
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Using all regions: (bottomWater topAir heater leftSolid rightSolid)
+
+
+Decomposing mesh bottomWater
+
+Create mesh
+
+Calculating distribution of cells
+Decomposition method scotch [4] (region bottomWater)
+
+Finished decomposition in 0 s
+
+Calculating original mesh data
+
+Distributing cells to processors
+
+Distributing faces to processors
+
+Distributing points to processors
+
+Constructing processor meshes
+
+Processor 0
+    Number of cells = 365
+    Number of points = 552
+    Number of faces shared with processor 1 = 55
+    Number of processor patches = 1
+    Number of processor faces = 55
+    Number of boundary faces = 271
+
+Processor 1
+    Number of cells = 365
+    Number of points = 564
+    Number of faces shared with processor 0 = 55
+    Number of faces shared with processor 3 = 40
+    Number of processor patches = 2
+    Number of processor faces = 95
+    Number of boundary faces = 251
+
+Processor 2
+    Number of cells = 365
+    Number of points = 552
+    Number of faces shared with processor 3 = 55
+    Number of processor patches = 1
+    Number of processor faces = 55
+    Number of boundary faces = 271
+
+Processor 3
+    Number of cells = 365
+    Number of points = 564
+    Number of faces shared with processor 1 = 40
+    Number of faces shared with processor 2 = 55
+    Number of processor patches = 2
+    Number of processor faces = 95
+    Number of boundary faces = 251
+
+Number of processor faces = 150
+Max number of cells = 365 (0% above average 365)
+Max number of processor patches = 2 (33.333333% above average 1.5)
+Max number of faces between processors = 95 (26.666667% above average 75)
+
+Time = 0
+
+Processor 0: field transfer
+Processor 1: field transfer
+Processor 2: field transfer
+Processor 3: field transfer
+
+
+Decomposing mesh topAir
+
+Create mesh
+
+Calculating distribution of cells
+Decomposition method scotch [4] (region topAir)
+
+Finished decomposition in 0.02 s
+
+Calculating original mesh data
+
+Distributing cells to processors
+
+Distributing faces to processors
+
+Distributing points to processors
+
+Constructing processor meshes
+
+Processor 0
+    Number of cells = 300
+    Number of points = 470
+    Number of faces shared with processor 1 = 44
+    Number of faces shared with processor 2 = 40
+    Number of processor patches = 2
+    Number of processor faces = 84
+    Number of boundary faces = 210
+
+Processor 1
+    Number of cells = 300
+    Number of points = 470
+    Number of faces shared with processor 0 = 44
+    Number of processor patches = 1
+    Number of processor faces = 44
+    Number of boundary faces = 250
+
+Processor 2
+    Number of cells = 300
+    Number of points = 470
+    Number of faces shared with processor 0 = 40
+    Number of faces shared with processor 3 = 44
+    Number of processor patches = 2
+    Number of processor faces = 84
+    Number of boundary faces = 210
+
+Processor 3
+    Number of cells = 300
+    Number of points = 470
+    Number of faces shared with processor 2 = 44
+    Number of processor patches = 1
+    Number of processor faces = 44
+    Number of boundary faces = 250
+
+Number of processor faces = 128
+Max number of cells = 300 (0% above average 300)
+Max number of processor patches = 2 (33.333333% above average 1.5)
+Max number of faces between processors = 84 (31.25% above average 64)
+
+Time = 0
+
+Processor 0: field transfer
+Processor 1: field transfer
+Processor 2: field transfer
+Processor 3: field transfer
+
+
+Decomposing mesh heater
+
+Create mesh
+
+Calculating distribution of cells
+Decomposition method simple [1] (region heater)
+
+Finished decomposition in 0 s
+
+Calculating original mesh data
+
+Distributing cells to processors
+
+Distributing faces to processors
+
+Distributing points to processors
+
+Constructing processor meshes
+
+Processor 0
+    Number of cells = 80
+    Number of points = 185
+    Number of processor patches = 0
+    Number of processor faces = 0
+    Number of boundary faces = 168
+
+Processor 1: Number of cells = 0
+
+Processor 2: Number of cells = 0
+
+Processor 3: Number of cells = 0
+
+Number of processor faces = 0
+Max number of cells = 80
+Max number of processor patches = 0
+Max number of faces between processors = 0
+
+Time = 0
+
+Processor 0: field transfer
+Processor 1: field transfer
+Processor 2: field transfer
+Processor 3: field transfer
+
+
+Decomposing mesh leftSolid
+
+Create mesh
+
+Calculating distribution of cells
+Decomposition method scotch [4] (region leftSolid)
+
+Finished decomposition in 0 s
+
+Calculating original mesh data
+
+Distributing cells to processors
+
+Distributing faces to processors
+
+Distributing points to processors
+
+Constructing processor meshes
+
+Processor 0
+    Number of cells = 32
+    Number of points = 90
+    Number of faces shared with processor 1 = 7
+    Number of faces shared with processor 2 = 5
+    Number of processor patches = 2
+    Number of processor faces = 12
+    Number of boundary faces = 76
+
+Processor 1
+    Number of cells = 33
+    Number of points = 92
+    Number of faces shared with processor 0 = 7
+    Number of faces shared with processor 2 = 1
+    Number of faces shared with processor 3 = 5
+    Number of processor patches = 3
+    Number of processor faces = 13
+    Number of boundary faces = 77
+
+Processor 2
+    Number of cells = 32
+    Number of points = 90
+    Number of faces shared with processor 0 = 5
+    Number of faces shared with processor 1 = 1
+    Number of faces shared with processor 3 = 7
+    Number of processor patches = 3
+    Number of processor faces = 13
+    Number of boundary faces = 75
+
+Processor 3
+    Number of cells = 33
+    Number of points = 92
+    Number of faces shared with processor 1 = 5
+    Number of faces shared with processor 2 = 7
+    Number of processor patches = 2
+    Number of processor faces = 12
+    Number of boundary faces = 78
+
+Number of processor faces = 25
+Max number of cells = 33 (1.5384615% above average 32.5)
+Max number of processor patches = 3 (20% above average 2.5)
+Max number of faces between processors = 13 (4% above average 12.5)
+
+Time = 0
+
+Processor 0: field transfer
+Processor 1: field transfer
+Processor 2: field transfer
+Processor 3: field transfer
+
+
+Decomposing mesh rightSolid
+
+Create mesh
+
+Calculating distribution of cells
+Decomposition method scotch [4] (region rightSolid)
+
+Finished decomposition in 0.01 s
+
+Calculating original mesh data
+
+Distributing cells to processors
+
+Distributing faces to processors
+
+Distributing points to processors
+
+Constructing processor meshes
+
+Processor 0
+    Number of cells = 32
+    Number of points = 90
+    Number of faces shared with processor 1 = 7
+    Number of faces shared with processor 2 = 5
+    Number of processor patches = 2
+    Number of processor faces = 12
+    Number of boundary faces = 76
+
+Processor 1
+    Number of cells = 33
+    Number of points = 92
+    Number of faces shared with processor 0 = 7
+    Number of faces shared with processor 2 = 1
+    Number of faces shared with processor 3 = 5
+    Number of processor patches = 3
+    Number of processor faces = 13
+    Number of boundary faces = 77
+
+Processor 2
+    Number of cells = 32
+    Number of points = 90
+    Number of faces shared with processor 0 = 5
+    Number of faces shared with processor 1 = 1
+    Number of faces shared with processor 3 = 7
+    Number of processor patches = 3
+    Number of processor faces = 13
+    Number of boundary faces = 75
+
+Processor 3
+    Number of cells = 33
+    Number of points = 92
+    Number of faces shared with processor 1 = 5
+    Number of faces shared with processor 2 = 7
+    Number of processor patches = 2
+    Number of processor faces = 12
+    Number of boundary faces = 78
+
+Number of processor faces = 25
+Max number of cells = 33 (1.5384615% above average 32.5)
+Max number of processor patches = 3 (20% above average 2.5)
+Max number of faces between processors = 13 (4% above average 12.5)
+
+Time = 0
+
+Processor 0: field transfer
+Processor 1: field transfer
+Processor 2: field transfer
+Processor 3: field transfer
+
+End
+

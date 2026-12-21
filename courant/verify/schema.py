@@ -108,6 +108,33 @@ class RunInputs(BaseModel):
     #: assessed": the solver logs passed over, the solver's section of a scheduler file. Empty
     #: otherwise, so the default's verdicts keep their bytes.
     log_notes: tuple[str, ...] = Field(default=(), exclude=True)
+    #: GATE-10 as amended 18 Dec 2026 (T-BIG-PARALLEL-READ): the log held more than
+    #: `ingest.LOG_READ_LIMIT` and `log_text` is its head, so its end is not read
+    #: (`exit_code_read`). False for every other log.
+    log_cut: bool = Field(default=False, exclude=True)
+    #: GATE-10 as amended 19 Dec 2026 (T-LOG-LIMIT): the limit `--log-read-limit` raised the
+    #: reading to, in characters (`ingest.log_read_limit`); None for the default's
+    #: `ingest.LOG_READ_LIMIT`. The verdict says it (`ToolInfo.log_read_limit`).
+    log_read_limit: int | None = Field(default=None, exclude=True)
+
+    def exit_code_read(self) -> int | None:
+        """The exit code the verdict reads (`verdict_exit_code`), with a log cut at the limit
+        read as one whose end is unknown: an `End` in the lines read, or a 0 the caller gave,
+        is not the run's end when the rest of the run was not read (None, VER-5.16). A nonzero
+        code the caller gave stands: it is the run's own evidence of a failure."""
+        return end_read(self.log_text, self.exit_code, self.checks, cut=self.log_cut)
+
+
+def end_read(log_text: str, given: int | None, checks: str = "default", *,
+             cut: bool = False) -> int | None:
+    """The one reading of a run's end as the verdict reads it (`RunInputs.exit_code_read`, and
+    SB-11's advisory `executed_in_log`): `verdict_exit_code` under `checks`, with a log cut at
+    `ingest.LOG_READ_LIMIT` (`cut`) read as one whose end is unknown: a 0, from an `End` in the
+    lines read or given by the caller, is None. A nonzero code stands."""
+    from courant.watcher.exitcode import verdict_exit_code
+
+    code = verdict_exit_code(log_text, given, checks)
+    return None if cut and code == 0 else code
 
 
 class Criterion(BaseModel):
@@ -205,11 +232,16 @@ class ToolInfo(BaseModel):
     #: not installed: why (`foamlinear.WHY_NOT`), so a verdict read with foamlib as it ships says
     #: so. Absent otherwise, so every other verdict keeps its bytes.
     foamlib: str | None = None
+    #: GATE-10 as amended 19 Dec 2026 (T-LOG-LIMIT): the most characters of the log this verdict
+    #: read, when `--log-read-limit` raised it above `ingest.LOG_READ_LIMIT`, so a verdict read so
+    #: is never taken for the default's (as `checks` marks `--checks next`). Absent otherwise, so
+    #: every other verdict keeps its bytes.
+    log_read_limit: int | None = None
 
     @model_serializer(mode="wrap")
     def _drop_default_checks(self, handler):
         data = handler(self)
-        for key in ("checks", "foamlib"):
+        for key in ("checks", "foamlib", "log_read_limit"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -369,7 +401,9 @@ def outcome_of(verdict, *, executed: bool | None, executed_source: ExecutedSourc
     In order: a re-solve class is the outcome (never a silent error); a gate that raised on the
     re-solved copy is `resolve_failed`, so a run the grader could not judge never passes; with
     no verdict, a run known not to have executed is `did_not_execute` and any other
-    `resolve_failed`; a run that did not execute is `did_not_execute`, whatever the verdict; `reject` is
+    `resolve_failed`; a run that did not execute is `did_not_execute`, whatever the verdict (from
+    the agent's own log, a run whose end was not read, `executed` None under GATE-10's limit, is
+    judged by its verdict, and never passes); `reject` is
     `nonconformant` when VER-5.7 decided it and `invalid` otherwise; `insufficient` is itself;
     `accept` is `valid_conformant` only when the verdict was judged against a specification
     whose SHA-256 was locked before the run and matches (basis `validity+conformance`), and
@@ -406,8 +440,10 @@ def outcome_of(verdict, *, executed: bool | None, executed_source: ExecutedSourc
     from courant.verify.verdict2 import as_v2
 
     v2 = as_v2(verdict)
-    if executed is not True:
+    if executed is False or (executed is None and executed_source == "resolve"):
         return make("did_not_execute", "the solver did not complete", v2=v2)
+    if executed is None and v2.verdict == "accept":     # agent_log: its end was not read
+        return make("insufficient", "the end of the run's log was not read", v2=v2)
     if v2.verdict == "reject":
         if v2.rule == "VER-5.7":
             return make("nonconformant", "the run is not the problem that was asked", v2=v2)
@@ -421,40 +457,60 @@ def outcome_of(verdict, *, executed: bool | None, executed_source: ExecutedSourc
 
 
 def executed_in_log(log_text: str, checks: str = "default", *,
-                    given: int | None = None) -> bool:
+                    given: int | None = None, cut: bool = False) -> bool | None:
     """Whether a solver log shows a run that executed to its end. The one reading of an agent's
     own log; for scoring, the re-solve's process record replaces it (SB-18). Only the advisory
     paths pass its answer to `outcome_of` (`executed_source: agent_log`): the MCP
     `score_agent_output` and SilentBench's `grade` (whose answer is also the re-solver's
     `log_disagreement`), each with the `checks` the verdict beside it ran.
 
-    Under `--checks next` (`silentbench.executed.verdict_end`, 0.7.0; T-EXECUTED-ONE) it is the
-    verdict's own reading of the end: the exit code `courant.watcher.exitcode.verdict_exit_code`
+    With `silentbench.executed.verdict_end` on (by default since 0.8.0; behind `--checks next`
+    in 0.7.0; T-EXECUTED-ONE) it is the verdict's own reading of the end: the exit code `courant.watcher.exitcode.verdict_exit_code`
     gives under `checks` (`given`, the code the caller gave with the run, decides as read, VER-1)
     is 0, and the log parser reads no crash in it (VER-5.2's CRASH events: a FOAM FATAL ERROR, a
     fatal signal's frames, a nonzero code given). So a utility's `End` ahead of a cut solver is
     not `executed` where the verdict calls the log `truncated_log`, and a utility's `End` ahead
     of a solver killed by a signal is not `executed` where the verdict calls it crashed.
 
-    Under the default it is v0.6.0's, byte for byte (GATE-13: it decides `did_not_execute`, a
+    With the name off it is v0.6.0's, byte for byte (GATE-13: it decides `did_not_execute`, a
     scoring outcome): a line `End` anywhere, and no "FOAM FATAL" in the log; `given` is not
-    read."""
+    read.
+
+    `cut` (GATE-10 as amended 18 Dec 2026, T-BIG-PARALLEL-READ): `log_text` is the head of a log
+    longer than `ingest.LOG_READ_LIMIT`, so its end is not read (`end_read`, the verdict's own
+    reading). Then the answer is False only where the lines read show the run failed (a crash
+    the mode reads, or a nonzero code given), and None (unknown) otherwise, in both modes. A log
+    read whole (`cut` False) is answered exactly as before. From the agent's log `outcome_of`
+    judges None by the verdict, never as a pass (SB-11 as amended 19 Dec 2026)."""
     import re
 
     from courant.verify.checks import enabled
 
     if not enabled("silentbench.executed.verdict_end", checks):
-        return (bool(re.search(r"^End\s*$", log_text, re.MULTILINE))
-                and "FOAM FATAL" not in log_text)
+        if not cut:
+            return (bool(re.search(r"^End\s*$", log_text, re.MULTILINE))
+                    and "FOAM FATAL" not in log_text)
+        return False if "FOAM FATAL" in log_text else None
     from courant.events.core import EventKind
-    from courant.watcher.exitcode import verdict_exit_code
     from courant.watcher.parser import LogParser
 
-    code = verdict_exit_code(log_text, given, checks)
-    if code != 0:
+    code = end_read(log_text, given, checks, cut=cut)
+    if code != 0 and not (cut and code is None):
         return False
     events = LogParser(run_id="executed").parse_text(log_text, return_code=code)
-    return not any(e.kind is EventKind.CRASH for e in events)
+    if any(e.kind is EventKind.CRASH for e in events):
+        return False
+    return None if code is None else True
+
+
+def executed_read(log_text: str, checks: str = "default", *, given: int | None = None,
+                  cut: bool = False) -> bool | None:
+    """`executed_in_log` as SB-11's two advisory readers ask it (the MCP `score_agent_output`
+    and SilentBench's `grade`, each with the text `ingest.read_log` gave and whether it was cut).
+    It reads nothing of its own: every answer is `executed_in_log`'s, looked up when asked, and
+    `cut` is passed only when the log was cut, so a log read whole is asked exactly as before.
+    Any change to the reading goes in `executed_in_log`, never here."""
+    return executed_in_log(log_text, checks, given=given, **({"cut": True} if cut else {}))
 
 
 def canonical_json(obj) -> str:

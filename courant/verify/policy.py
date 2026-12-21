@@ -123,7 +123,8 @@ def decide(is_recognised: bool, events, findings, trust, *,
     recognised line and a broken law, and rejects (D3), however many lines of the trace around
     it no pattern reads. The pipeline asks both questions; this names no fork (ARC-14).
 
-    `flow_prescribed` (TRD VER-30, `reader.rm40_gaps`; `reading.prescribed_flow`): the solver's
+    `flow_prescribed` (TRD VER-30, `reader.prescribed_flow`, by default from 1.1.0;
+    `reading.prescribed_flow`): the solver's
     own loop skips its momentum and pressure solve on a switch the case writes on (interIsoFoam,
     `PIMPLE/frozenFlow yes`, interIsoFoam.C:168), so the interface advection is the run's whole
     solve and prints no `Solving for` line: VER-5.5 does not decide on the absence of one. Every
@@ -178,7 +179,7 @@ def held_by_own_condition(findings, *, config, solver: str | None, case_dir: str
     decision's `_overconstrained`, one implementation), it does not decide where what was read
     of every over-constrained patch's own conditions shows the flow through it may be
     supersonic (the re-judging of RRD RM-40's kept tutorials: rhoCentralFoam LadenburgJet60psi).
-    And `physics.nu` (TRD VER-30, behind `reader.rm40_gaps`): asked
+    And `physics.nu` (TRD VER-30, `reader.prescribed_flow`, by default from 1.1.0): asked
     `applicability.viscosity_used` (the decision's own condition of it, one implementation), it
     does not decide on a prescribed flow, whose equations use no viscosity: `prescribed`, the
     verdict's one answer of `reading.prescribed_flow` (asked of the switch and the log by the
@@ -273,6 +274,7 @@ def deciding(findings, trust_results, fingerprint, *, events=(), config=None,
 
     kept_findings, kept_results, advisories, decided, abstained = [], [], [], [], []
     caps: list = []
+    noaccept: list[str] = []
 
     def judge(code: str, severity: str, quiet: bool, value, threshold, rejects: bool) -> bool:
         bar = ap.bar_of(code, subject)
@@ -285,6 +287,10 @@ def deciding(findings, trust_results, fingerprint, *, events=(), config=None,
             decided.append(ap.Item(code, bar, entry.kind))
             return True
         abstained.append(ap.Item(code, bar, entry.kind, why))
+        if not quiet:                           # VER-38: a correction that cannot accept
+            held = ap.noaccept(entry.id, subject)
+            if held is not None and held not in noaccept:
+                noaccept.append(held)
         if entry.kind == kinds.PRACTICE and not quiet:
             advisory = ap.Advisory(code, bar, severity, value, threshold, why)
             advisories.append(advisory)
@@ -313,7 +319,7 @@ def deciding(findings, trust_results, fingerprint, *, events=(), config=None,
     kind, why = subject.kind if assessed else (None, None)
     asked = envelope_fingerprint if envelope_fingerprint is not None else fingerprint
     return ap.Decision(findings=tuple(kept_findings), results=tuple(kept_results),
-                       advisories=tuple(advisories), caps=tuple(caps),
+                       advisories=tuple(advisories), caps=tuple(caps), noaccept=tuple(noaccept),
                        decided=tuple(decided),
                        abstained=tuple(abstained), fingerprint=fingerprint, envelope_kind=kind,
                        not_assessed=subject.not_assessed, envelope_reason=why,
@@ -426,6 +432,49 @@ def apply_practice(verdict: str, rule: str, decision) -> tuple[str, str]:
     `decision` None (`decide.applicability` off: the default) leaves the verdict as it is."""
     if decision is not None and decision.caps and verdict == "TRUSTWORTHY":
         return "NOT_ASSESSABLE", "VER-5.19"
+    return verdict, rule
+
+
+def apply_noaccept(verdict: str, rule: str, held) -> tuple[str, str]:
+    """TRD VER-38 (`reader.noaccept`, behind `--checks next`; VER-15 step 5, after VER-5.17):
+    only a provisional accept changes. A run on which a reader correction that cannot accept set
+    aside what would have rejected or capped it (`held`: each in words, `Decision.noaccept`, a
+    "Duplicate entry" stack read as no crash) is `insufficient`, VER-5.17 (`reading_incomplete`):
+    the correction is not yet measured, so it may lower a reject and never makes an accept. TRD
+    VER-42 as amended 18 Dec 2026 (`LAMINAR_INFLOW`) holds on the same terms a laminar run fed a
+    turbulent inflow, whose deciding fact is not read (`LaminarReading.held`). A reject on the
+    run's own evidence, and an `insufficient` under its own rule, stand."""
+    if held and verdict == "TRUSTWORTHY":
+        return "NOT_ASSESSABLE", "VER-5.17"
+    return verdict, rule
+
+
+def apply_stop(verdict: str, rule: str, stop) -> tuple[str, str]:
+    """TRD VER-40 (`run.stop_reason`, behind `--checks next`; VER-15 step 5, after VER-38's
+    `apply_noaccept`): only a provisional accept changes. A run stopped by the clock, the
+    launcher or a signal (`stop.from_outside`) is never accepted as converged; a run that ended
+    away from its endTime with no cause stated and a declared stopping criterion not shown met
+    (`stop.unexplained_unmet`) is not either. Each is `insufficient`, VER-5.17
+    (`reading_incomplete`): the run's own end is not read as its own. A reject on the run's own
+    evidence, and an `insufficient` under its own rule, stand. `stop` None (the switch off, or
+    no log) leaves the verdict as it is."""
+    if verdict == "TRUSTWORTHY" and stop is not None and (stop.from_outside
+                                                          or stop.unexplained_unmet):
+        return "NOT_ASSESSABLE", "VER-5.17"
+    return verdict, rule
+
+
+def apply_settled(verdict: str, rule: str, held) -> tuple[str, str]:
+    """TRD CONV-15 (`settled.*`, behind `--checks next`; VER-15 step 5, after VER-38's
+    `apply_noaccept`): only a provisional accept changes. A run whose monitored answer the
+    convergence block did not show settled, by a criterion switched on (`held`: each in words,
+    `courant.converge.settled.held`), is `insufficient`, VER-5.17, under its second code
+    `answer_unsettled` (cause `run`; `sentences.SECOND_CODE`, marked by the line
+    `sentences.answer_not_settled` writes): the criterion is not yet measured, so it holds an
+    accept and never rejects (VER-5.4b stays off).
+    A reject on the run's own evidence, and an `insufficient` under its own rule, stand."""
+    if held and verdict == "TRUSTWORTHY":
+        return "NOT_ASSESSABLE", "VER-5.17"
     return verdict, rule
 
 

@@ -40,15 +40,20 @@ check() {
 echo "Testing $BINARY"
 echo
 
+# Courant's own checks never count as use (TRD USE-4; usage: docs/NETWORK.md): the checks
+# that inherit this shell run with usage off, and each `env -i` names the switch itself. The
+# usage section at the end turns usage on against a sink of its own.
+export COURANT_TELEMETRY=0
+
 # --- 1. it runs at all, with nothing inherited from this shell --------------
 # `env -i` is the real test: no PYTHONPATH, no VIRTUAL_ENV, no PATH to a
 # Python. If the binary needs anything from the build machine, it dies here.
 check "runs with an empty environment" \
-    env -i HOME="$WORK" PATH=/usr/bin:/bin "$BINARY" version
+    env -i HOME="$WORK" PATH=/usr/bin:/bin COURANT_TELEMETRY=0 "$BINARY" version
 check "prints its own version, not (dev)" \
-    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin '$BINARY' version | grep -qE '[0-9]+\.[0-9]+\.[0-9]+'"
+    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin COURANT_TELEMETRY=0 '$BINARY' version | grep -qE '[0-9]+\.[0-9]+\.[0-9]+'"
 check "reports itself as packaged" \
-    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin '$BINARY' version | grep -q packaged"
+    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin COURANT_TELEMETRY=0 '$BINARY' version | grep -q packaged"
 check "help lists the verifier's commands" \
     bash -c "'$BINARY' --help | grep -q convergence && '$BINARY' --help | grep -q verify"
 
@@ -58,7 +63,7 @@ check "help lists the verifier's commands" \
 # bundle, and on Linux the libssl and libcrypto the process mapped, which must come from the
 # binary's own archive. The release job runs this with the build's OpenSSL moved aside.
 set +e
-tls="$(env -i HOME="$WORK" PATH=/usr/bin:/bin COURANT_PACKAGING_SELFCHECK=tls "$BINARY" 2>&1)"
+tls="$(env -i HOME="$WORK" PATH=/usr/bin:/bin COURANT_TELEMETRY=0 COURANT_PACKAGING_SELFCHECK=tls "$BINARY" 2>&1)"
 code=$?
 set -e
 sed 's/^/        /' <<<"$tls"
@@ -86,9 +91,9 @@ pass=$((pass + 1))
 # Run from an empty directory with an empty environment: nothing may come from the repository.
 cd "$WORK"
 check "--about reads the packaged certification" \
-    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin '$BINARY' verify --about | grep -q 'false accepts 0 of 23'"
+    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin COURANT_TELEMETRY=0 '$BINARY' verify --about | grep -q 'false accepts 0 of 23'"
 check "demo verifies four real runs offline" \
-    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin '$BINARY' demo --keep '$WORK/demo' > '$WORK/demo.out' && grep -q '1,023 of 1,999 past convergence' '$WORK/demo.out'"
+    bash -c "env -i HOME='$WORK' PATH=/usr/bin:/bin COURANT_TELEMETRY=0 '$BINARY' demo --keep '$WORK/demo' > '$WORK/demo.out' && grep -q '1,023 of 1,999 past convergence' '$WORK/demo.out'"
 # (Not `demo | grep -q`: grep exits at the first match and the demo, still writing, dies of
 # SIGPIPE before it writes the report the next check reads. That raced on CI's macOS runners.)
 check "demo wrote a self-contained HTML report" test -s "$WORK/demo/report.html"
@@ -140,7 +145,7 @@ WRITER=$!
 
 OUTPUT="$WORK/watch.out"
 set +e
-env -i HOME="$WORK" PATH=/usr/bin:/bin \
+env -i HOME="$WORK" PATH=/usr/bin:/bin COURANT_TELEMETRY=0 \
     "$BINARY" watch "$CASE" --exit-on-fail --interval 0.2 --idle-timeout 3 \
     --start-timeout 10 >"$OUTPUT" 2>&1
 code=$?
@@ -165,6 +170,113 @@ for command in bench eval copilot diagnose demo-fix fix-bench revert; do
 done
 echo "  ok    no private command in the binary"
 pass=$((pass + 1))
+
+# --- 6. the usage sender runs from the binary ---------------------------------
+# T-USAGE-HARDEN H7 (TRD USE-7, USE-5): a recorded command in CI starts a detached sender, which
+# for the binary is the binary itself (`courant usage flush --background`). Started with
+# PYINSTALLER_RESET_ENVIRONMENT=1 it unpacks its own bundle; without it, it would reuse the
+# parent's `_MEI` directory, deleted when the parent exits, and post nothing. Run as a person
+# would: an empty environment, a temporary HOME, GITHUB_ACTIONS=true (a send is due from each CI
+# run) and the endpoint at a loopback sink this section starts. The sink is Python: python3 on
+# this shell's PATH, else RHEL 8's /usr/libexec/platform-python (the Python dnf runs on). Rocky 8,
+# the Linux release container, has only the second, and it is outside the PATH=/usr/bin:/bin
+# every check gives the binary, so nothing is installed there and the binary still finds no
+# Python. A runner with neither skips this section and says so; it never passes silently. The
+# release job sets COURANT_REQUIRE_USAGE_SINK=1, and there a missing interpreter fails instead.
+SINK_PYTHON="$(command -v python3 || true)"
+if [[ -z "$SINK_PYTHON" && -x /usr/libexec/platform-python ]]; then
+    SINK_PYTHON=/usr/libexec/platform-python
+fi
+if [[ -z "$SINK_PYTHON" && "${COURANT_REQUIRE_USAGE_SINK:-}" == 1 ]]; then
+    echo "  FAIL  the usage sender runs from the binary: no python3 or /usr/libexec/platform-python on this runner for the loopback sink, and COURANT_REQUIRE_USAGE_SINK=1 requires the check" >&2
+    exit 1
+elif [[ -z "$SINK_PYTHON" ]]; then
+    echo "  SKIP  the usage sender runs from the binary: no python3 or /usr/libexec/platform-python on this runner for the loopback sink"
+else
+    USAGE="$WORK/usage-sender"
+    mkdir -p "$USAGE/home" "$USAGE/posts"
+    "$SINK_PYTHON" - "$USAGE/posts" <<'PY' &
+import http.server
+import os
+import sys
+import time
+from pathlib import Path
+
+out = Path(sys.argv[1])
+
+
+class Sink(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        n = len(list(out.glob("post-*.json")))
+        tmp = out / f".post-{n}.tmp"
+        tmp.write_bytes(body)
+        os.replace(tmp, out / f"post-{n}.json")
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Sink)
+server.timeout = 0.5
+(out / ".port").write_text(str(server.server_address[1]))
+os.replace(out / ".port", out / "port")
+end = time.monotonic() + 60                  # the sink ends itself; the section also kills it
+while time.monotonic() < end:
+    server.handle_request()
+PY
+    SINK=$!
+    for _ in $(seq 1 100); do [[ -s "$USAGE/posts/port" ]] && break; sleep 0.1; done
+    if [[ ! -s "$USAGE/posts/port" ]]; then
+        kill "$SINK" 2>/dev/null || true
+        echo "  FAIL  the loopback sink for the usage sender never started" >&2
+        exit 1
+    fi
+    PORT="$(cat "$USAGE/posts/port")"
+    set +e
+    (cd "$USAGE" && env -i HOME="$USAGE/home" PATH=/usr/bin:/bin GITHUB_ACTIONS=true \
+        COURANT_USAGE_ENDPOINT="http://127.0.0.1:$PORT/v1/events" \
+        "$BINARY" explain cfl.max >"$USAGE/explain.out" 2>&1)
+    code=$?
+    set -e
+    if [[ $code -ne 0 ]]; then
+        kill "$SINK" 2>/dev/null || true
+        echo "  FAIL  courant explain cfl.max exited $code with usage on" >&2
+        cat "$USAGE/explain.out" >&2
+        exit 1
+    fi
+    # The CLI has exited; its detached sender posts within 15 s, or not at all.
+    for _ in $(seq 1 150); do [[ -e "$USAGE/posts/post-0.json" ]] && break; sleep 0.1; done
+    sleep 1                                  # a second request, if any, would land here
+    kill "$SINK" 2>/dev/null || true
+    wait "$SINK" 2>/dev/null || true
+    set +e
+    verdict="$("$SINK_PYTHON" - "$USAGE/posts" 2>&1 <<'PY'
+import json
+import sys
+from pathlib import Path
+
+posts = sorted(Path(sys.argv[1]).glob("post-*.json"))
+if len(posts) != 1:
+    sys.exit(f"the sink received {len(posts)} POSTs, not 1")
+events = json.loads(posts[0].read_bytes())
+if not events or not isinstance(events, list):
+    sys.exit("the POST held no events")
+wrong = [(e.get("route"), e.get("surface")) for e in events
+         if (e.get("route"), e.get("surface")) != ("binary", "cli")]
+if wrong:
+    sys.exit(f"events with route/surface {wrong}, not binary/cli")
+print(f"{len(events)} event(s), route binary, surface cli")
+PY
+)"
+    code=$?
+    set -e
+    [[ $code -eq 0 ]] || { echo "  FAIL  the usage sender from the binary: $verdict" >&2; exit 1; }
+    echo "  ok    the usage sender runs from the binary: one POST after the CLI exited ($verdict)"
+    pass=$((pass + 1))
+fi
 
 echo
 echo "$pass checks passed — $BINARY is shippable."

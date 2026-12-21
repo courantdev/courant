@@ -144,8 +144,15 @@ def _tolerance(item: SpecItem, rel: float, angle_deg: float) -> str:
 @wordre.bounded                                     # the case's keyword patterns (SPEC-2)
 def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sha256: str,
                       locked_sha256: str | None = None, checks: str = "default",
-                      run=None, kind=None, pair: Pair | None = None):
+                      run=None, kind=None, pair: Pair | None = None, yplus=None):
     """The conformance block for one case. Never raises on a case it cannot read.
+
+    `yplus` (TRD FLD-8, `nearwall.yplus.treatment`, behind --checks next): the run's y+ per wall
+    patch as the verdict read it (`courant.verification.yplus.Reading`), handed by the pipeline
+    under its switch, else None. With it, an item on a patch whose `key` is `yPlus` is a y+
+    target, judged on the computed y+ (a bound: every face inside it, SPEC-12; a value: the
+    patch's mean at the item's tolerance), and an item naming a patch's `nut` type adds that
+    treatment's band as an item of its own (`_yplus_band_items`).
 
     `checks` is `--checks` (GATE-13). Under `next` each value is also checked against what ran
     (`conformance.as_run`, TRD SPEC-13, `courant.spec.as_run`): `run` is the solver's log
@@ -163,14 +170,17 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
     `pair` (TRD APL-8): the (fork, version) pair the run was read as (the verdict's), which the
     as-run reader's and the baseline's solver lookups take; None when unread. Every caller in the
     package names it."""
+    from courant.spec import qoi as qoi_
     from courant.spec.impossible import impossibilities
     from courant.verify.checks import (
         BANNER_DEPTH,
         SPEC_BASELINE,
         SPEC_FINGERPRINT,
+        SPEC_QOI,
         SPEC_READ_AS_SOLVER,
         SPEC_READ_WHOLE,
         SPEC_TURBULENCE_BLOCK,
+        STOP_REASON,
         TEXT_VERSION_READ,
         enabled,
     )
@@ -190,7 +200,8 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
         as_run = AsRun(case_dir, run, macros=macros, solver=solver, whole=whole,
                        by_solver=enabled("case.regions.whole", checks),     # VER-3e
                        turbulence_block=enabled(SPEC_TURBULENCE_BLOCK, checks),
-                       compressed=compressed, pair=pair)
+                       compressed=compressed, pair=pair,
+                       stop_reason=enabled(STOP_REASON, checks))           # VER-40
     if isinstance(spec, dict):
         spec = Spec.model_validate(spec)
     invalid = impossibilities(spec)
@@ -203,7 +214,9 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
             tolerance=_tolerance(item, spec.rel_tol, spec.angle_tol_deg),
             modelling_choice=item.modelling_choice,
             note="not compared: the specification is impossible in itself")
-            for item in spec.items)
+            for item in spec.items) + tuple(
+            qoi_.not_compared(q, "not compared: the specification is impossible in itself")
+            for q in spec.qoi)
         return ConformanceBlock(
             spec_schema=SPEC_SCHEMA, spec_sha256=spec_sha256, locked_sha256=locked_sha256,
             task=spec.task, items=not_compared, checked=0, nonconformant=0,
@@ -252,6 +265,9 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
                 tolerance=_tolerance(item, rel, angle),
                 modelling_choice=item.modelling_choice, note=note, basis=basis))
             continue
+        if yplus is not None and item.patch is not None and item.key == YPLUS_KEY:
+            items.append(_yplus_target(item, yplus, rel=rel, angle=angle))
+            continue
         if case_dir is None:
             found = deck.Found(None, item.file, "only a log was given; the case directory is needed")
         else:
@@ -295,12 +311,92 @@ def check_conformance(spec: Spec | dict, case_dir: str | Path | None, *, spec_sh
             specified=_specified(item),
             found=_fmt(shown), conforms=ok, tolerance=_tolerance(item, rel, angle),
             modelling_choice=item.modelling_choice, note=note, basis=basis))
+    # TRD SPEC-14 (`spec.qoi`, --checks next): each quantity of interest read from what the run
+    # wrote and compared with its declared reference (`courant.spec.qoi`); binding, so able to
+    # reject, only on the basis validity+conformance (`verdict2.basis_of`'s rule). Under the
+    # default each is listed and not compared, never passed.
+    if spec.qoi:
+        if enabled(SPEC_QOI, checks):
+            binding = bool(locked_sha256) and locked_sha256 == spec_sha256
+            monitors = qoi_.Monitors(Path(case_dir), checks) if case_dir is not None else None
+            end = qoi_.last_step(run)                 # ties what is read to this run
+            items.extend(qoi_.compare(q, case_dir, binding=binding, monitors=monitors,
+                                      checks=checks, run_end=end) for q in spec.qoi)
+        else:
+            items.extend(qoi_.not_compared(q, "not compared: quantities of interest are "
+                                              "compared under --checks next (spec.qoi)")
+                         for q in spec.qoi)
+    if yplus is not None:
+        items.extend(_yplus_band_items(spec, yplus))
     return ConformanceBlock(
         spec_schema=SPEC_SCHEMA, spec_sha256=spec_sha256, locked_sha256=locked_sha256,
         task=spec.task, items=tuple(items),
         checked=sum(1 for i in items if i.conforms is not None),
         nonconformant=sum(1 for i in items if i.conforms is False),
         unreadable=sum(1 for i in items if i.conforms is None))
+
+
+# ---------------------------------------------------------------- y+ (TRD FLD-8)
+#: A patch item's key that names the run's y+ on the patch (the yPlus function object's field).
+YPLUS_KEY = "yPlus"
+
+
+def _yplus_target(item: SpecItem, reading, *, rel: float, angle: float):
+    """A specification's y+ target on one wall patch, against the y+ the verdict computed."""
+    from courant.verification import yplus as yp
+    from courant.verify.schema import ConformanceItem
+
+    q = yp.by_patch(reading).get(cast(str, item.patch))
+    shown = ", ".join(reading.files) or item.file
+    common = {"name": item.name, "file": shown, "location": item.location,
+              "specified": _specified(item), "tolerance": _tolerance(item, rel, angle),
+              "modelling_choice": item.modelling_choice}
+    if q is None:
+        return ConformanceItem(**common, found=None, conforms=None,
+                               note=f"y+ was not computed on patch {item.patch}")
+    lo, hi = float(q.values.min()), float(q.values.max())
+    basis = f"every one of {len(q.values)} wall faces ({_num(lo)} to {_num(hi)})"
+    if item.bounded:
+        ok = all(within(item, float(v)) for v in q.values)
+        note = None if ok else f"face values {_num(lo)} to {_num(hi)} in the run, " \
+                               f"{_bound(item)} specified"
+        return ConformanceItem(**common, found=f"{_num(lo)} to {_num(hi)}", conforms=ok,
+                               note=note, basis=basis)
+    ok = conforms(item, q.mean, rel=rel, angle_deg=angle)
+    return ConformanceItem(**common, found=_fmt(q.mean), conforms=ok,
+                           basis=f"the mean over {len(q.values)} wall faces")
+
+
+def _yplus_band_items(spec: Spec, reading) -> list:
+    """For each item naming a wall patch's `nut` type (`file` a `nut`, `key: type`) that the
+    run's patch has and whose source documents a band (`yplus.TREATMENTS`): an item of its own,
+    the band, nonconforming past `yplus.OUTSIDE_MAJOR` of the faces outside (FLD-8: a named
+    treatment makes the band conformance)."""
+    from courant.verification import yplus as yp
+    from courant.verify.schema import ConformanceItem
+
+    out = []
+    computed = yp.by_patch(reading)
+    for item in spec.items:
+        if (item.patch is None or item.key != "type" or not isinstance(item.value, str)
+                or Path(item.file).name not in ("nut", "nut.orig")):
+            continue
+        q = computed.get(item.patch)
+        if q is None or q.band is None or q.nut_type != item.value or q.outside is None:
+            continue
+        ok = q.outside <= yp.OUTSIDE_MAJOR
+        out.append(ConformanceItem(
+            name=f"{item.name}: y+ in its band", file=", ".join(reading.files),
+            location=f"patch {item.patch}",
+            specified=f"y+ {_num(q.band[0])} to {_num(q.band[1])} "
+                      f"({yp.TREATMENTS[q.nut_type].band} of {q.nut_type})",
+            found=f"{q.outside:.0%} of {len(q.values)} faces outside", conforms=ok,
+            tolerance=f"at most {yp.OUTSIDE_MAJOR:.0%} of faces outside ({yp.UNCALIBRATED})",
+            modelling_choice=item.modelling_choice,
+            note=None if ok else (f"y+ {_num(float(q.values.min()))} to "
+                                  f"{_num(float(q.values.max()))} on {item.patch}, outside the "
+                                  f"band {item.value} is valid in")))
+    return out
 
 
 # ---------------------------------------------------------------- drafting a spec

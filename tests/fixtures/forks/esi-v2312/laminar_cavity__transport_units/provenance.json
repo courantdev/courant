@@ -1,0 +1,86 @@
+{
+ "cap_s": 900,
+ "case": "laminar_cavity",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2312-laminar-cavity--transport-units",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2312/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/incompressible/icoFoam/cavity/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry 'nu' -set '[0 2 -1 0 0 0 0] 1e-9' constant/transportProperties > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && icoFoam > log.icoFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-18T02:10:53+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'nu' -set '[0 2 -1 0 0 0 0] 1e-9' constant/transportProperties > /dev/null"
+  ],
+  "expects_code": "PHYS.TRANSPORT_UNITS",
+  "id": "transport_units",
+  "override": null,
+  "silent": true
+ },
+ "files": {
+  "inputs.tar.gz": "beb16bbeaf797b7614df1324104261824f5206634b7c4eeb02a877a9747a9df8",
+  "log.blockMesh.gz": "0897b2de6d3a1047b543019b04499115e7ebed3c3cc5022801620166d941a89b",
+  "log.icoFoam.gz": "c050043e698b14109820ea2277fc6a9868525784f4c37435979321e824fc82ae"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "fc4f6b5632f2824c41047e52fde0904d25e439bb517943d67e53af14382effe6",
+  "commit": "ed016ede2fd1d3b4b72a61fc3e057e5c93379612",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "id": "sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "22.04"
+  },
+  "lock_name": "openfoam-esi-2312",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2312",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2"
+  ]
+ },
+ "pre": [
+  "blockMesh"
+ ],
+ "run": "laminar_cavity__transport_units",
+ "schema": "courant.fork-fixture/1",
+ "solver": "icoFoam",
+ "solver_version": "v2312",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 0.8,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "incompressible/icoFoam/cavity/cavity",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2312"
+}

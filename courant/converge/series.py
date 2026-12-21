@@ -491,7 +491,7 @@ def select(monitors, patterns) -> tuple[list, list, str]:
 def assess_case(case_dir: str | Path | None, *, log_text: str, events, config=None,
                 solver: str | None = None, options: Options = Options(),
                 read: tuple = (), exit_code: int | None = 0,
-                checks: str = "default") -> Convergence:
+                checks: str = "default", log_cut: bool = False) -> Convergence:
     """Read the case's monitors and the log's residuals and clock, then `assess()`. `checks` is
     `--checks` (GATE-13): it decides the regime (`regime_of`), and under `next` a steady run's
     residuals are each field's first solve (VER-16a) and a per-patch table is no monitor
@@ -501,6 +501,10 @@ def assess_case(case_dir: str | Path | None, *, log_text: str, events, config=No
     None means the run's end is unknown (VER-5.16): the assessment says so and reports no waste
     figure. The default, 0, is the parser's own: a run known to have ended, or one `courant
     watch` is following live, whose answer so far is what it asks for (LIVE-3).
+
+    `log_cut` (`RunInputs.log_cut`, GATE-10): the log is longer than the most Courant reads of
+    one log and `log_text` is its head; a run whose end is unknown is then said to be unread
+    there ("unread"), not to stop there.
 
     `Convergence.inputs` is the verdict's manifest function applied to this run (VER-14):
     `read`, the manifest of what the caller already read for it (the ingest's log, deck and
@@ -520,6 +524,8 @@ def assess_case(case_dir: str | Path | None, *, log_text: str, events, config=No
     regime, basis, conflict = regime_of(config, solver, clock, checks)
     ranks, ranks_basis = ranks_from_log(log_text, deep=deep)
     how, last = ended_by(events, exit_code)
+    if log_cut and how == "unknown":
+        how = "unread"
     if case_dir:
         with recording(case_dir) as reads:
             found = discover(Path(case_dir), checks)

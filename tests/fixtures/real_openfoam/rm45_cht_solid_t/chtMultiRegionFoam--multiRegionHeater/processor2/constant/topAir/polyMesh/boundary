@@ -1,0 +1,109 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       polyBoundaryMesh;
+    location    "constant/topAir/polyMesh";
+    object      boundary;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+10
+(
+    maxY
+    {
+        type            wall;
+        inGroups        1(wall);
+        nFaces          75;
+        startFace       753;
+    }
+    minX
+    {
+        type            patch;
+        inGroups        1(coupleGroup);
+        nFaces          0;
+        startFace       828;
+    }
+    maxX
+    {
+        type            patch;
+        nFaces          0;
+        startFace       828;
+    }
+    minZ
+    {
+        type            wall;
+        inGroups        1(wall);
+        nFaces          32;
+        startFace       828;
+    }
+    maxZ
+    {
+        type            wall;
+        inGroups        1(wall);
+        nFaces          28;
+        startFace       860;
+    }
+    topAir_to_rightSolid
+    {
+        type            mappedWall;
+        inGroups        2(wall mappedPatch);
+        nFaces          0;
+        startFace       888;
+        sampleMode      nearestPatchFace;
+        sampleRegion    rightSolid;
+        samplePatch     rightSolid_to_topAir;
+    }
+    topAir_to_heater
+    {
+        type            mappedWall;
+        inGroups        2(wall mappedPatch);
+        nFaces          20;
+        startFace       888;
+        sampleMode      nearestPatchFace;
+        sampleRegion    heater;
+        samplePatch     heater_to_topAir;
+    }
+    topAir_to_leftSolid
+    {
+        type            mappedWall;
+        inGroups        2(wall mappedPatch);
+        nFaces          55;
+        startFace       908;
+        sampleMode      nearestPatchFace;
+        sampleRegion    leftSolid;
+        samplePatch     leftSolid_to_topAir;
+    }
+    procBoundary2to0
+    {
+        type            processor;
+        inGroups        1(processor);
+        nFaces          40;
+        startFace       963;
+        matchTolerance  0.0001;
+        transform       unknown;
+        myProcNo        2;
+        neighbProcNo    0;
+    }
+    procBoundary2to3
+    {
+        type            processor;
+        inGroups        1(processor);
+        nFaces          44;
+        startFace       1003;
+        matchTolerance  0.0001;
+        transform       unknown;
+        myProcNo        2;
+        neighbProcNo    3;
+    }
+)
+
+// ************************************************************************* //

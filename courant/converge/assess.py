@@ -81,7 +81,7 @@ class RunMeta:
     regime_conflict: Mapping | None = None
     ranks: int | None = None
     ranks_basis: str = "unknown"               # log_nprocs | serial | user | unknown
-    ended_by: str | None = None                # "signal" | "crash" | "unknown" | None
+    ended_by: str | None = None                # "signal" | "crash" | "unknown" | "unread" | None
     last_complete_step: int | None = None
     paths_searched: tuple[str, ...] = ()
     monitors_ignored: tuple[str, ...] = ()
@@ -146,6 +146,10 @@ class Convergence:
     findings: tuple[Finding, ...]
     data: Mapping
     inputs: tuple = ()
+    #: What the steady block read of each monitor it reached the tolerance for, by id
+    #: (`SteadyRead`; CONV-15, `settled.py`, reads it). Not part of the document: `as_dict`
+    #: does not write it.
+    steady: Mapping = field(default_factory=dict, compare=False, repr=False)
 
     def as_dict(self) -> dict:
         return {"status": self.status, "regime": self.regime,
@@ -216,6 +220,17 @@ def _clock_at(series: Sequence[float | None], step: int) -> float | None:
     return a + (b - a) * (i - lo) / (hi - lo)
 
 
+@dataclass(frozen=True, slots=True)
+class SteadyRead:
+    """What the steady block read of one monitor (CONV-15 reads it, `settled.py`): its finite
+    samples, the tolerance in the monitor's own units that every bar of the block uses
+    (`_limit`, CONV-8), and the samples it judged by: 1, or one period of an iteration
+    oscillation, whose mean it read (CONV-6c, `values_read_as`)."""
+    values: tuple[float, ...]
+    limit: float
+    smooth: int = 1
+
+
 # ------------------------------------------------------------------ one monitor
 @dataclass
 class _Mon:
@@ -234,6 +249,7 @@ class _Mon:
     decimated: bool = False
     evaluations: int = 0
     resolution: int = 1
+    read: SteadyRead | None = None
 
 
 def _clean(mon: _Mon) -> tuple[list[float], list[float]] | None:
@@ -337,6 +353,7 @@ def _steady(mon: _Mon, times, values, vector_mag, options: Options, budget: int)
     window = values[n - w:]
     tol, sc = _scale_and_tol(mon, window, vector_mag, options)
     limit = _limit(tol, sc.value)
+    mon.read = SteadyRead(tuple(values), limit)
     mon.row["window"] = w
     if max(values) == min(values):
         mon.findings.append(Finding("CONV.CONSTANT_SERIES", "INFO", s.id, "constant series",
@@ -377,6 +394,7 @@ def _steady(mon: _Mon, times, values, vector_mag, options: Options, budget: int)
         mon.findings.append(Finding("CONV.ITERATION_OSCILLATION", "INFO", s.id, METHOD_ACF,
                                     {"acf": st.ACF_THRESHOLD, "half_amplitude": limit}, value))
         smooth = osc.lag
+        mon.read = SteadyRead(cast(SteadyRead, mon.read).values, limit, smooth)
     elif osc.fires:
         tail = window[w - n_periods * cast(int, osc.lag):]
         cycle_mean = mean(tail)
@@ -695,9 +713,12 @@ def assess(monitors: Sequence[MonitorSeries], residuals: Mapping[str, Sequence[f
     if meta.ended_by:
         # "unknown": no exit code was given and the log stops before End with no crash in it
         # (VER-5.16). The run may still be going, so nothing after its stopping point is waste.
+        # "unread": the log is longer than the most Courant reads of one log (GATE-10), so its
+        # end was not read; the same code, its own sentence.
         crashed = ("CONV.RUN_KILLED", sentences.RUN_CRASHED)
         code, sentence = {"signal": ("CONV.RUN_KILLED", sentences.RUN_KILLED), "crash": crashed,
                           "unknown": ("CONV.RUN_END_UNKNOWN", sentences.RUN_END_UNKNOWN),
+                          "unread": ("CONV.RUN_END_UNKNOWN", sentences.RUN_END_UNREAD),
                           }.get(meta.ended_by, crashed)
         findings.append(Finding(code, WARN, None, "events", {},
                                 {"ended_by": meta.ended_by,
@@ -735,7 +756,8 @@ def assess(monitors: Sequence[MonitorSeries], residuals: Mapping[str, Sequence[f
         "ranks": meta.ranks, "ranks_basis": meta.ranks_basis,
     }
     return Convergence(status=status, regime=regime, findings=tuple(findings), data=data,
-                       inputs=tuple(inputs))
+                       inputs=tuple(inputs),
+                       steady={m.series.id: m.read for m in mons if m.read is not None})
 
 
 def sum_int(values) -> int:

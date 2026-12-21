@@ -30,14 +30,7 @@ from courant.events import (
     Severity,
     StallPayload,
 )
-
-
-#: Volume-fraction fields, whose residual tracks interface motion rather than
-#: convergence. `alpha.water`, `alpha.air`, `alpha.mercury`, and the `alphas`
-#: sum multiphaseInterFoam prints.
-def _is_phase_fraction(field: str) -> bool:
-    lowered = field.lower()
-    return lowered.startswith("alpha.") or lowered == "alphas"
+from courant.watcher.parser import is_volume_fraction
 
 
 @dataclass
@@ -168,7 +161,7 @@ class AnomalyDetector:
         for name, val in p.initial_residuals.items():
             if val is None or val <= 0 or math.isnan(val) or math.isinf(val):
                 continue
-            if _is_phase_fraction(name):
+            if is_volume_fraction(name):
                 continue
             if best_val is None or val > best_val:
                 best_val, best_field = val, name

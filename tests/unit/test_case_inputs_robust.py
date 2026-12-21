@@ -469,7 +469,14 @@ def test_both_mcp_commands_take_the_limit_and_say_its_default(monkeypatch):
         def run(self, transport):
             seen.append(transport)
 
-    monkeypatch.setattr(server, "build", lambda roots, timeout: seen.append(timeout) or _Server())
+    ceilings = []
+
+    def fake_build(roots, timeout, max_log_read_limit=None):
+        seen.append(timeout)
+        ceilings.append(max_log_read_limit)
+        return _Server()
+
+    monkeypatch.setattr(server, "build", fake_build)
     monkeypatch.setattr(sys, "argv", ["courant-mcp", "--root", ".", "--timeout", "7"])
     server.main()
     pytest.importorskip("mcp")
@@ -477,6 +484,8 @@ def test_both_mcp_commands_take_the_limit_and_say_its_default(monkeypatch):
     assert res.exit_code == 0, res.output
     res = CliRunner().invoke(_app(), ["mcp", "--root", "."])
     assert seen == [7.0, "stdio", 0.0, "stdio", server.TIMEOUT, "stdio"]
+    # Left out, `--max-log-read-limit` reaches `build` as no ceiling (T-LOG-LIMIT's review, B1).
+    assert ceilings == [None, None, None]
     import inspect
 
     from courant.cli.commands import mcp as command

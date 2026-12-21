@@ -243,7 +243,9 @@ def _verify_one(job: tuple):
                                                 page_schema, own), timeout, root=root)
         except Exception as exc:                       # noqa: BLE001  the report alone is lost
             page, missing = None, f"{type(exc).__name__}: {exc}"
-        if isinstance(page, limit.TimedOut):           # no report
+        if isinstance(page, limit.Ended):              # no report: ended from outside
+            page, missing = None, page.sentence()
+        elif isinstance(page, limit.TimedOut):         # no report
             page, missing = None, f"not drawn within the time limit of {page.seconds:g} s"
         elif page is not None and not isinstance(page, str):
             page, missing = None, "the renderer returned no page"

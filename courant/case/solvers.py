@@ -717,6 +717,24 @@ V2406_NO_TIME_LOOP = frozenset({
     "adjointOptimisationFoam", "magneticFoam", "overPotentialFoam", "potentialFoam",
 })
 
+#: TRD VER-36 (T-ITER-MARKER): the v2406 solvers whose own loop prints its step as other than a
+#: line beginning `Time =`, with the words as printed (`Info<< "<marker>" << ...` at the loop's
+#: head): electrostaticFoam.C:60 (`Iteration = `, `runTime.timeName()` after it),
+#: solidDisplacementFoam.C:71 and solidEquilibriumDisplacementFoam.C:72 (`Iteration: `,
+#: `runTime.value()`), and shallowWaterFoam.C:67 (`"\n Time = "`, so ` Time = <t>` with one
+#: leading blank, which `Time =` at a line's start does not read). Read from the pinned image's
+#: `applications/solvers`, each `Info<<` of a step word followed by `runTime` grepped: these four
+#: and no fifth (PDRFoam's `"\n\nTime = "` starts its line with `Time =`). Hand read, so carried
+#: to a pair whose scan lists no solver difference (`_CARRIED`); v2512's and v2606's sources print
+#: the same four at the same lines. A log whose Exec line names one is read with its marker under
+#: `log.step_marker` (`courant.events.time_markers.log_step_marker`).
+V2406_STEP_MARKER: dict[str, str] = {
+    "electrostaticFoam": "Iteration = ",
+    "shallowWaterFoam": " Time = ",
+    "solidDisplacementFoam": "Iteration: ",
+    "solidEquilibriumDisplacementFoam": "Iteration: ",
+}
+
 #: v2406 solvers that loop on `pimple.loop()` (generated `outer_loop`): their
 #: `PIMPLE/residualControl` ends a time step's outer correctors, not the run.
 V2406_PIMPLE_OUTER = frozenset({
@@ -756,6 +774,13 @@ V2406_COMBUSTION = frozenset({
     "PDRFoam", "XiDyMFoam", "XiEngineFoam", "XiFoam", "chemFoam", "coldEngineFoam", "fireFoam",
     "reactingFoam", "rhoReactingBuoyantFoam", "rhoReactingFoam",
 })
+#: The v2406 solvers whose sources live under `applications/solvers/finiteArea` (generated `dir`):
+#: each solves only on the finite-area mesh. Read from the pinned image's sources (17 Dec 2026,
+#: T-FA-MESH): every matrix they solve is an `faScalarMatrix` or `faVectorMatrix`, and no `fvm::`
+#: term or `fv*Matrix` is in the directory; the volume mesh `createMesh.H` builds only carries the
+#: finite-area mesh and receives its fields for output (`createVolFields.H`, `createFvFields.H`).
+#: So a volume-mesh quality figure says nothing of what they solve (TRD APL-17).
+V2406_FINITE_AREA = frozenset({"liquidFilmFoam", "sphereSurfactantFoam", "surfactantFoam"})
 
 
 def advances_a_cloud(solver: str | None, *, pair: Pair | None) -> bool | None:
@@ -768,6 +793,21 @@ def advances_a_cloud(solver: str | None, *, pair: Pair | None) -> bool | None:
     return _base(solver) in t.lagrangian
 
 
+def advances_only(solver: str | None, *, pair: Pair | None) -> tuple[str, ...] | None:
+    """The library calls of a solver whose own sources solve no field equation and only advance
+    a library's cloud (`.evolve()`: dsmcFoam's `dsmc.evolve()`, mdFoam's `molecules.evolve()`,
+    the uncoupled parcel solvers' `kinematicCloud.evolve()`), read from the pair's generated
+    tables (`solved_fields`: no field, every call that opens the set an `.evolve()`); None for any
+    other solver, one the pair's table does not hold, and every solver of a pair with no table.
+    Such a run owes no residual history (TRD VER-39's sentence, `sentences.CLOUD_ONLY`)."""
+    solved = solved_fields(solver, pair=pair)
+    if solved is None or solved.fields or not solved.open_by:
+        return None
+    if not all(call.endswith(".evolve()") for call in solved.open_by):
+        return None
+    return solved.open_by
+
+
 def releases_reaction_heat(solver: str | None, *, pair: Pair | None) -> bool | None:
     """Whether `solver` is a combustion solver (`V2406_COMBUSTION`); None for a solver v2406 does
     not build (and for every solver of a pair with no table)."""
@@ -775,6 +815,16 @@ def releases_reaction_heat(solver: str | None, *, pair: Pair | None) -> bool | N
     if not solver or not _read(t, "solves", "combustion") or _base(solver) not in t.solves:
         return None
     return _base(solver) in t.combustion
+
+
+def solves_on_area_only(solver: str | None, *, pair: Pair | None) -> bool | None:
+    """Whether `solver` solves only on the finite-area mesh (`V2406_FINITE_AREA`, TRD APL-17);
+    None for a solver the pair's table does not hold (and for every solver of a pair with no
+    table)."""
+    t = _table(pair)
+    if not solver or not _read(t, "solves", "finite_area") or _base(solver) not in t.solves:
+        return None
+    return _base(solver) in t.finite_area
 
 #: v2406 solvers whose own sources ask `<control>.momentumPredictor()`, which guards their
 #: momentum solve (`if (pimple.momentumPredictor()) { solve(UEqn == ...); }`), and the
@@ -888,6 +938,68 @@ V2406_PRESCRIBED_FLOW: dict[str, tuple[str, str, str]] = {
     "interIsoFoam": ("PIMPLE", "frozenFlow",
                      "applications/solvers/multiphase/interIsoFoam/interIsoFoam.C:168"),
 }
+#: TRD VER-35 (T-LINEAR-LAST): the v2406 solvers whose own loop solves one linear scalar equation
+#: per step, `fvm::ddt(F) - fvm::laplacian(K, F) == fvOptions(F)` inside
+#: `while (simple.correctNonOrthogonal())` and nothing else, on a mesh that does not move, {solver:
+#: the field F} (generated, `scripts/v2406_solvers.py --linear-last`:
+#: `tests/fixtures/solvers/v2406-linear-last.json`, whose `not` names why each other
+#: `simple.loop()` solver is not one: overLaplacianDyMFoam moves its overset mesh, scalarTransportFoam
+#: convects T). laplacianFoam.C:91. Kept out of `Tables`, so every generated table keeps its
+#: fields; read through `solves_one_linear_equation`, which takes the pair.
+V2406_LINEAR_LAST: dict[str, str] = {"laplacianFoam": "T"}
+#: TRD VER-43 (T-MOMENTUM-EXPLICIT): the v2406 solvers of `V2406_MOMENTUM_PREDICTOR` whose own
+#: sources update the velocity under `<control>.momentumPredictor()` without solving any matrix
+#: of it, {solver: (the `fvSolution` dictionary its control reads, the guard's file and line)}
+#: (generated `momentum_unsolved`, `scripts/v2406_solvers.py`: a solve read in any whitespace or
+#: line layout, `#include`s followed). PDRFoam's UEqn.H:17 is `if (pimple.momentumPredictor())
+#: { U = invA & (UEqn.H() - betav*fvc::grad(p)); ... }`, a point-implicit update: its log prints
+#: no velocity residual. U stays in its fields (`V2406_SOLVES`). Kept out of `Tables`, so every
+#: generated table keeps its fields; read through `momentum_unsolved`, which takes the pair.
+V2406_MOMENTUM_UNSOLVED: dict[str, tuple[str, str]] = {
+    "PDRFoam": ("PIMPLE", "applications/solvers/combustion/PDRFoam/UEqn.H:17"),
+}
+#: TRD VER-46 (T-SOLVES-LIBRARY): {v2406 solver: the fields its own objects solve outside its
+#: include closure, as templates}, in the generated order (`scripts/v2406_solvers.py --library`:
+#: `tests/fixtures/solvers/v2406-library.json`, which cites each with the file and line that solves
+#: it): a `$(LIB_SRC)` header its closure includes (`rhoEqn.H`'s `rho`,
+#: src/finiteVolume/cfdTools/compressible/rhoEqn.H:45), the other sources its `Make/files` compiles
+#: (none in v2406 solves a field of its own), and the library classes its `<object>.solve...()`
+#: calls reach (reactingEuler's `twoPhaseSystem::solve`). A field only a case-selected fvOption,
+#: faOption, packing model, function object or run-time-selected model solves is never one (the
+#: file's `selectable`: PDRFoam's `Xi` is XiModel `transport`'s, its `k` and `epsilon`
+#: RASModel `PDRkEpsilon`'s, each solved only in a case that selects it). Kept out of
+#: `Tables`, so every generated table keeps its fields; read through `library_fields`, which takes
+#: the pair, and joined to the /2 fields only in `solved_fields`, under `reader.library_fields`.
+V2406_LIBRARY_FIELDS: dict[str, tuple[str, ...]] = {
+    "XiDyMFoam": ("rho",),
+    "XiEngineFoam": ("rho",),
+    "XiFoam": ("rho",),
+    "buoyantPimpleFoam": ("rho",),
+    "chtMultiRegionFoam": ("rho",),
+    "chtMultiRegionTwoPhaseEulerFoam": ("alpha.{phase}",),
+    "coldEngineFoam": ("rho",),
+    "icoReactingMultiphaseInterFoam": ("alpha.{phase}",),
+    "overBuoyantPimpleDyMFoam": ("rho",),
+    "overRhoPimpleDyMFoam": ("rho",),
+    "reactingFoam": ("rho",),
+    "reactingTwoPhaseEulerFoam": ("alpha.{phase}",),
+    "rhoPimpleAdiabaticFoam": ("rho",),
+    "rhoPimpleFoam": ("rho",),
+    "rhoReactingBuoyantFoam": ("rho",),
+    "rhoReactingFoam": ("rho",),
+    "sonicDyMFoam": ("rho",),
+    "sonicFoam": ("rho",),
+    "twoPhaseEulerFoam": ("alpha.{phase}",),
+}
+#: TRD VER-34 (amended 18 Dec 2026, T-BRACED-SOLVED): the field templates the v2406 library table
+#: names as solved only by a case-selected object (the `selectable` section of
+#: `tests/fixtures/solvers/v2406-library.json`, its named templates, by kind in sorted order,
+#: each once): an fvOption's `{word}:V`, PDRFoam's `PDRkEpsilon` `epsilon` and `k`, XiModel
+#: `transport`'s `Xi` (which `transport.H:115` adds to PDRFoam's multivariate field table), a
+#: packing model's `{word}:alpha`. A case may select any of them, so none is a field a solver is
+#: known never to solve. Kept out of `Tables`; read through `selectable_fields`, which takes the
+#: pair.
+V2406_SELECTABLE_FIELDS: tuple[str, ...] = ("{word}:V", "epsilon", "k", "Xi", "{word}:alpha")
 #: How v2406 reads `frozenFlow` (generated `frozen_flow.read`): its default and the line.
 FROZEN_FLOW_READ = (False, _SC + "solutionControl/solutionControl.C:52")
 _ISO = "src/transportModels/geometricVoF/advectionSchemes/isoAdvection/"
@@ -1049,6 +1161,7 @@ class Tables:
     pimple_outer: frozenset[str] | None = None              # V2406_PIMPLE_OUTER
     lagrangian: frozenset[str] | None = None                # V2406_LAGRANGIAN
     combustion: frozenset[str] | None = None                # V2406_COMBUSTION
+    finite_area: frozenset[str] | None = None               # V2406_FINITE_AREA
     momentum_predictor: dict[str, str] | None = None        # V2406_MOMENTUM_PREDICTOR
     defaults: dict[str, tuple[object, str]] | None = None   # V2406_DEFAULTS
     alpha_controls_general: frozenset[str] | None = None    # V2406_ALPHA_CONTROLS_GENERAL
@@ -1064,6 +1177,7 @@ class Tables:
     phase_fraction_printed: dict[str, tuple[tuple[str, str], ...]] | None = None
     non_flow_families: dict[str, tuple[str, ...]] | None = None  # NON_FLOW_FAMILIES
     controls: dict[str, object] | None = None               # V2406_CONTROLS
+    step_marker: dict[str, str] | None = None               # V2406_STEP_MARKER
 
 
 def _read(t: Tables, *names: str) -> bool:
@@ -1082,6 +1196,7 @@ _V2406_TABLES = Tables(
     multi_region=MULTI_REGION_SOLVERS, solves=V2406_SOLVES, solves_open=V2406_SOLVES_OPEN,
     turbulent=V2406_TURBULENT, loop_unread=V2406_LOOP_UNREAD, no_time_loop=V2406_NO_TIME_LOOP,
     pimple_outer=V2406_PIMPLE_OUTER, lagrangian=V2406_LAGRANGIAN, combustion=V2406_COMBUSTION,
+    finite_area=V2406_FINITE_AREA,
     momentum_predictor=V2406_MOMENTUM_PREDICTOR, defaults=V2406_DEFAULTS,
     alpha_controls_general=V2406_ALPHA_CONTROLS_GENERAL, max_alpha_co=V2406_MAX_ALPHA_CO,
     baseline_citations=BASELINE_CITATIONS, multiphase=V2406_MULTIPHASE,
@@ -1089,7 +1204,7 @@ _V2406_TABLES = Tables(
     no_turbulence_model=V2406_NO_TURBULENCE_MODEL, region_fields=V2406_REGION_FIELDS,
     region_loop=V2406_REGION_LOOP, prescribed_flow=V2406_PRESCRIBED_FLOW,
     phase_fraction_printed=V2406_PHASE_FRACTION_PRINTED, non_flow_families=NON_FLOW_FAMILIES,
-    controls=V2406_CONTROLS,
+    controls=V2406_CONTROLS, step_marker=V2406_STEP_MARKER,
 )
 
 #: What a pair with no generated table gets under `solvers.by_pair`: no table, so every lookup
@@ -1107,8 +1222,12 @@ UNKNOWN_TABLES = Tables()
 # building v2406's tables equal to the typed constants above (production keeps the constants).
 
 #: The pairs whose generated tables are packaged (`courant/data/solvers-<fork>-<version>.json`):
-#: the one list, which `scripts/package_data.py` imports.
-PACKAGED_TABLES: tuple[Pair, ...] = (Pair("esi", "v2512"), Pair("esi", "v2606"))
+#: the one list, which `scripts/package_data.py` imports. v2512 and v2606 since T-VER-TABLES-WIRE;
+#: v2412 since T-VER-TABLES-WIRE-V2412; v2312 and v2506 since T-VER-TABLES-WIRE-1B (v2312, v2412
+#: and v2506 read, not measured: VER-5.10 still decides their verdicts).
+PACKAGED_TABLES: tuple[Pair, ...] = (Pair("esi", "v2312"), Pair("esi", "v2412"),
+                                     Pair("esi", "v2506"), Pair("esi", "v2512"),
+                                     Pair("esi", "v2606"))
 
 #: The schema each fork's packaged scan is written in (`scripts/esi_solvers.py`).
 _TABLE_SCHEMA = {"esi": "esi-solvers/1"}
@@ -1130,6 +1249,7 @@ _CARRIED: tuple[str, ...] = (
     "no_turbulence_model",      # read from each solver's directory by hand, not scanned
     "region_fields",            # each region kind's MUST_READ fields, read by hand
     "region_loop",              # each CHT solver's region control files, read by hand
+    "step_marker",              # each solver's step line, read from its loop by hand
 )
 
 #: What `against_v2406` lists of a solver that differs; any one of them stops the carry.
@@ -1222,6 +1342,7 @@ def _tables_from(doc: dict) -> Tables:
                                   if f["outer_loop"] == "pimple.loop"),
         "lagrangian": frozenset(n for n, d in top.items() if d == "lagrangian"),
         "combustion": frozenset(n for n, d in top.items() if d == "combustion"),
+        "finite_area": frozenset(n for n, d in top.items() if d == "finiteArea"),
         "multiphase": frozenset(n for n, d in top.items() if d == "multiphase"),
         "momentum_predictor": {n: f["momentum_predictor"] for n, f in facts.items()
                                if f["momentum_predictor"]},
@@ -1327,11 +1448,64 @@ def momentum_predictor(*, pair: Pair | None) -> dict[str, str] | None:
     return _table(pair).momentum_predictor
 
 
+def step_marker(solver: str | None, *, pair: Pair | None) -> str | None:
+    """TRD VER-36: the words `solver` prints its step with in place of `Time = `
+    (`V2406_STEP_MARKER` for v2406), read from `pair`'s tables under `forks.by_pair(True)`
+    whoever asks, so a pair with no table, or None, knows none; None for every other solver."""
+    from courant import forks
+
+    if not solver:
+        return None
+    with forks.by_pair(True):
+        table = _table(pair).step_marker
+    return (table or {}).get(_base(solver))
+
+
 def prescribed_flow(*, pair: Pair | None) -> dict[str, tuple[str, str, str]] | None:
     """`pair`'s solvers whose own loop skips the momentum and pressure solve on a switch the case
     writes, each with (dictionary, keyword, the guard's file and line) (`V2406_PRESCRIBED_FLOW`
     for v2406, TRD VER-30); None for a pair with no table."""
     return _table(pair).prescribed_flow
+
+
+def solves_one_linear_equation(solver: str | None, *, pair: Pair | None) -> str | None:
+    """The field `solver` (decoration removed, `_base`) solves as its loop's one linear scalar
+    equation (`V2406_LINEAR_LAST`, TRD VER-35), or None: for any other solver, no solver, and a
+    pair whose table is not v2406's (under `solvers.by_pair` only v2406's pair has it; under the
+    default every pair reads v2406's, as every other lookup here)."""
+    if not solver or _table(pair) is not _V2406_TABLES:
+        return None
+    return V2406_LINEAR_LAST.get(_base(solver))
+
+
+def momentum_unsolved(*, pair: Pair | None) -> dict[str, tuple[str, str]] | None:
+    """`pair`'s solvers that ask `momentumPredictor` and solve no matrix of the velocity under
+    it, each with (dictionary, the guard's file and line) (`V2406_MOMENTUM_UNSOLVED`, TRD
+    VER-43); None, not read, for a pair whose table is not v2406's (under `solvers.by_pair` only
+    v2406's pair has it; under the default every pair reads v2406's, as every other lookup
+    here), so every velocity is owed there as before."""
+    if _table(pair) is not _V2406_TABLES:
+        return None
+    return dict(V2406_MOMENTUM_UNSOLVED)
+
+
+def library_fields(*, pair: Pair | None) -> dict[str, tuple[str, ...]] | None:
+    """`pair`'s solvers whose own objects solve fields outside their include closure, with those
+    fields (`V2406_LIBRARY_FIELDS`, TRD VER-46); None, not read, for a pair whose table is not
+    v2406's (under `solvers.by_pair` only v2406's pair has it; under the default every pair reads
+    v2406's, as every other lookup here)."""
+    if _table(pair) is not _V2406_TABLES:
+        return None
+    return dict(V2406_LIBRARY_FIELDS)
+
+
+def selectable_fields(*, pair: Pair | None) -> tuple[str, ...] | None:
+    """The field templates a case-selected fvOption, faOption, packing model or run-time-selected
+    model of `pair` can solve (`V2406_SELECTABLE_FIELDS`, the library table's `selectable`, TRD
+    VER-34 amended); None, not read, for a pair whose table is not v2406's (as `library_fields`)."""
+    if _table(pair) is not _V2406_TABLES:
+        return None
+    return V2406_SELECTABLE_FIELDS
 
 
 def phase_fraction_printed(*, pair: Pair | None) -> dict[str, tuple[tuple[str, str], ...]] | None:
@@ -1431,13 +1605,14 @@ def region_loop(solver: str | None, *, pair: Pair | None) -> str | None:
 
 
 #: The functions that take no pair, because they read a log or a name and no pair's table:
-#: which program a log's Exec lines ran (`solver_exec`, `exec_lines`), whether a program is a
-#: solver (`names_a_solver`), a command's executable (`_base`, `same_solver`), or a template's
-#: match (`names_field`). Each is read before any pair (the log's solver is how the banner the
-#: pair comes from is found); those that need the known solver names read them through
+#: which program a log's Exec lines ran (`solver_exec`, `exec_lines`, and `run_solver`, which
+#: falls back to a hint and the deck's `application`), whether a program is a solver
+#: (`names_a_solver`), a command's executable (`_base`, `same_solver`), or a template's match
+#: (`names_field`). Each is read before any pair (the log's solver is how the banner the pair
+#: comes from is found); those that need the known solver names read them through
 #: `_solver_names` alone.
 PAIR_FREE = frozenset({"solver_exec", "exec_lines", "same_solver", "_base", "names_field",
-                       "names_a_solver", "judged_exec"})
+                       "names_a_solver", "judged_exec", "run_solver"})
 
 #: The pair-taking predicates that answer the same in every mode (`forks.by_pair` on or off),
 #: because each asks whether a pair's own generated table is shown equal to v2406's in one part,
@@ -1490,10 +1665,15 @@ class SolvedFields:
     turbulence: bool
 
 
-def solved_fields(solver: str | None, *, pair: Pair | None) -> SolvedFields | None:
+def solved_fields(solver: str | None, checks: str = "default", *,
+                  pair: Pair | None) -> SolvedFields | None:
     """The fields `solver` (decoration removed, `_base`) solves; None for a solver v2406 does not
     build (a custom solver, OpenFOAM.org's `foamRun`): its equations were not read; None for
-    every solver of a pair with no table."""
+    every solver of a pair with no table. Under `reader.library_fields` (TRD VER-46, behind
+    `--checks next`) its fields are the generated ones followed by those its own objects solve
+    in a library (`library_fields`) that are not among them already; `complete`, `open_by` and
+    `turbulence` are the same either way. The one place the two are joined, so `residual_kind`,
+    `convergence.residual_scope` and the reading check read one answer."""
     t = _table(pair)
     if not solver or not _read(t, "solves", "solves_open", "turbulent"):
         return None
@@ -1501,10 +1681,24 @@ def solved_fields(solver: str | None, *, pair: Pair | None) -> SolvedFields | No
     if base not in t.solves:
         return None
     open_by = t.solves_open.get(base, ())
-    return SolvedFields(base, t.solves[base], not open_by, open_by, base in t.turbulent)
+    fields = t.solves[base]
+    if _library_fields_on(checks):
+        extra = (library_fields(pair=pair) or {}).get(base, ())
+        fields = fields + tuple(f for f in dict.fromkeys(extra) if f not in fields)
+    return SolvedFields(base, fields, not open_by, open_by, base in t.turbulent)
+
+
+def _library_fields_on(checks: str) -> bool:
+    from courant.verify.checks import READER_LIBRARY_FIELDS, enabled
+
+    return enabled(READER_LIBRARY_FIELDS, checks)
 
 
 _PLACEHOLDER = re.compile(r"(\{\w+\}|\[|\])")
+#: The names `{energy}` stands for: the thermo's `he()`, v2406's `ha`, `ea`, `h` or `e`, in the
+#: order the template's alternation tries them (`_template_regex`). The one list: the coupled
+#: energy solve's lookup over every region reads it too (`convergence._coupled_keys`, VER-44).
+ENERGY_NAMES = ("ha", "ea", "h", "e")
 
 
 def _template_regex(template: str, phases, species) -> str:
@@ -1520,7 +1714,7 @@ def _template_regex(template: str, phases, species) -> str:
         elif part == "{specie}":
             out.append("(?:" + "|".join(map(re.escape, species)) + ")" if species else r"\w+")
         elif part == "{energy}":
-            out.append("(?:ha|ea|h|e)")
+            out.append("(?:" + "|".join(ENERGY_NAMES) + ")")
         elif part == "{word}":
             out.append(r"\w+")
         elif part == "{n}":
@@ -1543,15 +1737,16 @@ def names_field(template: str, name: str, phases=None, species=None) -> bool | N
 
 
 def residual_kind(solver: str | None, name: str, *, pair: Pair | None, phases=None,
-                  species=None, region_families=()) -> str:
+                  species=None, region_families=(), checks: str = "default") -> str:
     """What the log's `Solving for <name>` is, for `solver`: `SOLVED` (a field its own equations
     solve), `TURBULENCE` (a field of a turbulence model it corrects), a family of
     `NON_FLOW_FAMILIES` (an `UNAMBIGUOUS_FAMILIES` one on any solver; a `REGION_FAMILIES` one
     only when named in `region_families`, the region models the case is known to hold),
     `UNDETERMINED` (it could be a specie, and the case's species were not given), or `UNKNOWN`
     (none of these, or a solver not read). A name the solver's own set names comes first, so
-    `rho` is fireFoam's own and not its pyrolysis region's."""
-    fields = solved_fields(solver, pair=pair)
+    `rho` is fireFoam's own and not its pyrolysis region's. `checks` is the `--checks` mode
+    `solved_fields` reads the solver's own set in (VER-46)."""
+    fields = solved_fields(solver, checks, pair=pair)
     if fields is None:
         return UNKNOWN
     undecided = False
@@ -1575,7 +1770,7 @@ def residual_kind(solver: str | None, name: str, *, pair: Pair | None, phases=No
 
 
 def is_flow_residual(solver: str | None, name: str, *, pair: Pair | None, phases=None,
-                     species=None, region_families=()) -> bool | None:
+                     species=None, region_families=(), checks: str = "default") -> bool | None:
     """Whether `Solving for <name>` is a residual of the flow `solver` solves (its own fields, or
     its turbulence model's). True or False only on a positive reading: False for a name of a
     non-flow family (`residual_kind`). None for everything the tables do not place: a solver not
@@ -1583,7 +1778,7 @@ def is_flow_residual(solver: str | None, name: str, *, pair: Pair | None, phases
     that could be a specie. A miss is never "not the flow's" (APL-7 reads None as a reading
     incomplete)."""
     kind = residual_kind(solver, name, pair=pair, phases=phases, species=species,
-                         region_families=region_families)
+                         region_families=region_families, checks=checks)
     if kind in (SOLVED, TURBULENCE):
         return True
     if kind in NON_FLOW_FAMILIES:
@@ -1742,6 +1937,21 @@ def solver_exec(log_text: str | None) -> Exec | None:
     if log_text is not None:
         _LAST_SOLVER_EXEC = (log_text, ex)
     return ex
+
+
+def run_solver(log_text: str | None, hint: str | None = None,
+               application: str | None = None) -> str | None:
+    """The solver a verdict names (`run.solver`): the log's (`solver_exec`), else the caller's
+    hint (a run record's solver), else the deck's `application` (`system/controlDict`). The one
+    rule: the verdict's (`courant.verify.pipeline._solver`) and the case reader's finite-area
+    read (`_foam_reader.read_case_config(area=)`, TRD APL-17 as amended 18 Dec 2026) ask it, so
+    a log written with `-noBanner` (no Exec line) is read by the same solver in both."""
+    ex = solver_exec(log_text)
+    if ex is not None:
+        return ex.program
+    if hint:
+        return hint
+    return str(application) if application else None
 
 
 #: The last log `solver_exec` read, and its answer (perf-070). One verify asks it of the same log

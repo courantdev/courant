@@ -29,17 +29,22 @@ A lookup re-hashes the stored manifest's files and compares the snapshot. It nev
 
 **Trust.** The cache directory is trusted no further than its owner. An entry carries an HMAC-SHA256
 over everything in it, keyed with a per-user secret kept outside the cache directory (a 32-byte
-file, mode 0600, created on first use: `$COURANT_CACHE_KEY_FILE`, else `$XDG_CONFIG_HOME/courant/
-cache.key`, else `~/.config/courant/cache.key`), so a file dropped into the directory by someone
-else is a miss. The directory itself must be owned by the user and mode 0700, and the key file
-must be owned by the user with no group or other bits; otherwise the cache is not read or written.
-An entry is also discarded when its SHA-256 does not match, when it names another key, or when
+file, mode 0600, created on first use: `$COURANT_CACHE_KEY_FILE`, else `cache.key` in
+`courant.paths.config_dir()`, which is `$XDG_CONFIG_HOME/courant/` where that variable is an
+absolute path, else `~/.config/courant/`; a relative value is ignored, as the XDG Base Directory
+spec says, where 1.0.1 used it under the working directory), so a file dropped into the
+directory by someone else is a miss. The directory itself must be owned by the user and mode
+0700, and the key file must be owned by the user with no group or other bits; otherwise the cache
+is not read or written. An entry is also discarded when its SHA-256 does not match, when it names another key, or when
 its manifest and its verdict's `run.inputs` disagree. A discarded entry is a miss, never an
 error: the run is verified again and the entry rewritten.
 
-The cache lives outside every case, in `$COURANT_CACHE_DIR`, else `$XDG_CACHE_HOME/courant/
-verdicts`, else `~/.cache/courant/verdicts`. Entries are written to a temporary file and moved
-into place, so two jobs writing at once cannot tear one.
+The cache lives outside every case, in `$COURANT_CACHE_DIR`, else `verdicts/` under
+`courant.paths.cache_root()`: `$XDG_CACHE_HOME/courant/verdicts` where that variable is an
+absolute path, else `~/.cache/courant/verdicts`. A relative `XDG_CACHE_HOME` is ignored, as an
+unset one is (`courant.paths`, the XDG Base Directory spec); 1.0.1 used it under the working
+directory, so from 1.1.0 such a cache is a miss once and a new key is made. Entries are written
+to a temporary file and moved into place, so two jobs writing at once cannot tear one.
 """
 
 from __future__ import annotations
@@ -56,6 +61,7 @@ from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 
+from courant import paths
 from courant.verify.schema import canonical_json
 from courant.verify.verdict2 import VerdictV2, load_verdict
 
@@ -68,8 +74,7 @@ def default_dir() -> Path:
     env = os.environ.get("COURANT_CACHE_DIR")
     if env:
         return Path(env)
-    base = os.environ.get("XDG_CACHE_HOME")
-    return (Path(base) if base else Path.home() / ".cache") / "courant" / "verdicts"
+    return paths.cache_root() / "verdicts"
 
 
 @lru_cache(maxsize=1)
@@ -221,24 +226,7 @@ def key_file() -> Path:
     env = os.environ.get("COURANT_CACHE_KEY_FILE")
     if env:
         return Path(env)
-    base = os.environ.get("XDG_CONFIG_HOME")
-    return (Path(base) if base else Path.home() / ".config") / "courant" / "cache.key"
-
-
-def _private(path: Path, *, directory: bool) -> bool:
-    """Owned by this user and closed to everyone else (a directory: exactly 0700)."""
-    try:
-        st = path.lstat()
-    except OSError:
-        return False
-    if directory and not stat.S_ISDIR(st.st_mode):
-        return False
-    if not directory and not stat.S_ISREG(st.st_mode):
-        return False
-    if hasattr(os, "getuid") and st.st_uid != os.getuid():
-        return False
-    mode = stat.S_IMODE(st.st_mode)
-    return mode == 0o700 if directory else (mode & 0o077) == 0
+    return paths.config_dir() / "cache.key"
 
 
 def _secret() -> bytes | None:
@@ -255,7 +243,7 @@ def _secret() -> bytes | None:
             else:
                 with os.fdopen(fd, "wb") as fh:
                     fh.write(os.urandom(32))
-        if not _private(path, directory=False):
+        if not paths.private(path, directory=False):
             return None
         data = path.read_bytes()
         return data if len(data) == 32 else None
@@ -287,7 +275,7 @@ class VerdictCache:
             snap: list[str] | None = None) -> VerdictV2 | None:
         """The verdict cached for this run, if the run is byte-for-byte what it was judged on."""
         secret = self._secret()
-        if secret is None or not _private(self.dir, directory=True):
+        if secret is None or not paths.private(self.dir, directory=True):
             return None
         try:
             entry = json.loads(self._path(key).read_text(encoding="utf-8"))
@@ -334,7 +322,7 @@ class VerdictCache:
                 self.dir.parent.mkdir(parents=True, exist_ok=True)
                 self.dir.mkdir(mode=0o700)
                 self.dir.chmod(0o700)
-            if not _private(self.dir, directory=True):
+            if not paths.private(self.dir, directory=True):
                 return
             fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".entry-", suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf-8") as fh:

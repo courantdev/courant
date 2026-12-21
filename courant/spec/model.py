@@ -158,6 +158,119 @@ class Provenance(BaseModel):
         return bool(self.extracted_by) and not self.confirmed_by
 
 
+#: SPEC-14: what a quantity of interest is. It names the quantity; how it is read is its locator's.
+QoiKind = Literal["force", "force_coefficient", "wall_shear", "skin_friction", "profile",
+                  "mass_flow"]
+
+
+class QoiUncertainty(BaseModel):
+    """SPEC-14: the parts of ASME V&V 20's validation uncertainty, in the quantity's units (after
+    `scale`), as the specification's author states them. Each part is a standard uncertainty (one
+    standard deviation), as V&V 20 defines u_num, u_input and u_D; u_val = sqrt(u_num^2 +
+    u_input^2 + u_D^2), and the comparison holds when |E| <= k u_val, `k` the coverage factor the
+    author states (V&V 20's expanded uncertainty; k = 2 covers about 95% of a normal E). No part
+    and no `k` has a default: one not stated is not taken as zero, nor as 1, and the quantity is
+    then not compared on its uncertainty."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    numerical: float | None = Field(default=None, ge=0)        # u_num
+    input: float | None = Field(default=None, ge=0)            # u_input
+    reference: float | None = Field(default=None, ge=0)        # u_D
+    k: float | None = Field(default=None, gt=0)                # the coverage factor
+
+    @property
+    def missing(self) -> tuple[str, ...]:
+        names = (("numerical", "u_num"), ("input", "u_input"), ("reference", "u_D"), ("k", "k"))
+        return tuple(short for name, short in names if getattr(self, name) is None)
+
+
+class QoiProfile(BaseModel):
+    """SPEC-14: a sampled line or surface the run wrote, `postProcessing/<function>/<time>/<file>`
+    at the run's last time step (the log's, `as_run.Run.last_time`), its whitespace columns `x`
+    (the coordinate) and `y` (the value), counted from 0. The columns are the
+    specification's to state: a set writer's raw file has no header."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    function: str = Field(min_length=1)
+    file: str = Field(min_length=1)
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _plain(self) -> QoiProfile:
+        for part in (self.function, self.file):
+            if part in (".", "..") or "/" in part or "\\" in part:
+                raise ValueError(f"a profile's function and file are each one path part, "
+                                 f"not {part!r}")
+        if self.x == self.y:
+            raise ValueError("a profile's x and y are different columns")
+        return self
+
+
+class QoiItem(BaseModel):
+    """SPEC-14: a quantity of interest, its declared reference and how it is read.
+
+    Exactly one locator: `monitor`, a column of a function object's table under `postProcessing/`
+    named as `courant.converge.series.discover` names it (`<function>/<file stem>:<column>`, e.g.
+    `forceCoeffs1/coefficient:Cd`, `outlet/surfaceFieldValue:sum(phi)`), its last row or the mean
+    of its last `window` rows; or `profile`, a sampled set (`QoiProfile`), compared at each
+    reference point. S = `scale` x the value read (Cf = 2 tau_w / U_inf^2: scale = 2 / U_inf^2).
+    A tolerance is stated: a band (`rel_tol`, `abs_tol`: |E| <= max(abs_tol, rel_tol |D|)), V&V
+    20's `uncertainty` (|E| <= k u_val), or both, when both must hold. No default: the tolerance is
+    the author's. Every number is finite (`allow_inf_nan=False`): JSON readers take NaN and
+    Infinity, and a NaN reference compares false with everything, so it would pass any run."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    name: str = Field(min_length=1)
+    kind: QoiKind
+    monitor: str | None = None
+    statistic: Literal["last", "mean"] = "last"
+    window: int | None = Field(default=None, ge=1)
+    profile: QoiProfile | None = None
+    scale: float = 1.0
+    value: float | None = None
+    reference: tuple[tuple[float, float], ...] | None = None
+    rel_tol: float | None = Field(default=None, ge=0)
+    abs_tol: float | None = Field(default=None, ge=0)
+    uncertainty: QoiUncertainty | None = None
+    #: Where the reference value comes from (a paper, a data set, an analytic solution).
+    source: str = Field(min_length=1)
+    #: The model variant the reference holds for, when it holds for one.
+    model: str | None = None
+
+    @model_validator(mode="after")
+    def _one_locator(self) -> QoiItem:
+        if (self.monitor is None) == (self.profile is None):
+            raise ValueError(f"quantity '{self.name}': give exactly one of monitor or profile")
+        if self.monitor is not None:
+            if ":" not in self.monitor or "/" not in self.monitor.split(":", 1)[0]:
+                raise ValueError(f"quantity '{self.name}': a monitor is named "
+                                 "<function>/<file>:<column>, as discover names it")
+            if self.value is None or self.reference is not None:
+                raise ValueError(f"quantity '{self.name}': a monitor takes a value, "
+                                 "not reference points")
+        elif self.reference is None or not self.reference or self.value is not None:
+            raise ValueError(f"quantity '{self.name}': a profile takes reference points "
+                             "[[x, value], ...], not a value")
+        if (self.statistic == "mean") != (self.window is not None):
+            raise ValueError(f"quantity '{self.name}': a window (rows) goes with "
+                             "statistic 'mean', and only with it")
+        if self.profile is not None and self.statistic != "last":
+            raise ValueError(f"quantity '{self.name}': a profile is read at the run's last "
+                             "time step")
+        if self.rel_tol is None and self.abs_tol is None and self.uncertainty is None:
+            raise ValueError(f"quantity '{self.name}': state a tolerance: rel_tol, abs_tol or "
+                             "uncertainty")
+        return self
+
+    @property
+    def banded(self) -> bool:
+        return self.rel_tol is not None or self.abs_tol is not None
+
+
 class Spec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
@@ -168,10 +281,14 @@ class Spec(BaseModel):
     rel_tol: float = Field(default=DEFAULT_REL_TOL, ge=0)
     angle_tol_deg: float = Field(default=DEFAULT_ANGLE_TOL_DEG, ge=0)
     items: tuple[SpecItem, ...] = Field(min_length=1)
+    #: SPEC-14: quantities of interest against declared references. Absent on every
+    #: specification written before it, and left out of `to_json` when empty, so those read,
+    #: write and hash as before.
+    qoi: tuple[QoiItem, ...] = ()
 
     @model_validator(mode="after")
     def _unique_names(self) -> Spec:
-        names = [i.name for i in self.items]
+        names = [i.name for i in self.items] + [q.name for q in self.qoi]
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             raise ValueError(f"item names must be unique: {', '.join(dupes)}")
@@ -186,6 +303,8 @@ class Spec(BaseModel):
                     item.pop(k, None)
             if not item.get("modelling_choice"):
                 item.pop("modelling_choice", None)
+        if not data.get("qoi"):
+            data.pop("qoi", None)
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 

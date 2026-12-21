@@ -123,6 +123,17 @@ NEXT_MISSING = {ISO[2]: (OUT, "Max 1.0038842166877 at time 7.758 "),
                 ISO[3]: (OUT, "Min -9.2255340106217e-05 at time 1.413 ")}
 
 
+
+def _as_1_0_x(case, **kw):
+    """The verdict under 1.0.x's default (`checks_as_100`), where `reader.prescribed_flow` was
+    behind the flag: the "under the default" lines of these tests were written against it. From
+    1.1.0 the default reads the prescribed flow (T-UNSEEN-PROMOTE), as `next` does."""
+    from tests.conftest import apply_checks_as_100
+
+    with pytest.MonkeyPatch.context() as mp:
+        apply_checks_as_100(mp)
+        return verify_path(case, **kw)
+
 def _copy(tmp_path: Path, slug: str) -> Path:
     case = tmp_path / slug
     shutil.copytree(RM40 / slug, case)
@@ -183,6 +194,25 @@ def test_default_unchanged(tmp_path, slug):
     v = verify_path(_copy(tmp_path, slug))
     assert (v.verdict, v.rule, _codes(v)) == DEFAULT[slug], (v.rule, v.not_assessed)
     assert not any(n.startswith("The flow is prescribed") for n in v.not_assessed)
+
+
+@pytest.mark.parametrize("slug", ISO)
+def test_under_1_1_0s_default_each_frozen_flow_run_is_judged_as_under_next(tmp_path, slug):
+    """1.1.0 turned `reader.prescribed_flow` on by default (T-UNSEEN-PROMOTE, RRD RM-45 part A2's
+    frozen_flow_a2), so each interIsoFoam run gets under the default the verdict, rule and
+    reasons `NEXT` names (discInConstantFlow and discInConstantFlowCyclicBCs accept on their
+    phase fraction; the other two are insufficient for the printed extreme), and the law
+    `bounds.phase_fraction` decides wherever `next` decides it. The "under the default" lines
+    of the other tests here are 1.0.x's (`_as_1_0_x`)."""
+    case = _copy(tmp_path, slug)
+    v = verify_path(case)
+    assert (v.verdict, v.rule, _codes(v)) == NEXT[slug], (v.rule, v.not_assessed)
+    n = verify_path(case, checks="next")
+    decided = [i.code for i in v.coverage.decided]
+    assert ("bounds.phase_fraction" in decided) == (
+        "bounds.phase_fraction" in [i.code for i in n.coverage.decided]), decided
+    assert "bounds.phase_fraction" in decided
+    assert v.coverage.reading == n.coverage.reading
 
 
 @pytest.mark.parametrize("slug", CASES)
@@ -288,8 +318,8 @@ def test_a_flow_not_shown_prescribed_is_owed(tmp_path, written):
 
 def test_only_a_solver_whose_source_guards_is_prescribed(tmp_path):
     """`frozenFlow yes` read only for a solver whose own loop skips on it: pimpleFoam's does not
-    (no guard in the scan), so the same switch prescribes nothing there; and nothing under the
-    default."""
+    (no guard in the scan), so the same switch prescribes nothing there; and nothing under
+    `--checks 0.8.0` (nor 1.0.x's default, where `reader.prescribed_flow` was behind the flag)."""
     from courant.verify.reading import prescribed_flow
     from courant.watcher.parser import LogParser
 
@@ -301,7 +331,10 @@ def test_only_a_solver_whose_source_guards_is_prescribed(tmp_path):
     assert prescribed_flow("pimpleFoam", pair=V2406, case_dir=str(case), checks="next",
                            events=events) is None
     assert prescribed_flow("interIsoFoam", pair=V2406, case_dir=str(case),
-                           checks="default", events=events) is None
+                           checks="0.8.0", events=events) is None
+    # on by default from 1.1.0 (T-UNSEEN-PROMOTE), as under next
+    assert prescribed_flow("interIsoFoam", pair=V2406, case_dir=str(case),
+                           checks="default", events=events) == got
     assert prescribed_flow("interIsoFoam", pair=V2406, case_dir=None, checks="next",
                            events=events) is None
     # Before any log (the pre-run check): the switch alone.
@@ -556,7 +589,7 @@ def test_each_frozen_flow_run_judges_its_phase_fraction(tmp_path, slug):
         assert (v.verdict, v.rule) == ("accept", "VER-5.6")
     else:
         assert (v.verdict, v.rule) == ("insufficient", "VER-5.17")
-    assert "bounds.phase_fraction" not in verify_path(case).to_json()
+    assert "bounds.phase_fraction" not in _as_1_0_x(case).to_json()
 
 
 @pytest.mark.parametrize("cut", ["every-phase-1", "last-phase-1", "last-isoadvection",
@@ -664,7 +697,7 @@ def test_a_phase_fraction_outside_the_bounds_is_insufficient_whether_or_not_it_i
     said = reading_missing_in(v.not_assessed) or ""
     assert OUT in said and shown in said and UNMEASURED in said, said
     assert "bounds.phase_fraction" not in _codes(v)
-    d = verify_path(case)
+    d = _as_1_0_x(case)
     assert (d.verdict, d.rule) == DEFAULT[ISO[1]][:2]
 
 
@@ -873,7 +906,7 @@ def test_a_run_that_solved_the_flow_in_one_step_judges_its_frozen_steps(
                  off.not_assessed)
         if zone != "no-decision":
             assert "bounds.phase_fraction" in [i.code for i in v.coverage.decided]
-        assert "bounds.phase_fraction" not in verify_path(run).to_json()
+        assert "bounds.phase_fraction" not in _as_1_0_x(run).to_json()
     # The switch as the file ends changes nothing: the same verdict, rule, grade and reasons.
     v, w = got
     assert (v.verdict, v.rule, v.grade, [(r.code, r.summary) for r in v.reasons]) == (
@@ -1046,7 +1079,7 @@ def test_icoreacting_owes_the_phase_fraction_of_its_frozen_steps(tmp_path, monke
             assert REACTING_OWED in said, said
         else:
             assert (v.verdict, v.rule, _codes(v)) == (f.verdict, f.rule, _codes(f))
-        assert "the phase fraction" not in (reading_missing_in(verify_path(case).not_assessed)
+        assert "the phase fraction" not in (reading_missing_in(_as_1_0_x(case).not_assessed)
                                             or "")
 
 
@@ -1295,7 +1328,7 @@ def test_an_interfoam_predictor_line_is_not_judged(tmp_path, edits, verdict, rul
     if out:
         assert OUT in said and "Min -3e-10 at time 20" in said, said
     assert ("bounds.phase_fraction" in _codes(v)) == (edits.get(1) == ("Min", "nan"))
-    assert "bounds.phase_fraction" not in verify_path(case).to_json()
+    assert "bounds.phase_fraction" not in _as_1_0_x(case).to_json()
 
 
 @pytest.mark.parametrize(("edits", "verdict", "rule"), [
@@ -1331,7 +1364,7 @@ def test_every_subcycle_s_phase_1_line_is_read(tmp_path, edits, verdict, rule):
         assert r and "Max nan at time 20" in r[0].summary and "not finite" in r[0].summary, r
     else:
         assert "bounds.phase_fraction" not in _codes(v)
-    assert "bounds.phase_fraction" not in verify_path(case).to_json()
+    assert "bounds.phase_fraction" not in _as_1_0_x(case).to_json()
 
 
 def test_the_phase_fraction_tables_are_looked_up_by_the_runs_pair(monkeypatch):

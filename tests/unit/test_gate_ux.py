@@ -28,7 +28,13 @@ NAMES = ("no_output", "unrecognised_log", "no_residuals", "no_time_markers", "tr
          "practice_unmeasured",
          # R-IN-4, R-IN-5 (T-IN-REFUSE): VER-5.20, a collated decomposition; VER-5.21, a case
          # dictionary that exists and could not be read.
-         "collated_decomposition", "dictionary_unread")
+         "collated_decomposition", "dictionary_unread",
+         # CONV-15 (T-SETTLED, behind --checks next): VER-5.17's second code, an answer the run
+         # monitored not shown settled (its own sentence, cause, method and action).
+         "answer_unsettled",
+         # GATE-10 (T-BIG-PARALLEL-READ's review): VER-5.16's second code, a log longer than the
+         # most Courant reads of one log (cause `courant`).
+         "log_over_limit")
 
 
 @pytest.fixture
@@ -93,6 +99,31 @@ def test_cause_tags_follow_gate_4():
     assert sentences.cause_of("simpleFoam: a check's own detail") is None
 
 
+@pytest.mark.usefixtures("judged_against_built_tables")
+def test_adp_1s_not_checked_lines_are_built_here_and_carry_the_fork_cause():
+    """GATE-4 (RRD RM-22 counts not-checked lines by cause): every line ADP-1 can add to a
+    verdict, a version outside the measured set, one not read, one read from a file the run
+    wrote, one only `system/controlDict`'s header names, is filled from a template in this module
+    and counts as `fork`. The templates name no fork and no version (ARC-14's lint reads them)."""
+    from courant import forks
+
+    banner, header = forks.LOG_BANNER, "the header of 100/U"
+    given = forks.SolverVersion("foundation", "12", "the header of system/controlDict")
+    seen = [
+        forks.SolverVersion("esi", "v2512", banner), forks.SolverVersion("foundation", "12", banner),
+        forks.SolverVersion("esi", "v2512", header, headers_searched=True),
+        forks.SolverVersion("esi", "v2406", header, headers_searched=True),
+        forks.SolverVersion("esi", None, banner), forks.SolverVersion(None, "v2406", banner),
+        forks.SolverVersion(None, "v2412", banner), forks.SolverVersion("foam-extend", "4.1", banner),
+        forks.SolverVersion(), forks.SolverVersion(headers_searched=True),
+        forks.SolverVersion(headers_searched=True, given=given),
+    ]
+    lines = [forks.not_checked(s) for s in seen]
+    assert all(lines) and len(set(lines)) == len(lines)
+    assert [sentences.cause_of(line) for line in lines] == ["fork"] * len(lines)
+    assert forks.not_checked(forks.SolverVersion("esi", "v2406", banner)) is None
+
+
 def test_a_rule_outside_the_table_raises_rather_than_minting_a_code():
     for rule in ("VER-5.2", "VER-5.3", "VER-5.4", "VER-5.6", "VER-5.7", "VER-9.9"):
         with pytest.raises(ValueError, match="closed list"):
@@ -103,7 +134,12 @@ def test_every_code_builds_a_valid_reason():
     for entry in sentences.INSUFFICIENT.values():
         if entry.name == "unrecognised_log":
             continue                                     # reached through ADP-3, not a rule of its own
-        r = insufficient_reason(entry.rule)
+        # VER-5.17's second code is reached through the line that marks it (CONV-15)
+        marked = ((sentences.answer_not_settled(["a settled answer (settled.mser): m"]),)
+                  if entry.name == "answer_unsettled" else
+                  # VER-5.16's second code is reached through the line that marks it (GATE-10)
+                  (sentences.LOG_OVER_LIMIT,) if entry.name == "log_over_limit" else ())
+        r = insufficient_reason(entry.rule, not_assessed=marked)
         assert (r.kind, r.code, r.summary) == ("insufficient", entry.code, entry.sentence)
         assert r.input and r.method
 

@@ -28,6 +28,19 @@ the budget; 1 otherwise; 2 on a usage error. A missing tool or an unpublished pl
 failure with its reason, never a skip. `--out` writes courant.install-smoke/1 JSON, after each
 route, so a job killed later keeps what was measured.
 
+Courant's own runs never count as use (TRD USE-4; usage: docs/NETWORK.md). On the
+runner, each run starts a loopback sink of its own (`LoopbackSink`, on 127.0.0.1) and its steps
+run with usage on against it: every inherited `COURANT_*` variable and `DO_NOT_TRACK` dropped,
+`COURANT_USAGE_ENDPOINT` set to the sink. From 1.1.0 on (`records_usage`), once every timed step
+passed, an untimed step `usage` runs `courant usage flush --foreground --timeout 10` with the
+route's own `courant`, and the harness waits at most `USAGE_WAIT_S` for the sink to hold exactly
+one event per recorded step that ran (`RECORDED_STEPS`), each `courant.usage/1` with the version
+measured, surface `cli` and its step's command. Before 1.1.0 there is no `usage` step, and the
+sink must receive nothing. The run's `usage` record holds the counts, the commands and the
+problems, never an event's body; a run passes only when it is under the budget and its usage
+check passed. A container run starts with usage off (`-e COURANT_TELEMETRY=0`): a sink on the
+host's loopback cannot be reached from it, so its `usage` says `on: false`.
+
 `--container IMAGE` (R-INST-2: the Ubuntu 24.04 base image, holding only curl, named by its
 digest as `repository@sha256:...`, since a tag moves) measures each route from a base container
 instead of the runner, for a reader who has none of the runner's tools. Each run
@@ -41,6 +54,8 @@ names the image and the untimed steps in its `environment`.
 `--check DIR` is the gate (G-INSTALL): it measures nothing here, and passes only when DIR holds,
 for each of linux-x86_64 and darwin-arm64, a record written on a GitHub Actions runner for this
 version with every route passed, at least three runs each, under a budget of at most 60 s.
+From a version that records usage, a host run needs a passed usage check at its own sink, and a
+base-container run needs usage off with nothing received.
 
 Standard library only, python3 >= 3.9, and no import of courant: it measures an install, so it
 must run on a machine where Courant is not installed.
@@ -50,6 +65,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import hashlib
+import http.server
 import json
 import os
 import platform
@@ -60,6 +76,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -116,6 +133,29 @@ RELOCATING = {
 OUTPUT_TAIL_FAILED = 3000
 OUTPUT_TAIL_PASSED = 1200
 
+#: The first version whose CLI records usage: T-USAGE-RECORD's development version, never
+#: published; 1.1.0 is the first release that records (TRD CERT-13). The one place this is
+#: decided: the Action's CI record and its test, in Courant's private development repository,
+#: read it from here.
+USAGE_SINCE = (1, 0, 2)
+#: The steps of a route whose `courant` subcommand records one event (the CLI's own rule is
+#: `_UNRECORDED` in courant/cli/main.py; a test in Courant's private development repository
+#: holds this to it).
+RECORDED_STEPS = ("demo", "verify")
+#: How long the harness waits, after the `usage` step, for the sink to hold the expected events.
+USAGE_WAIT_S = 20.0
+#: The switch that turns usage off, and its value (courant.usage.environment.TELEMETRY; the same
+#: test holds these literals to the recorder's), the variable that names the endpoint
+#: (courant.usage.send.ENDPOINT_VARIABLE), and the consoledonottrack.com switch.
+TELEMETRY_OFF = "COURANT_TELEMETRY=0"
+ENDPOINT_VARIABLE = "COURANT_USAGE_ENDPOINT"
+DO_NOT_TRACK = "DO_NOT_TRACK"
+#: What each event the sink receives must say (courant.usage/1).
+USAGE_SCHEMA = "courant.usage/1"
+USAGE_SURFACE = "cli"
+USAGE_PATH = "/v1/events"
+FLUSH_ARGS = ["usage", "flush", "--foreground", "--timeout", "10"]
+
 
 @dataclass
 class Step:
@@ -129,6 +169,137 @@ class Step:
 
 class UsageError(Exception):
     pass
+
+
+# ----------------------------------------------------------------------- the loopback sink
+
+class LoopbackSink:
+    """A usage endpoint on 127.0.0.1 at a port the system picks: it records each request's
+    method, path and body, and answers 204. `url` is the endpoint to name; `requests()` what
+    arrived so far; `close()` stops it. Standard library only (`http.server`, `threading`)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._requests: list[tuple[str, str, bytes]] = []
+        sink = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _take(self) -> None:
+                try:
+                    n = int(self.headers.get("content-length") or 0)
+                except ValueError:
+                    n = 0
+                body = self.rfile.read(n) if n > 0 else b""
+                with sink._lock:
+                    sink._requests.append((self.command, self.path, body))
+                self.send_response(204)
+                self.send_header("content-length", "0")
+                self.end_headers()
+
+            do_POST = do_GET = do_PUT = do_PATCH = do_DELETE = do_HEAD = _take
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self._server.server_address[1]}{USAGE_PATH}"
+
+    def requests(self) -> list[tuple[str, str, bytes]]:
+        with self._lock:
+            return list(self._requests)
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+def records_usage(version: str) -> bool:
+    """Whether `version`'s CLI records usage: `USAGE_SINCE` and later, development versions and
+    release candidates included. 1.1.0 is the first release that records."""
+    m = re.match(r"(\d+)\.(\d+)\.(\d+)", normalise_version(version))
+    return bool(m) and tuple(int(x) for x in m.groups()) >= USAGE_SINCE
+
+
+def sink_events(requests: list[tuple[str, str, bytes]]) -> tuple[list[dict], list[str]]:
+    """(the distinct events the requests carried, by event id, in arrival order; the problems
+    with the requests themselves). Every request must be a `POST` to `/v1/events` whose body is
+    a JSON array of objects."""
+    events: dict[str, dict] = {}
+    problems = []
+    for i, (method, path, body) in enumerate(requests, 1):
+        if method != "POST" or path != USAGE_PATH:
+            problems.append(f"request {i} was {method} {path}, not POST {USAGE_PATH}")
+            continue
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            doc = None
+        if not isinstance(doc, list) or not all(isinstance(e, dict) for e in doc):
+            problems.append(f"request {i}: its body is not a JSON array of events")
+            continue
+        for e in doc:
+            key = e.get("event")
+            events.setdefault(key if isinstance(key, str) else f"#{len(events)}", e)
+    return list(events.values()), problems
+
+
+def usage_check(requests: list[tuple[str, str, bytes]], version: str,
+                expected: list[str]) -> dict:
+    """A host run's `usage` record: the sink must hold exactly one event per command in
+    `expected` (the recorded steps that ran), each `courant.usage/1` of `version`, surface
+    `cli`, naming its step's command; and nothing else."""
+    events, problems = sink_events(requests)
+    commands = [str(e.get("command")) for e in events]
+    for command in expected:
+        n = commands.count(command)
+        if n != 1:
+            problems.append(f"{n} events for `{command}`, expected 1")
+    for command in sorted(set(commands) - set(expected)):
+        problems.append(f"{commands.count(command)} events for `{command}`, which no "
+                        "recorded step ran")
+    for e in events:
+        what = f"the event for `{e.get('command')}`"
+        if e.get("schema") != USAGE_SCHEMA:
+            problems.append(f"{what}: schema {e.get('schema')!r}, not {USAGE_SCHEMA!r}")
+        if e.get("version") != version:
+            problems.append(f"{what}: version {e.get('version')!r}, not {version!r}")
+        if e.get("surface") != USAGE_SURFACE:
+            problems.append(f"{what}: surface {e.get('surface')!r}, not {USAGE_SURFACE!r}")
+    return {"on": True, "expected": len(expected), "received": len(events),
+            "commands": commands, "problems": problems,
+            "passed": not problems and len(events) == len(expected)}
+
+
+def usage_off() -> dict:
+    """A container run's `usage` record: usage off, nothing to check."""
+    return {"on": False, "expected": 0, "received": 0, "commands": [], "problems": [],
+            "passed": True}
+
+
+def wait_for(sink: LoopbackSink, count: int, wait: float) -> None:
+    """Wait at most `wait` seconds for `count` distinct events, then a moment for any extra."""
+    if count <= 0:
+        return
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        events, _ = sink_events(sink.requests())
+        if len(events) >= count:
+            time.sleep(0.5)                  # a second request, if any, lands here
+            return
+        time.sleep(0.1)
+
+
+def usage_step(demo: Step) -> Step:
+    """The untimed `usage` step: the route's own `courant`, as its demo step runs it."""
+    prefix = demo.argv[:len(demo.argv) - len(DEMO_ARGS)]
+    return Step("usage", prefix + FLUSH_ARGS, 0, (), dict(demo.env), timed=False)
 
 
 # ---------------------------------------------------------------------------- what to run
@@ -240,7 +411,8 @@ def container_plan(route: str, version: str, *, image: str, name: str,
                 *extra, name, "sh", "-c", cmd]
 
     steps = [Step("container", ["docker", "run", "-d", "--rm", "--name", name,
-                                "-e", "DEBIAN_FRONTEND=noninteractive", image,
+                                "-e", "DEBIAN_FRONTEND=noninteractive",
+                                "-e", TELEMETRY_OFF, image,
                                 "sleep", "infinity"], timed=False),
              Step("curl", inside(CURL), timed=False)]
     if PROVIDES[route] != CURL:
@@ -250,11 +422,15 @@ def container_plan(route: str, version: str, *, image: str, name: str,
     return steps, Step("remove", ["docker", "rm", "-f", name], timed=False)
 
 
-def step_env(home: Path, base: dict[str, str]) -> dict[str, str]:
+def step_env(home: Path, base: dict[str, str], sink_url: str | None = None) -> dict[str, str]:
+    """A step's environment: `base` with a fresh HOME, nothing relocated, no `COURANT_*` and no
+    `DO_NOT_TRACK`; with `sink_url`, usage on against that sink only."""
     env = {k: v for k, v in base.items()
-           if k not in RELOCATING and not k.startswith("COURANT_")}
+           if k not in RELOCATING and k != DO_NOT_TRACK and not k.startswith("COURANT_")}
     env["HOME"] = str(home)
     env["PATH"] = os.pathsep.join([str(home / ".local" / "bin"), base.get("PATH", "")])
+    if sink_url is not None:
+        env[ENDPOINT_VARIABLE] = sink_url
     return env
 
 
@@ -319,36 +495,67 @@ def run_route(route: str, *, version: str, release_base: str, runs: int, budget:
     tools = {**{t: t for t in TOOL.values()}, TOOL[route]: tool}
     for i in range(runs):
         home = Path(tempfile.mkdtemp(prefix=f"{route}-{i + 1}-", dir=workdir))
-        env = step_env(home, base_env)
-        teardown = None
-        if container:
-            steps, teardown = container_plan(
-                route, version, image=container, release_base=release_base,
-                name=f"courant-smoke-{route}-{i + 1}-{os.getpid()}")
-        else:
-            steps = plan(route, version, home=home, release_base=release_base, tools=tools)
-        recs = []
+        sink = None if container else LoopbackSink()
         try:
-            for step in steps:
-                rec = run_step(step, home, env, step_timeout)
-                recs.append(rec)
-                if not rec["ok"]:
-                    break
+            run = _one_run(route, i, home, sink, version=version, release_base=release_base,
+                           budget=budget, step_timeout=step_timeout, base_env=base_env,
+                           container=container, tools=tools)
         finally:
-            done = list(recs)
-            if teardown is not None:         # the container goes, whatever happened
-                recs.append(run_step(teardown, home, env, step_timeout))
-        seconds = round(sum(r["seconds"] for r, s in zip(done, steps) if s.timed), 3)
-        completed = len(done) == len(steps) and all(r["ok"] for r in done)
-        run = {"run": i + 1, "home": str(home), "steps": recs, "seconds": seconds,
-               "completed": completed, "under_budget": completed and seconds < budget}
-        run["passed"] = run["under_budget"]
+            if sink is not None:
+                sink.close()
         res["runs"].append(run)
     done = [r["seconds"] for r in res["runs"] if r["completed"]]
     res["completed_runs"] = len(done)
     res.update(summarise(done))              # over completed runs: a quick failure is no time
     res["passed"] = all(r["passed"] for r in res["runs"])
     return res
+
+
+def _one_run(route: str, i: int, home: Path, sink: LoopbackSink | None, *, version: str,
+             release_base: str, budget: float, step_timeout: float, base_env: dict[str, str],
+             container: str | None, tools: dict[str, str]) -> dict:
+    """One run of `route` in `home`: its steps, then (on a host) its usage check at `sink`."""
+    env = step_env(home, base_env, None if sink is None else sink.url)
+    teardown = None
+    if container:
+        steps, teardown = container_plan(
+            route, version, image=container, release_base=release_base,
+            name=f"courant-smoke-{route}-{i + 1}-{os.getpid()}")
+    else:
+        steps = plan(route, version, home=home, release_base=release_base, tools=tools)
+    recs = []
+    try:
+        for step in steps:
+            rec = run_step(step, home, env, step_timeout)
+            recs.append(rec)
+            if not rec["ok"]:
+                break
+    finally:
+        done = list(recs)
+        if teardown is not None:             # the container goes, whatever happened
+            recs.append(run_step(teardown, home, env, step_timeout))
+    seconds = round(sum(r["seconds"] for r, s in zip(done, steps) if s.timed), 3)
+    completed = len(done) == len(steps) and all(r["ok"] for r in done)
+    if sink is None:
+        usage = usage_off()
+    else:
+        ran = [r["name"] for r in done if r["name"] in RECORDED_STEPS]
+        expected = ran if records_usage(version) else []
+        flushed = None
+        if expected and completed:           # the untimed usage step, after the timed ones
+            demo = next(s for s in steps if s.name == "demo")
+            flushed = run_step(usage_step(demo), home, env, step_timeout)
+            recs.append(flushed)
+        wait_for(sink, len(expected), USAGE_WAIT_S)
+        usage = usage_check(sink.requests(), version, expected)
+        if flushed is not None and not flushed["ok"]:
+            usage["problems"].append(f"the usage step: {flushed['why']}")
+            usage["passed"] = False
+    run = {"run": i + 1, "home": str(home), "steps": recs, "seconds": seconds,
+           "completed": completed, "under_budget": completed and seconds < budget,
+           "usage": usage}
+    run["passed"] = run["under_budget"] and usage["passed"]
+    return run
 
 
 def _version_of(argv: list[str], env: dict[str, str]) -> str | None:
@@ -418,6 +625,20 @@ def check_sha256(path: Path, sumfile: Path, make_executable: bool) -> int:
 
 # ---------------------------------------------------------------- the gate: the CI records
 
+def is_container(doc: dict) -> bool:
+    """Whether a record is a base-container record (its `environment` names a container)."""
+    return bool((doc.get("environment") or {}).get("container"))
+
+
+def _shows_usage_off(run: dict) -> bool:
+    """Whether a container run's `usage` is off with nothing received, as `usage_off` writes."""
+    off = usage_off()
+    usage = run.get("usage") or {}
+    received = usage.get("received")
+    return (usage.get("on") is off["on"] and type(received) is int
+            and received == off["received"])
+
+
 def record_problems(doc: dict, version: str) -> list[str]:
     """Why a record does not show GATE-9 for its platform; empty when it does."""
     p = []
@@ -445,6 +666,21 @@ def record_problems(doc: dict, version: str) -> list[str]:
                 isinstance(x.get("seconds"), (int, float)) and x["seconds"] < budget
                 for x in runs):
             p.append(f"route {name}: a run at or over {budget:g} s")
+    if records_usage(version):
+        container = is_container(doc)
+        for name in ROUTES:
+            runs = (routes.get(name) or {}).get("runs") or []
+            if not runs:
+                continue
+            if container:
+                # a base container cannot reach a host sink: it keeps usage off (USE-4)
+                if not all(_shows_usage_off(x) for x in runs):
+                    p.append(f"route {name}: a container run that does not show usage off with "
+                             "nothing received (usage on: false, received: 0)")
+            elif not all((x.get("usage") or {}).get("on") is True
+                         and (x.get("usage") or {}).get("passed") is True for x in runs):
+                p.append(f"route {name}: a run without a passed usage check at its own sink "
+                         "(usage on, passed)")
     if doc.get("passed") is not True:
         p.append("the record says it did not pass")
     return p
@@ -461,7 +697,7 @@ def check_records(directory: Path, version: str) -> int:
             continue
         env = doc.get("environment") or {}
         # a base-container record shows the container's Linux, whatever host ran it
-        t = target_of("Linux" if env.get("container") else str(env.get("os", "")),
+        t = target_of("Linux" if is_container(doc) else str(env.get("os", "")),
                       str(env.get("machine", "")))
         found.setdefault(t, []).append((str(f.relative_to(directory)),
                                          record_problems(doc, version)))

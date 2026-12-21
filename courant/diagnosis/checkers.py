@@ -19,7 +19,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Protocol, cast
 
 from courant.case.config import PRESSURE_FIXING, CaseConfig
-from courant.case.schemes import unbounded_convection_schemes
+from courant.case.schemes import judged_unbounded
 from courant.case.mesh import SKEW_THRESHOLD, MeshQuality
 from courant.case.viscosity import NU_MAX, NU_MIN, Viscosity, viscosities
 from courant.case.regime import (
@@ -42,6 +42,7 @@ from courant.events.core import (
 from courant.events.diverged import diverged, is_divergence, is_residual_climb
 from courant.verification.convergence import (
     RESIDUAL_TARGET,
+    ResidualJudgement,
     courant_limit,
     judge_residuals,
     judged_on_the_bar,
@@ -101,6 +102,26 @@ class CheckContext:
     #: applications from its first line (`_own_first_courant`). None outside the verdict: such a
     #: section's first value is then read by 0.8.0's rule.
     new_parser: Callable[[], LogParser] | None = None
+    #: TRD VER-42 as amended 18 Dec 2026, under `--checks next` (`LAMINAR_INFLOW`): what feeds
+    #: the run's inflow turbulence, as its solver read it (`courant.case.reynolds.
+    #: turbulent_inflow`), given by the run that has its case directory. Called at most once, by
+    #: `laminar`, only on a time-marching laminar run with the switch on. None without a case
+    #: directory.
+    read_inflow: Callable[[], str | None] | None = None
+    #: TRD APL-17 as amended 18 Dec 2026 (`fa.equations`, behind `--checks next`): the area
+    #: Courant number of a finite-area-only solver's run, computed from the case
+    #: (`courant.case.area_courant`), as ((number, the step's time), ...); () when none was. It
+    #: is not set on `events`, so no other reader of a Courant number sees it: only
+    #: `CourantChecker` reads it, beside the log's series where the log printed one (the worse
+    #: `cfl.max` of the two is kept, `_worse_cfl_max`). A series constant
+    #: from its first step says nothing of the initial field or of a climb, so
+    #: `cfl.absurd_at_start` and `cfl.climbing` do not judge it; `cfl.max` does.
+    computed_courant: tuple[tuple[float, float | None], ...] = ()
+    #: The caller's solver hint (`RunInputs.solver_hint`, a run record's solver), which the
+    #: verdict's solver takes after the log's Exec line and before controlDict's `application`
+    #: (`solvers.run_solver`, the one rule): `solver` asks it so a check names the verdict's
+    #: solver. None outside the verdict.
+    solver_hint: str | None = None
 
     def __post_init__(self) -> None:
         if self.config is None:
@@ -113,6 +134,14 @@ class CheckContext:
         elif self.pair != carried:
             raise ValueError(f"two (fork, version) pairs for one run: the context's {self.pair} "
                              f"and its configuration's {carried}")
+
+    @property
+    def solver(self) -> str | None:
+        """The verdict's solver (`run.solver`): the log's Exec line, else `solver_hint`, else
+        the configuration's `application` (`solvers.run_solver`, the one rule)."""
+        from courant.case.solvers import run_solver
+
+        return run_solver(self.log_text, self.solver_hint, getattr(self.config, "solver", None))
 
     def events_of(self, kind: EventKind) -> list[Event]:
         return [e for e in self.events if e.kind == kind]
@@ -158,7 +187,8 @@ class CheckContext:
             return None
         oscillating = any(is_residual_climb(e) and _flow_event(self, e)
                           for e in self.events_of(EventKind.DIVERGENCE))
-        stalled_high = _finished_above_tolerance(self)
+        over = _over_the_bar(self)          # the one judgement (`judge_residuals`), once
+        stalled_high = over is not None
         died = bool(self.events_of(EventKind.CRASH))
         within = bool((oscillating or stalled_high or died) and _courant_within(self))
         numbers: tuple[RegimeNumber, ...] = ()
@@ -167,16 +197,29 @@ class CheckContext:
         if within and enabled(LAMINAR_REGIME, self.checks) and \
                 not judged_on_the_bar(c, self.checks):
             numbers = regime_numbers(self.buoyant, self.reynolds, still=self.still)
+        # VER-42 as amended 18 Dec 2026 (`LAMINAR_INFLOW`, behind --checks next): on a
+        # time-marching run, whatever its residuals do, the turbulence its inflow is fed.
+        inflow = None
+        if self.read_inflow is not None and enabled(LAMINAR_INFLOW, self.checks) and \
+                not judged_on_the_bar(c, self.checks):
+            inflow = self.read_inflow()
         return LaminarReading(oscillating=oscillating, stalled_high=stalled_high, died=died,
                               courant_within=within, numbers=numbers,
-                              spares=not enabled(DECIDE_APPLICABILITY, self.checks))
+                              spares=not enabled(DECIDE_APPLICABILITY, self.checks),
+                              bar=bar_evidence(over) if over is not None else None,
+                              inflow=inflow)
 
 
 #: TRD VER-5b: `physics.laminar_unstable` defers to the case's own regime numbers on a
 #: time-marching run, behind `--checks next` (`courant.verify.checks.NEXT`). A behaviour of the
 #: finding: under the default it is v0.6.0's on every run.
 # Its NEXT name, defined once in checks; and APL-3's (T-APPLIES-1).
-from courant.verify.checks import CFL_FIRST_OWN, DECIDE_APPLICABILITY, LAMINAR_REGIME
+from courant.verify.checks import (
+    CFL_FIRST_OWN,
+    DECIDE_APPLICABILITY,
+    LAMINAR_INFLOW,
+    LAMINAR_REGIME,
+)
 
 
 @dataclass(frozen=True)
@@ -198,6 +241,13 @@ class LaminarReading:
     #: `decide.applicability` (TRD APL-3) False: the finding is raised and `spared` is its
     #: `applies` (`courant.verify.applicability`), so it does not decide.
     spares: bool = True
+    #: TRD VER-33: on a run that finished above its residual bar (`stalled_high`), the deciding
+    #: field, its final residual and the bar it was held to (`bar_evidence`); None otherwise.
+    bar: tuple[str | None, float, float] | None = None
+    #: TRD VER-42 as amended 18 Dec 2026 (`LAMINAR_INFLOW`, behind --checks next): what feeds
+    #: the run's inflow turbulence, in words (`courant.case.reynolds.turbulent_inflow`), where
+    #: the solver built no turbulence model; None otherwise, and always under the default.
+    inflow: str | None = None
 
     @property
     def spared(self) -> tuple[RegimeNumber, ...]:
@@ -217,7 +267,33 @@ class LaminarReading:
     @property
     def raises(self) -> bool:
         """Whether `physics.laminar_unstable` is raised: a signature, the Courant number within
-        its limit, and a residual history not set aside (`spared`)."""
+        its limit, and a residual history not set aside (`spared`); or, under `LAMINAR_INFLOW`,
+        an inflow that feeds turbulence (`inflow`), whatever the residuals and the Courant
+        number do, which no residual history shows (RM-45 part A's pitzDaily: every step's
+        residuals within the bar). Raised on the inflow alone it is INFO and rejects nothing:
+        a perturbed inflow does not show the flow turbulent (at a low Reynolds number the
+        disturbances decay), and whether the mesh resolves it directly (a DNS or implicit LES is
+        written `laminar`) is not read. It holds the accept instead (`held`)."""
+        return self.inflow is not None or self.signature
+
+    @property
+    def held(self) -> str | None:
+        """VER-42 as amended 18 Dec 2026 (`LAMINAR_INFLOW`; the review of 1ac5177c): what a run
+        whose laminar model is fed a turbulent inflow cannot be accepted without, in words: the
+        fact that decides it is not read. The verdict holds a provisional accept on it as
+        insufficient (VER-5.17, `policy.apply_noaccept`'s rule), in every zone; a reject on the
+        run's own evidence stands. None where no such inflow is read."""
+        if self.inflow is None:
+            return None
+        return ("whether this laminar run resolves the turbulence its inflow feeds it, which takes "
+                "a mesh fine enough for a direct simulation or a flow slow enough for the "
+                "disturbances to decay; neither the mesh's resolution nor the flow's regime is "
+                "read here (VER-42)")
+
+    @property
+    def signature(self) -> bool:
+        """VER-5a's and VER-5b's raise: a signature, the Courant number within its limit, and a
+        residual history not set aside (`spared`)."""
         if not self.courant_within:
             return False
         spared = bool(self.spared) and self.spares
@@ -269,8 +345,22 @@ class CourantChecker:
         # `cfl.absurd_at_start` fire on a run whose Courant number climbed
         # normally from a section of log that simply had no Courant lines in it.
         starts_at_run_start = first_step_holds_courant(residuals)
-        if not cos:
-            return []
+        out = self._judge(ctx, cos, starts_at_run_start, computed=False) if cos else []
+        # APL-17 as amended (`fa.equations`): the area Courant number computed from the case,
+        # for `cfl.max` alone (`CheckContext.computed_courant`). Judged beside the log's series
+        # where the log printed one too (a surfactantFoam log prints none, so a printed line is
+        # not the solver's), and the worse `cfl.max` of the two is kept: it can only add.
+        if ctx.computed_courant:
+            out = _worse_cfl_max(out, self._judge(ctx, list(ctx.computed_courant),
+                                                  starts_at_run_start, computed=True))
+        return out
+
+    def _judge(self, ctx: CheckContext, cos: list[tuple[float, float | None]],
+               starts_at_run_start: bool, *, computed: bool) -> list[Finding]:
+        """The `cfl.*` findings of one Courant series (`run`). `computed`: the area series
+        `CheckContext.computed_courant` holds, judged by `cfl.max` alone, against the stability
+        limit whatever the decks say where the solver reads no `adjustTimeStep`
+        (`area_fixed_step`)."""
         # **Not on a declared steady solve, under `--checks next`** (TRD VER-13a, `cfl.steady`):
         # its Courant number is pseudo-time. The one number scalarTransportFoam prints before a
         # steadyState loop gave a healthy heated pipe two CRITICALs (an internal evaluation, 22
@@ -289,8 +379,11 @@ class CourantChecker:
                 and not enabled(DECIDE_APPLICABILITY, ctx.checks):
             return []
         max_co, at_time = max(cos, key=lambda t: t[0])
-        # VER-13: the limit that applies to *this* run, from the one definition.
-        limit, basis = courant_limit(ctx.config)
+        # VER-13: the limit that applies to *this* run, from the one definition. APL-17 as
+        # amended: a computed area series of a solver that reads no adjustTimeStep is held to
+        # the stability limit whatever controlDict and fvSolution say (`area_fixed_step`).
+        limit, basis = courant_limit(ctx.config, fixed_step=computed and area_fixed_step(
+            ctx.solver, pair=ctx.pair))
         if max_co <= limit:
             return []
 
@@ -369,7 +462,7 @@ class CourantChecker:
         if own is not None:
             judged_first = own is not _NOT_JUDGED
             absurd_co = own if judged_first else first_co
-        if judged_first and absurd_co > self.ABSURD_AT_START:
+        if judged_first and absurd_co > self.ABSURD_AT_START and not computed:
             out.append(Finding(
                 id="cfl.absurd_at_start", checker=self.name,
                 title="Courant number already absurd on the first step",
@@ -383,7 +476,7 @@ class CourantChecker:
         # Courant climbing over time without adaptive dt -> also a control problem
         climbing = max_co > first_co * 3
         adaptive_off = _adaptive_is_off(ctx.config, ctx.checks)
-        if climbing and (adaptive_off or ctx.config is None):
+        if climbing and (adaptive_off or ctx.config is None) and not computed:
             # *Which* cause this points at depends on the solver. Only a solver
             # that reads `adjustTimeStep` can be missing it; on icoFoam,
             # pisoFoam or simpleFoam a climbing Courant number means the fixed
@@ -545,6 +638,75 @@ def _own_first_courant(ctx: CheckContext):
     return _NOT_JUDGED if first is None else first
 
 
+def declares_steady(config) -> bool:
+    """Whether the case declares itself steady, read whole (TRD VER-13a): the case reader read
+    its own `system/fvSchemes` as the solver does (`CaseConfig.ddt_read_whole`), `ddtSchemes
+    default steadyState`, and every other entry of `ddtSchemes` steadyState too (v2406 looks a
+    field's own `ddt(T)` up before the default). The one test, for `steady_courant` and the
+    last-corrector reading (`convergence.reads_last_corrector`, VER-35).
+
+    **A finite-area-only solver** (TRD APL-17 as amended 18 Dec 2026, `fa.equations`, behind
+    `--checks next`): surfactantFoam, sphereSurfactantFoam and liquidFilmFoam march on the area
+    mesh, whose `ddtSchemes` are `system/finite-area/faSchemes`' (facDdt.C), never the volume
+    `fvSchemes`'. For such a run the pipeline sets `CaseConfig.area_ddt_steady` from faSchemes
+    (`_foam_reader.area_march_declared_steady`, by `steady_entries`, the same rule), and that is
+    the answer here. Unset (any other run, or the switch off), the volume declaration's."""
+    if config is None:
+        return False
+    area = getattr(config, "area_ddt_steady", None)
+    if area is not None:
+        return bool(area)
+    return _volume_declares_steady(config)
+
+
+def _volume_declares_steady(config) -> bool:
+    """`declares_steady`'s reading of the case's own `system/fvSchemes` (VER-13a)."""
+    if not getattr(config, "ddt_read_whole", None):
+        return False
+    return steady_entries(config.ddt_scheme, getattr(config, "ddt_terms", None) or {})
+
+
+def area_fixed_step(solver: str | None, *, pair: Pair | None) -> bool:
+    """TRD APL-17 as amended 18 Dec 2026 with VER-13 (`fa.equations`): whether a computed area
+    Courant series is held to `COURANT_STABILITY` whatever `controlDict`'s `adjustTimeStep` and
+    `maxCo` and `fvSolution`'s `nOuterCorrectors` say (`courant_limit(fixed_step=True)`): the
+    solver does not read `adjustTimeStep` (`solvers.honours_adjust_time_step` not True, asked as
+    the reading check's item (d) asks it). surfactantFoam, sphereSurfactantFoam and
+    liquidFilmFoam read none of the three: their step is controlDict's `deltaT`."""
+    from courant.case.solvers import honours_adjust_time_step
+
+    return honours_adjust_time_step(solver, "next", pair=pair) is not True
+
+
+#: How far a finding's severity is from none, for `_worse_cfl_max`.
+_SEVERITY_RANK = {INFO: 0, WARN: 1, CRIT: 2}
+
+
+def _worse_cfl_max(out: list[Finding], extra: list[Finding]) -> list[Finding]:
+    """`out` with the computed area series' `cfl.max` (in `extra`) where `out` has none, or in
+    place of `out`'s where it is the more severe (APL-17 as amended, `CourantChecker.run`): a
+    finding is only added or made more severe, never removed."""
+    new = next((f for f in extra if f.id == "cfl.max"), None)
+    if new is None:
+        return out
+    at = next((i for i, f in enumerate(out) if f.id == "cfl.max"), None)
+    if at is None:
+        return [new, *out]
+    if _SEVERITY_RANK.get(new.severity, 0) > _SEVERITY_RANK.get(out[at].severity, 0):
+        return [*out[:at], new, *out[at + 1:]]
+    return out
+
+
+def steady_entries(default: str | None, terms: dict) -> bool:
+    """Whether a `ddtSchemes` read whole declares no time derivative: its `default` and every
+    other entry (`terms`, {keyword: scheme}) steadyState. The one rule, for `declares_steady`
+    (fvSchemes) and the finite-area march (`_foam_reader.area_march_declared_steady`, faSchemes,
+    TRD APL-17 as amended)."""
+    if (default or "").split() != [STEADY_DDT]:
+        return False
+    return not any((scheme or "").split() != [STEADY_DDT] for scheme in terms.values())
+
+
 def steady_courant(config, log_text: str | None = None, checks: str = "default") -> str | None:
     """Why a Courant number the log prints decides nothing on this run, or None (TRD VER-13a).
 
@@ -604,21 +766,57 @@ def steady_courant(config, log_text: str | None = None, checks: str = "default")
     whole and a run with no configuration are judged as before.
     """
     from courant.verify.checks import enabled
-    from courant.watcher.parser import default_region_run, names_regions, reread_fvschemes
 
     if not enabled("cfl.steady", checks):
         return None
-    if config is None or not getattr(config, "ddt_read_whole", None):
+    if not declares_steady(config):
         return None
-    if (config.ddt_scheme or "").split() != [STEADY_DDT]:
+    # APL-17 as amended (`fa.equations`): a finite-area-only run's march is declared steady by
+    # faSchemes (`declares_steady`); the spare it gives is never wider than the one the switch
+    # off gives (the volume declaration's), so the switch only lowers (GATE-26).
+    if getattr(config, "area_ddt_steady", None) is not None and \
+            not _volume_declares_steady(config):
         return None
-    if any((scheme or "").split() != [STEADY_DDT]
-           for scheme in (getattr(config, "ddt_terms", None) or {}).values()):
-        return None
-    if getattr(config, "regions", None) or names_regions(log_text) or \
-            not default_region_run(log_text) or reread_fvschemes(log_text):
+    if not _read_as_it_ran(config, log_text):
         return None
     return f"ddtSchemes default {STEADY_DDT}"
+
+
+def _read_as_it_ran(config, log_text: str | None) -> bool:
+    """Whether the case's own top-level `system/fvSchemes`, as read when verified, is the one the
+    logged run read (`steady_courant`'s reasons): no region named by the case or the log, a log
+    showing the default region from its start, and no `fvSchemes` read again during the run."""
+    from courant.watcher.parser import default_region_run, names_regions, reread_fvschemes
+
+    return not (getattr(config, "regions", None) or names_regions(log_text)
+                or not default_region_run(log_text) or reread_fvschemes(log_text))
+
+
+def local_euler_courant(config, log_text: str | None = None,
+                        checks: str = "default") -> str | None:
+    """Why a Courant number the log prints decides nothing on a local-time-stepping run, or None
+    (TRD VER-38 (c); under `reader.noaccept`, behind `--checks next`).
+
+    Local time stepping (`CaseConfig.is_local_euler`, `fv::localEulerDdt::enabled`) gives each
+    cell its own step (rhoCentralFoam's `setRDeltaT.H`: `rDeltaT` from each cell's own wave
+    speeds and `maxCo`), while the Courant number printed is computed with the global step
+    (`centralCourantNo.H`: `CoNum = 0.5*gMax(sumAmaxSf/V)*runTime.deltaTValue()`, printed before
+    `setRDeltaT.H` on every step, rhoCentralFoam.C:184-188, v2406). So `cfl.*` neither decides
+    nor caps there (`applicability._steady_courant`). Only on the case's own declaration, read
+    whole (`CaseConfig.ddt_read_whole`), and a log of the run that read it (`_read_as_it_ran`,
+    as VER-13a asks). An LTS run is still held to the residual bar (`case.local_euler`), and a
+    provisional accept a set-aside finding would have rejected or capped is `insufficient`
+    (`policy.apply_noaccept`)."""
+    from courant.verify.checks import READER_NOACCEPT, enabled
+
+    if not enabled(READER_NOACCEPT, checks):
+        return None
+    if config is None or not getattr(config, "ddt_read_whole", None) \
+            or not config.is_local_euler():
+        return None
+    if not _read_as_it_ran(config, log_text):
+        return None
+    return "ddtSchemes default localEuler"
 
 
 def _flow_event(ctx: CheckContext, event: Event) -> bool:
@@ -723,13 +921,12 @@ class ResidualAnalyzer:
             # `judged_on_the_bar` (TRD VER-21, VER-19 under `next`; the review of T-WEDGE-MESH).
             transient = not judged_on_the_bar(ctx.config, ctx.checks)
             if judged is not None and judged.over and not transient:
+                _, value, threshold = bar_evidence(judged)
                 if judged.per_field:
                     detail = (f"final residual {judged.residual:.3g} on {judged.field} > "
                               f"{judged.bar_words()}")
-                    value, threshold = judged.residual, judged.bar
                 else:
                     detail = f"final worst residual {judged.worst:.3g} > {self.NOT_CONVERGED}"
-                    value, threshold = judged.worst, self.NOT_CONVERGED
                 out.append(Finding(
                     id="residual.not_converged", checker=self.name,
                     title="Final residual above convergence criterion", severity=WARN,
@@ -981,11 +1178,11 @@ class BoundingChecker:
                         "in total)"),
                 # Startup relaxation is evidence for nothing. A finding that
                 # explains a healthy run explains nothing at all.
-                suggests=[] if settled else self._suggests_for(f, ctx.config),
+                suggests=[] if settled else self._suggests_for(f, ctx.config, ctx.checks),
             ))
         return out
 
-    def _suggests_for(self, field: str, config) -> list[str]:
+    def _suggests_for(self, field: str, config, checks: str = "default") -> list[str]:
         """What clipping *this* field, on *this* case, is evidence for.
 
         `["BC.TURB_INLET", "NUM.OVER_RELAXATION"]` for every turbulence field
@@ -1000,11 +1197,12 @@ class BoundingChecker:
         OpenFOAM clips it. Only when the discretisation is already bounded does
         the inlet condition become the interesting hypothesis, because then
         something else put the field out of range.
+
+        Unbounded as `scheme.unbounded_div` reads it, in the run's mode (`judged_unbounded`).
         """
         if field not in self.TURB_FIELDS:
             return []
-        schemes = getattr(config, "div_schemes", None) or {}
-        unbounded = unbounded_convection_schemes(schemes)
+        unbounded = judged_unbounded(config, checks)
         if any(term.lower().endswith(f"{field.lower()})") for term in unbounded):
             return ["NUM.UNBOUNDED_SCHEME"]
         return ["BC.TURB_INLET", "NUM.OVER_RELAXATION"]
@@ -1401,7 +1599,9 @@ class SchemeToleranceChecker:
                 suggests=["NUM.OVER_RELAXATION"],
             ))
         # unbounded divergence scheme on a convection term
-        unbounded = unbounded_convection_schemes(c.div_schemes)
+        # In the run's mode: under `case.braced_values` a `multivariateSelection` entry of a field
+        # the solver never solves is not judged (TRD VER-34, amended 18 Dec 2026).
+        unbounded = judged_unbounded(c, ctx.checks)
         symptom = _unbounded_scheme_symptom(ctx)
         if unbounded and symptom:
             out.append(Finding(
@@ -1546,22 +1746,44 @@ class PhysicsChecker:
         if reading is not None and reading.raises:
             died, stalled_high = reading.died, reading.stalled_high
             cited = reading.cited
+            # TRD VER-33: a finding raised on a stalled high residual with no regime number cited
+            # names the deciding field, its final residual and its bar (`_laminar_bar`); one
+            # that cites a number keeps that number's value and bound; a crash or oscillation
+            # alone carries no bar.
+            evidence = _laminar_bar(reading, ctx.checks) \
+                if stalled_high and not died and not cited else None
+            if evidence is not None:
+                field, value, threshold = evidence
+            else:
+                field = None
+                value = cited[0].lower if cited else None
+                threshold = cited[0].turbulent if cited else None
+            signature = reading.signature
+            if signature:
+                detail = (_laminar_words(c) + ", " + _courant_words(c, ctx.log_text, ctx.checks)
+                          + ", and the solve "
+                          + ("terminated abnormally" if died
+                             else "never reached tolerance" if stalled_high
+                             else "oscillates/grows")
+                          + "".join(f"; {_cited_words(n)}" for n in cited))
+                if reading.inflow is not None:
+                    detail += f"; {_inflow_words(reading.inflow)}"
+            else:                               # VER-42 (18 Dec): the inflow alone raises it
+                detail = (_laminar_words(c) + ", the solver's log selected no turbulence model, "
+                          f"and {_inflow_words(reading.inflow)}")
+                field = value = threshold = None
             out.append(Finding(
                 id="physics.laminar_unstable", checker=self.name,
-                title="Laminar model with unstable residuals",
+                title=("Laminar model with unstable residuals" if signature
+                       else LAMINAR_INFLOW_TITLE),
                 # WARN when the run failed outright with the timestep in range:
                 # a laminar model on a turbulent flow is then the likely reason,
                 # not a footnote. INFO when it is only oscillating, which many
-                # things cause.
-                severity=WARN if (stalled_high or died) else INFO,
-                detail=_laminar_words(c) + ", " + _courant_words(c, ctx.log_text, ctx.checks)
-                       + ", and the solve "
-                       + ("terminated abnormally" if died
-                          else "never reached tolerance" if stalled_high
-                          else "oscillates/grows")
-                       + "".join(f"; {_cited_words(n)}" for n in cited),
-                value=cited[0].lower if cited else None,
-                threshold=cited[0].turbulent if cited else None,
+                # things cause. Raised on the inflow alone (VER-42, 18 Dec): INFO, since it
+                # does not show the flow turbulent; the verdict holds the accept (`held`).
+                severity=WARN if signature and (stalled_high or died) else INFO,
+                detail=detail,
+                field=field, value=value, threshold=threshold,
                 suggests=["PHYS.LAMINAR_TURBULENT"],
             ))
         # A laminar model on a case heated from below that its own numbers call turbulent, on a
@@ -1597,6 +1819,28 @@ class PhysicsChecker:
 
 def _bound(x: float) -> str:
     return f"{x:g}"
+
+
+#: TRD VER-42 as amended 18 Dec 2026: the title of a `physics.laminar_unstable` raised on the
+#: inflow alone (`LaminarReading.inflow`), with no residual signature.
+LAMINAR_INFLOW_TITLE = "Laminar model on a turbulent inflow"
+
+
+def _inflow_words(inflow: str | None) -> str:
+    """The inflow clause of `physics.laminar_unstable` (VER-42, 18 Dec 2026)."""
+    return f"its inflow feeds turbulence into the flow ({inflow})"
+
+
+def laminar_inflow_sentence(reading: LaminarReading | None) -> str | None:
+    """What the verdict says when VER-42's inflow reading (18 Dec 2026, `LAMINAR_INFLOW`) raised
+    `physics.laminar_unstable` or added to it: the regime fact read, in every zone, whatever the
+    verdict. None otherwise."""
+    if reading is None or reading.inflow is None:
+        return None
+    return ("Laminar model on a turbulent inflow: the solver's log selected no turbulence model, "
+            f"and {_inflow_words(reading.inflow)}. A laminar model represents that turbulence "
+            "only where the mesh resolves it directly or the flow is slow enough for it to "
+            "decay, and neither is read, so the run is not accepted on this evidence.")
 
 
 def _basis(n: RegimeNumber, on: str) -> str:
@@ -1672,6 +1916,45 @@ def _courant_words(c: CaseConfig, log_text: str | None = None, checks: str = "de
             else f"Courant number not judged ({spared})")
 
 
+def _laminar_bar(reading: LaminarReading, checks: str) -> tuple[str | None, float, float] | None:
+    """TRD VER-33 (T-UNSEEN-CAPS): the field, final residual and bar a `physics.laminar_unstable`
+    raised on a stalled high residual names, under `decide.applicability` (the default since
+    1.0.0; off under `--checks 0.8.0`, so 0.8.0's bytes hold). None where it names none. The
+    named change's one switch."""
+    from courant.verify.checks import enabled
+
+    if reading.bar is None or not enabled(DECIDE_APPLICABILITY, checks):
+        return None
+    return reading.bar
+
+
+def bar_evidence(judged: ResidualJudgement) -> tuple[str | None, float, float]:
+    """The deciding field, its value and the bar a "finished above its bar" finding names: the
+    field's own final residual and bar where a field is held to a bar other than the flat target
+    (`per_field`), else the worst final residual against the flat target. One selection, for
+    `residual.not_converged` and `physics.laminar_unstable` (TRD VER-33). Under the flat target
+    the worst residual is taken over every reading of every field, so the field is named only when
+    that residual is the deciding field's own final one; otherwise None, never another field's
+    name beside it (T-UNSEEN-CAPS review, 17 Dec 2026)."""
+    if judged.per_field:
+        return judged.field, judged.residual, judged.bar
+    own = judged.final.get(judged.field) == judged.worst
+    return (judged.field if own else None), judged.worst, RESIDUAL_TARGET
+
+
+def _over_the_bar(ctx: CheckContext) -> ResidualJudgement | None:
+    """The residual judgement of a run that ran to the end with its residuals still above
+    tolerance (`_finished_above_tolerance`), or None."""
+    if ctx.events_of(EventKind.CRASH) or diverged(ctx.events):         # ADP-5: one definition
+        return None
+    residuals = ctx.events_of(EventKind.RESIDUAL)
+    if not residuals:
+        return None
+    judged = judge_residuals(ctx.events, ctx.config, ctx.checks,  # the same bar
+                             exclude=ctx.zero_components, set_aside=ctx.residual_set_aside)
+    return judged if judged is not None and judged.over else None
+
+
 def _finished_above_tolerance(ctx: CheckContext) -> bool:
     """Whether the run ran to the end with its residuals still above tolerance.
 
@@ -1681,14 +1964,7 @@ def _finished_above_tolerance(ctx: CheckContext) -> bool:
     on. S decided it stays evidence by default (H-LAMINAR-TRANSIENT, 26 Oct 2026); under
     `--checks next` the case's own regime numbers may set it aside (VER-5b, `LaminarReading`).
     """
-    if ctx.events_of(EventKind.CRASH) or diverged(ctx.events):         # ADP-5: one definition
-        return False
-    residuals = ctx.events_of(EventKind.RESIDUAL)
-    if not residuals:
-        return False
-    judged = judge_residuals(ctx.events, ctx.config, ctx.checks,  # the same bar
-                             exclude=ctx.zero_components, set_aside=ctx.residual_set_aside)
-    return judged is not None and bool(judged.over)
+    return _over_the_bar(ctx) is not None
 
 
 def _courant_within(ctx: CheckContext) -> bool:

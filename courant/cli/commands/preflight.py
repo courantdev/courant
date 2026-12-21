@@ -6,7 +6,7 @@ Exit codes:
 - 3: NOT_ASSESSABLE (no readable configuration);
 - 4: the input could not be read.
 
-Read-only and offline. No log is needed, because nothing has run yet.
+Read-only; it opens no network connection itself. No log is needed, because nothing has run yet.
 """
 
 from __future__ import annotations

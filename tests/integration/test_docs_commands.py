@@ -250,7 +250,8 @@ def workdir(request, tmp_path_factory) -> Work:
                         f"{FIXTURES.relative_to(ROOT)}/{source}/ has the demo case's mesh "
                         "dictionary, so the pages cannot be run on it: commit one")
         case = stage(run, work / "_fixture")
-        shutil.copytree(demo / "constant" / "polyMesh", case / "constant" / "polyMesh")
+        shutil.copytree(demo / "constant" / "polyMesh", case / "constant" / "polyMesh",
+                        dirs_exist_ok=True)
         log = case / f"log.{_meta(run)['solver']}"
         for other in sorted(p for p in (FIXTURES / source).iterdir()
                             if (p / "provenance.json").is_file()):

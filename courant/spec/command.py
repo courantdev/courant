@@ -25,13 +25,16 @@ def reader(checks: str) -> Iterator[None]:
     """foamlib as the mode reads it: the linear reader under `case.foam_linear` (TRD VER-23),
     foamlib as it ships otherwise; `case.foam_guard` left as it is. The solver tables as the mode
     reads them: by the case's own pair under `solvers.by_pair` (APL-8, VER-21: `spec.baseline`'s
-    defaults), v2406's otherwise."""
+    defaults), v2406's otherwise. `neighbour` as the solver read it under
+    `mesh.neighbour_padding` (VER-41: the as-run mesh's cell count)."""
     from courant import forks
     from courant.case import foamguard
-    from courant.verify.checks import FOAM_LINEAR, SOLVERS_BY_PAIR, enabled
+    from courant.case.polymesh import as_init_mesh
+    from courant.verify.checks import FOAM_LINEAR, NEIGHBOUR_PADDING, SOLVERS_BY_PAIR, enabled
 
     with foamguard.guarded(foamguard.asked(), linear=enabled(FOAM_LINEAR, checks)), \
-            forks.by_pair(enabled(SOLVERS_BY_PAIR, checks)):
+            forks.by_pair(enabled(SOLVERS_BY_PAIR, checks)), \
+            as_init_mesh(enabled(NEIGHBOUR_PADDING, checks)):
         yield
 
 

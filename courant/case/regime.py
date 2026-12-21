@@ -48,6 +48,29 @@ from typing import Any
 #: J/(kmol K), as OpenFOAM's `specie` uses it with `molWeight` in kg/kmol.
 R_UNIVERSAL = 8314.462618
 
+
+def janaf_cp(gas, t: float) -> float | None:
+    """A JANAF gas's Cp at temperature `t`, J/(kg K), as v2406 computes it, or None (TRD VER-38
+    (a)). `gas` is `_foam_reader.janaf_gas`'s reading: `Tlow`, `Thigh`, `Tcommon`, `low` and
+    `high` (the seven `lowCpCoeffs` and `highCpCoeffs`), `molWeight`. Cp = R (a0 + a1 T + a2 T^2
+    + a3 T^3 + a4 T^4) with R = R_universal / molWeight: janafThermo.C scales each coefficient by
+    the specie's R when it reads them, and janafThermoI.H's `Cp` evaluates the polynomial on
+    `coeffs(T)`, the low set below Tcommon and the high set from it (a perfect gas adds no
+    departure, perfectGasI.H). Outside [Tlow, Thigh] the solver clamps T and warns
+    (janafThermoI.H `limit`), so nothing is read there."""
+    try:
+        lo, hi, mid = float(gas["Tlow"]), float(gas["Thigh"]), float(gas["Tcommon"])
+        coeffs = [float(a) for a in (gas["low"] if t < mid else gas["high"])]
+        mw = float(gas["molWeight"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(coeffs) != 7 or not all(math.isfinite(x) for x in (lo, hi, mid, mw, t, *coeffs)) \
+            or mw <= 0 or not lo <= t <= hi:
+        return None
+    a = coeffs
+    cp = ((((a[4] * t + a[3]) * t + a[2]) * t + a[1]) * t + a[0]) * R_UNIVERSAL / mw
+    return cp if math.isfinite(cp) and cp > 0 else None
+
 #: The onset of turbulent natural convection: Ra about 1e9 along a vertical heated surface
 #: (Incropera and DeWitt, *Fundamentals of Heat and Mass Transfer*, 6th ed., section 9.6). It is
 #: the highest of the textbook values (a heated plate facing up turns turbulent near 1e7, Lloyd
@@ -324,4 +347,4 @@ def regime_numbers(buoyant: BuoyantRegime | None, reynolds, *,
 
 __all__ = ["DNS_SPACING", "PERFECT_GAS", "RA_ONSET", "RA_TRANSITION", "RE_EXTERNAL_LAMINAR",
            "RE_EXTERNAL_TURBULENT", "R_UNIVERSAL", "BuoyantRegime", "RegimeNumber",
-           "buoyant_regime", "regime_numbers", "solver_read_gravity"]
+           "buoyant_regime", "janaf_cp", "regime_numbers", "solver_read_gravity"]

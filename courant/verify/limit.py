@@ -1,5 +1,5 @@
 """One time limit on reading a run, enforced by ending a child process (TRD GATE-10, amended
-27 Nov 2026; docs/specs/release-1.0.0.md R-IN-1).
+27 Nov 2026; the 1.0.0 release spec R-IN-1).
 
 `courant verify`, `courant verify --batch` and `courant gate` (so the Action) read each run in a
 child process that is ended at the limit: a reader that never returns (foamlib backtracking on a
@@ -98,6 +98,29 @@ class TimedOut:
                 f"was not judged; {self.flag} SECONDS raises the limit (0: none)")
 
 
+@dataclass(frozen=True)
+class Ended(TimedOut):
+    """A reading ended before the limit by a signal from outside Courant: a memory guard, the
+    system's out-of-memory killer, a user's `kill` (GATE-10 as amended 18 Dec 2026,
+    T-BIG-PARALLEL-READ: RM-45's 1.6 GB log, whose reading a box's memory guard ended with
+    SIGTERM). No verdict, as at the limit: one line naming the signal, how long it had read, the
+    limit and the file being read, never an internal error. A `TimedOut`, so every surface that
+    says the limit's line says this one the same way."""
+
+    signum: int = 0
+    after: float = 0.0
+
+    def sentence(self) -> str:
+        what = f"reading {self.file}" if self.file else "reading the run"
+        try:
+            name = signal.Signals(self.signum).name
+        except ValueError:
+            name = f"signal {self.signum}"
+        return (f"{what} was ended by {name} from outside Courant after {self.after:.0f} s, "
+                f"within the time limit of {self.seconds:g} s, so the run was not judged; a "
+                "system short of memory ends a process this way")
+
+
 def _relative(path: str, root: str | None) -> str:
     """`path` as the timeout line names it: relative to the run, else its file name alone."""
     p = os.path.abspath(path)
@@ -179,11 +202,26 @@ def _kill(proc) -> None:
     proc.join()
 
 
+def _no_answer(code: int | None, seconds: float, last: str | None, after: float) -> TimedOut:
+    """The child ended without sending an answer (`run_limited`). Ended by its own alarm (the
+    backstop a little past the limit): the limit's line. Ended by any other signal (a memory
+    guard's SIGTERM, the out-of-memory killer's SIGKILL): `Ended`, naming it. Any other way out
+    (an exit with no answer sent) is Courant's own fault: an internal error (GATE-10's line),
+    which still names the file being read."""
+    if code is not None and code < 0:
+        if hasattr(signal, "SIGALRM") and -code == signal.SIGALRM:
+            return TimedOut(seconds, last)
+        return Ended(seconds, last, signum=-code, after=after)
+    where = f" while reading {last}" if last else ""
+    raise RuntimeError(f"the reading process ended without an answer (exit code {code}){where}")
+
+
 def run_limited(fn: Callable[..., Any], args: tuple = (), seconds: float | None = DEFAULT_TIMEOUT,
                 *, root: str | os.PathLike[str] | None = None) -> Any:
     """`fn(*args)` read in a child process ended at `seconds`: its result, or a `TimedOut`
-    naming the limit and the last file the readers opened (relative to `root`, the run). An
-    exception `fn` raises is raised here. `seconds` 0 or None: no limit, run in this process.
+    naming the limit and the last file the readers opened (relative to `root`, the run), or an
+    `Ended` (a `TimedOut`) when a signal from outside ended the child first. An exception `fn`
+    raises is raised here. `seconds` 0 or None: no limit, run in this process.
 
     `fn` returns something that pickles (a verdict's canonical JSON); with `START` "spawn" it
     must be importable as well."""
@@ -199,7 +237,8 @@ def run_limited(fn: Callable[..., Any], args: tuple = (), seconds: float | None 
                        name="courant-read", daemon=True)
     for stream in (sys.stdout, sys.stderr):    # a forked child flushes its copy: none to repeat
         stream.flush()
-    deadline = time.monotonic() + seconds
+    started = time.monotonic()
+    deadline = started + seconds
     last: str | None = None
     try:
         proc.start()
@@ -213,8 +252,7 @@ def run_limited(fn: Callable[..., Any], args: tuple = (), seconds: float | None 
                 kind, value = recv.recv()
             except EOFError:
                 proc.join()
-                raise RuntimeError(f"the reading process ended without an answer (exit code "
-                                   f"{proc.exitcode})") from None
+                return _no_answer(proc.exitcode, seconds, last, time.monotonic() - started)
             if kind == "open":
                 last = value
             elif kind == "error":
@@ -227,5 +265,5 @@ def run_limited(fn: Callable[..., Any], args: tuple = (), seconds: float | None 
         parent_end.close()
 
 
-__all__ = ["DEFAULT_TIMEOUT", "FLAG", "START", "TEST_BLOCK_READ", "TimedOut", "checked",
+__all__ = ["DEFAULT_TIMEOUT", "FLAG", "START", "TEST_BLOCK_READ", "Ended", "TimedOut", "checked",
            "help_text", "run_limited"]

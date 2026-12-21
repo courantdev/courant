@@ -48,7 +48,7 @@ Action passes its inputs.
 
 | Environment variable | What it does |
 |---|---|
-| `COURANT_CACHE_DIR` | Where `courant verify --batch` and `courant gate --cache` keep the verdict cache (else `$XDG_CACHE_HOME/courant/verdicts`, else `~/.cache/courant/verdicts`) |
+| `COURANT_CACHE_DIR` | Where `courant verify --batch` and `courant gate --cache` keep the verdict cache (else `$XDG_CACHE_HOME/courant/verdicts` where that variable is an absolute path, else `~/.cache/courant/verdicts`; a relative `XDG_CACHE_HOME` is ignored, as the XDG Base Directory spec says) |
 | `COURANT_DEBUG=1` | Print the traceback of an internal error, as `--debug` does |
 | `COURANT_REQUIRE_SIGNATURE` | For the installer: `1` refuses a binary whose signature it cannot check (Linux), `0` installs after the checksum alone where it cannot (macOS) ([Install](INSTALL.md)) |
 

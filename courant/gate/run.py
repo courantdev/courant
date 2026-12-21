@@ -236,7 +236,8 @@ def write_outputs(verdict: VerdictV2, name: str, target: Path, sidecar: Path | N
                   log: str | None = None, schema: int = 2, packs_dir: Path | str | None = None,
                   records_dir: Path | str | None = None, html_dir: Path | str | None = None,
                   page: str | None = None, producer: str | None = None,
-                  requester: str | None = None, pack_name: str | None = None) -> None:
+                  requester: str | None = None, pack_name: str | None = None,
+                  sign_key=None) -> None:
     """Write one judged run's outputs on a set of runs (GATE-21): the pack `courant verify RUN
     --pack` writes (in `schema`), the record `--record` writes (always version 2, VPA-CLI-1) and
     the report `--html` writes (`page`, drawn where the run was read; None, no file, when it
@@ -244,14 +245,15 @@ def write_outputs(verdict: VerdictV2, name: str, target: Path, sidecar: Path | N
     directory by `name` (`output_name`). The one writer for `courant gate` and `courant verify
     --batch`, so each run's files are the bytes one run gets. A run with no verdict has none.
     `pack_name` is the pack's directory when it is not `name`: `courant gate`'s packs keep the
-    name they had before GATE-21 (`_pack_name` of the label, `.` for the root itself)."""
+    name they had before GATE-21 (`_pack_name` of the label, `.` for the root itself).
+    `sign_key` signs each pack (`pack.sig`, TRD REC-4); `courant gate` passes none."""
     from courant.verify.pack import write_pack
     from courant.verify.verdict2 import in_schema
 
     if packs_dir is not None:
         write_pack(in_schema(verdict, schema), Path(packs_dir) / (pack_name or name), target.name,
                    sidecar.name if sidecar else None, spec_path=spec_path,
-                   spec_locked_sha256=spec_locked_sha256, log=log)
+                   spec_locked_sha256=spec_locked_sha256, log=log, sign_key=sign_key)
     if records_dir is not None:
         from courant.record import write_record
 

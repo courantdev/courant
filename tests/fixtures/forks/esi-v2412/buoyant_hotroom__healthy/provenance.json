@@ -24,21 +24,21 @@
   "source /usr/lib/openfoam/openfoam2412/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/heatTransfer/buoyantPimpleFoam/hotRoom\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry writeInterval -set 200 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && buoyantPimpleFoam > log.buoyantPimpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
  ],
  "cores": 2.0,
- "date": "2026-11-30T16:26:30+00:00",
+ "date": "2026-12-19T08:05:23+00:00",
  "expect_end": true,
  "fault": null,
  "files": {
-  "inputs.tar.gz": "ab9de8b23e0ea22d026290168a6e12629e6f4bee97cc4f5c16347fdccbbf3dc9",
-  "log.blockMesh.gz": "2f149c39d79c20033d82f1a8b7c34431d7a0749d4ba6cbea8262f92dbed958e8",
-  "log.buoyantPimpleFoam.gz": "06203ba0c9f69ae2cbae9f375b606394ad9cb7f2ab8f06de4f6345a24ef748ff",
-  "log.setFields.gz": "beeadd9daaa28bbf94c98d4d78c82ec560e00bfe8121786a03f47c62923e41d1"
+  "inputs.tar.gz": "069bb8d5f80945b4c3fb834fcf1428da115051ecf98d617dddcdb7914ff1041b",
+  "log.blockMesh.gz": "bc7ac999cdfbd31cfdf02ed5a8c3b58a846c479afdf29de213b8ac3f2c70fff8",
+  "log.buoyantPimpleFoam.gz": "612fdb04dd26963222678c2b3d48ba7aa3f1cced97916747714c94436224d871",
+  "log.setFields.gz": "f7d835dd08479bfc8044b44909e458c81649ccf724c3fe6e8acda178b69e5d03"
  },
  "fork": "esi",
  "generator": {
-  "cases_sha256": "44de0786eee7c3d44b8966c20c6869ebf1c98a14db8d0040fabee93b90662c5a",
-  "commit": "cac98a5fbcb66cec3bb62e1c060e9f5a264b3b08",
+  "cases_sha256": "b6ef66a9d216718542a10529860aab00d3c6e511c3c6af0ceec39bae1eed1b4d",
+  "commit": "a49f165604021d70702e4abf81ff19558ccd5175",
   "script": "scripts/fork_fixtures.py",
-  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+  "script_sha256": "1de08049ce44b05191ff582e9a4e93e0ed3f0273441d415a1e5d660bf69e1983"
  },
  "healthy": true,
  "image": {
@@ -68,7 +68,7 @@
  "status": {
   "error": null,
   "run_exit": 0,
-  "seconds": 12.2,
+  "seconds": 16.2,
   "stage_exit": 0,
   "timed_out": false
  },

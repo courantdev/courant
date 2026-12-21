@@ -1,4 +1,4 @@
-"""T-EXIT-1 (TRD GATE-1, VER-10 as amended 27 Nov 2026; docs/specs/release-1.0.0.md R-CLI-1).
+"""T-EXIT-1 (TRD GATE-1, VER-10 as amended 27 Nov 2026; the 1.0.0 release spec R-CLI-1).
 
 The exit codes of every `courant` command come from one module, `courant.cli.exits`, as two tables
 frozen for 1.x: (a) a command that judges one run, (b) a command that judges many runs or applies
@@ -516,6 +516,34 @@ def _report(tmp_path, code):
     return _cli("report", archive, "-o", out / "r.html")
 
 
+def _pack_check(tmp_path, code):
+    """`pack check` (REC-4): a pack signed with a throwaway key made here; 4 a public key that is
+    not hex, 5 one changed byte of the verdict."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import (
+        Encoding,
+        NoEncryption,
+        PrivateFormat,
+    )
+
+    from courant.signing import public_key_hex
+
+    key = Ed25519PrivateKey.generate()
+    pem = tmp_path / "keys" / "pack.pem"
+    pem.parent.mkdir()
+    pem.write_bytes(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    runs = _copy_runs(tmp_path / "runs", "icoFoam_cavity__healthy")
+    log = runs / "icoFoam_cavity__healthy.log.gz"
+    made = _cli("verify", log, "--case-json", runs / "icoFoam_cavity__healthy.case.json",
+                "--pack", tmp_path / "pack", "--sign-key", pem)
+    assert made.exit_code == 0, made.output
+    if code == 5:
+        verdict = tmp_path / "pack" / "verdict.json"
+        verdict.write_text(verdict.read_text().replace('"accept"', '"reject"', 1))
+    public = "zz" if code == 4 else public_key_hex(key)
+    return _cli("pack", "check", tmp_path / "pack", "--root", runs, "--public-key", public)
+
+
 def _spec_extract_ok(tmp_path, monkeypatch):
     """The door and the model stubbed: nothing is contacted and no key is read."""
     from types import SimpleNamespace
@@ -613,6 +641,29 @@ def _tampered_pack(tmp_path: Path) -> Path:
     return pack
 
 
+def _usage(t: Path, m, *runs: tuple[str, ...]):
+    """`courant usage <run>` for each run in turn, with HOME and both XDG roots under this case's
+    own `tmp_path`, so `off` and `reset` write only there; the last result is the case's. The
+    session's roots (tests/conftest.py) are checked to be untouched."""
+    import os
+
+    before = {}
+    for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        root = Path(os.environ[name])
+        before[root] = sorted(root.rglob("*"))
+    home = t / "usage-home"
+    home.mkdir()
+    m.setenv("HOME", str(home))
+    m.setenv("XDG_CONFIG_HOME", str(t / "usage-config"))
+    m.setenv("XDG_CACHE_HOME", str(t / "usage-cache"))
+    res = None
+    for run in runs:
+        res = _cli("usage", *run)
+    for root, listing in before.items():
+        assert sorted(root.rglob("*")) == listing, f"courant usage wrote under {root}"
+    return res
+
+
 def _batch(kind: str):
     return lambda t, m, c: _cli("verify", "--batch", _runs(t, kind), "--no-cache")
 
@@ -682,6 +733,9 @@ CASES = {
     ("report", 0): lambda t, m, c: _report(t, 0),
     ("report", 4): lambda t, m, c: _report(t, 4),
     ("report", 5): lambda t, m, c: _report(t, 5),
+    ("pack check", 0): lambda t, m, c: _pack_check(t, 0),
+    ("pack check", 4): lambda t, m, c: _pack_check(t, 4),
+    ("pack check", 5): lambda t, m, c: _pack_check(t, 5),
     ("history", 0): lambda t, m, c: _cli("history", _runs(t, "none")),
     ("history", 4): lambda t, m, c: _cli("history", t / "no" / "such" / "path"),
     ("explain", 0): lambda t, m, c: _cli("explain", "exit"),
@@ -698,6 +752,13 @@ CASES = {
     ("test run", 3): lambda t, m, c: _test_run_stopped(m),
     ("demo", 0): lambda t, m, c: _cli("demo", "--keep", t / "demo-out"),
     ("version", 0): lambda t, m, c: _cli("version"),
+    ("usage status", 0): lambda t, m, c: _usage(t, m, ("status",)),
+    ("usage show", 0): lambda t, m, c: _usage(t, m, ("show",)),
+    ("usage off", 0): lambda t, m, c: _usage(t, m, ("off",)),
+    ("usage on", 0): lambda t, m, c: _usage(t, m, ("off",), ("on",)),
+    ("usage reset", 0): lambda t, m, c: _usage(t, m, ("off",), ("reset",)),
+    # With the suite's usage off, flush says so and contacts nothing (T-USAGE-SEND C9).
+    ("usage flush", 0): lambda t, m, c: _usage(t, m, ("flush",)),
     ("every command", 64): lambda t, m, c: _cli("verify", "--no-such-option"),
     ("every command", 4): lambda t, m, c: _raising(m, c, RuntimeError),
     ("every command", 130): lambda t, m, c: _raising(m, c, KeyboardInterrupt),

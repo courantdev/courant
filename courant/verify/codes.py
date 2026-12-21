@@ -1,4 +1,4 @@
-"""One registry of every id a verdict can cite (TRD GATE-20; docs/specs/release-1.0.0.md R-CLI-4).
+"""One registry of every id a verdict can cite (TRD GATE-20; the 1.0.0 release spec R-CLI-4).
 
 Each entry answers one id with what it means, what to change (GATE-16's action sentence: one
 per id a verdict reason or rule can carry, `_ACTIONS`, naming only a step the user can take with
@@ -141,6 +141,9 @@ _ACTIONS: dict[str, str] = {
     "convergence.residual": _CONVERGE,
     "conformance.<item>": ("Set the value each reason names to the value the specification asks "
                            "for, in the case file it names, and re-run the case."),
+    "conformance.qoi.<item>": ("Review the mesh, the model and the convergence of the run "
+                               "whose quantity of interest each reason names, never the files "
+                               "the run wrote, and re-run the case."),
     "conformance.spec_changed": _SPEC_LOCKED,
     "conformance.spec_invalid": _SPEC_IMPOSSIBLE,
     "cfl.max": ("Lower the Courant number: a smaller deltaT, or adjustTimeStep yes with a maxCo "
@@ -374,6 +377,10 @@ _INSUFFICIENT_NOT_CHECKED = {
     "truncated_log": ("The Trust Grade and the findings (VER-5.3, VER-5.4): an unconverged "
                       "residual is what a run cut early looks like. A fatal signature or a "
                       "non-finite residual in the log would have rejected it first."),
+    "log_over_limit": ("The run after the lines read, and its end: the log is longer than the "
+                       "most Courant reads of one log. A fatal signature or a non-finite "
+                       "residual in the lines read, or a nonzero exit code given, would have "
+                       "rejected it first."),
     "spec_hash_mismatch": ("Conformance to the task: the specification is void. A reject on the "
                            "run's own evidence stands."),
     "spec_value_unreadable": ("Whether the case is the problem that was asked, for the value "
@@ -390,6 +397,10 @@ _INSUFFICIENT_NOT_CHECKED = {
                              "location, or to more than one, in this case."),
     "time_scheme_unreadable": ("Whether the run is steady or transient, and so which bar its "
                                "residuals are held to."),
+    "answer_unsettled": ("Whether the answer the run monitored is right once it settles: each "
+                         "criterion named (CONV-15, behind --checks next) found it still moving, "
+                         "or its iterative error above its tolerance. Every sample was read, and "
+                         "the run's own evidence gave no reject."),
     "reading_incomplete": ("What the reading check names as not read: the solver, a flow "
                            "field's residual history, the time loop or its end, or the Courant "
                            "number. The run's evidence that was read gave no reject."),

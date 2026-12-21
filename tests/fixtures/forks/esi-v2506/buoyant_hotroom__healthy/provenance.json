@@ -1,0 +1,80 @@
+{
+ "cap_s": 900,
+ "case": "buoyant_hotroom",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2506-buoyant-hotroom--healthy",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2506/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/heatTransfer/buoyantPimpleFoam/hotRoom\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry writeInterval -set 200 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && buoyantPimpleFoam > log.buoyantPimpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-18T02:11:23+00:00",
+ "expect_end": true,
+ "fault": null,
+ "files": {
+  "inputs.tar.gz": "9f8207dff16c981dd16ddb8d65880a797a7a731ac5927f0b7756fdc575bf345d",
+  "log.blockMesh.gz": "d9f7f91d06bcc640af126abfb896455c7168031fe88da8c0f121c42e8b207cd1",
+  "log.buoyantPimpleFoam.gz": "69c5d26022cd7aa78258dca3f47510b3b42691911e716f4bdf860b8c015a7308",
+  "log.setFields.gz": "2f1fc6ea4b7cc5d6b9f0ceaf7281e5ef5317a5c079073c6a8dbf282d2467bf50"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "fc4f6b5632f2824c41047e52fde0904d25e439bb517943d67e53af14382effe6",
+  "commit": "ed016ede2fd1d3b4b72a61fc3e057e5c93379612",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": true,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "id": "sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "24.04"
+  },
+  "lock_name": "openfoam-esi-2506",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2506",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:1578f5ded8bcbc68aa6a98dedd0693c3990bbab3bd6f1c01984e911c681f4e63"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "setFields"
+ ],
+ "run": "buoyant_hotroom__healthy",
+ "schema": "courant.fork-fixture/1",
+ "solver": "buoyantPimpleFoam",
+ "solver_version": "v2506",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 15.3,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "heatTransfer/buoyantPimpleFoam/hotRoom",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2506"
+}

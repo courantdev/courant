@@ -11,6 +11,9 @@ Exit codes:
 - 4 also: --check-pack was given a pack another courant version made (refused by version)
 - 4 also: reading the run passed the time limit (--timeout, GATE-10): no verdict is written,
   one line names the limit and the file being read
+- 4 also: --sign-key without --pack, or a signing key that cannot be used (inside a repository,
+  not an Ed25519 key, or no `cryptography` package in this install): nothing is judged or
+  written
 - 5 --check-pack or --check-record found a difference
 - 64 a usage error, no PATH (and no --batch, --about, --check-pack or --check-record) included
 
@@ -36,10 +39,19 @@ import typer
 
 from courant.cli import exits
 from courant.cli.guard import guarded
-from courant.verify import limit
+from courant.verify import ingest, limit
 
 if TYPE_CHECKING:
     from courant.verify.verdict2 import AnyVerdict
+
+#: `--log-read-limit`'s help (GATE-10 as amended 19 Dec 2026), its numbers from `ingest`'s.
+LOG_READ_LIMIT_HELP = (
+    "Read up to SIZE characters of the solver log (such as 4GiB; KiB, MiB, GiB, TiB are powers "
+    f"of 1,024) where the default reads {ingest.size_words(ingest.LOG_READ_LIMIT)} and judges a "
+    "longer log on its head. It can only raise the limit. "
+    + ingest.read_cost("It", "--timeout") + ". The verdict states the limit it was read with, "
+    "so it is never taken for the default's. One run: not with --batch, --check-pack, "
+    "--check-record or --about.")
 
 #: Either major's answer to its exit code (GATE-1: the same three codes), VER-10's table (a).
 EXIT = exits.BY_VERDICT
@@ -71,7 +83,8 @@ def checks_problem(checks: str, *, writes: bool = False) -> str | None:
 
 def _read(path: str, case_json: str | None, checks: str, spec: str | None,
           spec_sha256: str | None, schema: int, html: bool, log: str | None = None,
-          html_path: str | None = None) -> tuple[str, str | None]:
+          html_path: str | None = None,
+          log_read_limit: int | None = None) -> tuple[str, str | None]:
     """What `courant verify` reads of one run, in the child `limit.run_limited` ends at the time
     limit (GATE-10): the verdict as canonical JSON (`courant.verdict/2`) and, when asked, the
     HTML report, which reads the run again for its charts. Raises `InputError`. A run of a set
@@ -81,7 +94,8 @@ def _read(path: str, case_json: str | None, checks: str, spec: str | None,
     from courant.verify.verdict2 import in_schema
 
     with own_outputs(html_path):    # VER-24: an earlier run's report is not read for a banner
-        inputs = from_path(path, case_json, checks=checks, log=log)  # what is read depends on it
+        inputs = from_path(path, case_json, checks=checks, log=log,  # what is read depends on it
+                           log_read_limit=log_read_limit)
         if spec:
             inputs = with_spec(inputs, spec, spec_sha256)
         v2 = verify_inputs(inputs)
@@ -91,6 +105,22 @@ def _read(path: str, case_json: str | None, checks: str, spec: str | None,
 
         page = render_html(in_schema(v2, schema), inputs)
     return v2.to_json(), page
+
+
+def _refuse_foreign_packs(packs_dir: str, names) -> None:
+    """A signed batch's rule (TRD REC-4, review finding p-2): each run's pack directory
+    (`packs_dir/<name>`, as `write_outputs` names it) is held to `packsig.refuse_foreign` before
+    any pack is written, so a foreign entry in one ends the command in one line, exit 4, and no
+    pack directory changes."""
+    from courant.signing import SignatureError
+    from courant.verify.packsig import refuse_foreign
+
+    try:
+        for name in sorted(set(names)):
+            refuse_foreign(Path(packs_dir) / name)
+    except SignatureError as exc:
+        print(f"courant verify: {exc}", file=sys.stderr)
+        raise typer.Exit(exits.UNREADABLE) from exc
 
 
 @guarded("verify")
@@ -104,6 +134,7 @@ def verify(
     junit: str = typer.Option(None, "--junit", help="With --batch: write JUnit XML here, one test per run."),
     about: bool = typer.Option(False, "--about", help="Print this version's published error rates (false accepts, false alarms, abstentions, each with its denominator and confidence interval); with --json or --report md, as data or Markdown."),
     pack: str = typer.Option(None, "--pack", help="Write an evidence pack (verdict.json, report.md, inputs.manifest) here. With --batch, one pack directory per judged run in it."),
+    sign_key: str = typer.Option(None, "--sign-key", help="With --pack: sign each pack (pack.sig, Ed25519) with the key in this file, held outside any repository (default: the file COURANT_PACK_SIGNING_KEY names; neither, unsigned). `courant pack check` verifies it on this machine."),
     check_pack: str = typer.Option(None, "--check-pack", help="Re-verify a pack from its inputs under --root; exit 5 if anything differs; exit 4 if another courant version made the pack. With --spec-sha256, the pack's specification must be the one locked at that hash."),
     record: str = typer.Option(None, "--record", help="Write a verified record (courant.record/1: the specification, the verdict, provenance and the full manifest) here. With --batch, a directory: one <run>.json per judged run."),
     check_record: str = typer.Option(None, "--check-record", help="Re-derive a record from its inputs; exit 5 if anything differs."),
@@ -114,10 +145,11 @@ def verify(
     spec: str = typer.Option(None, "--spec", help="The task specification (courant.spec/1) the run was asked to satisfy; every value it names is checked against the case."),
     spec_sha256: str = typer.Option(None, "--spec-sha256", help="The hash the specification was locked at before the run (courant spec hash). A specification that no longer matches it makes the verdict insufficient."),
     jobs: int = typer.Option(1, "--jobs", min=1, help="With --batch: verify this many runs at once (default 1). The results are identical to a serial run."),
-    no_cache: bool = typer.Option(False, "--no-cache", help="With --batch: do not read or write the verdict cache ($COURANT_CACHE_DIR, else $XDG_CACHE_HOME/courant/verdicts, else ~/.cache/courant/verdicts)."),
+    no_cache: bool = typer.Option(False, "--no-cache", help="With --batch: do not read or write the verdict cache ($COURANT_CACHE_DIR, else $XDG_CACHE_HOME/courant/verdicts if that variable is an absolute path (a relative one is ignored), else ~/.cache/courant/verdicts)."),
     cache_on: bool = typer.Option(False, "--cache", help="With --batch: use the verdict cache even where CI is set (it is off there by default)."),
     checks: str = typer.Option("default", "--checks", help="'next' also runs the checks that ship behind this flag for one minor release before they are on by default (GATE-13); the verdict records it, and a pack or record re-derives in it. '0.8.0' gives 0.8.0's default verdict (GATE-17) and refuses --pack and --record. With --batch, every run is found and judged so."),
     timeout: float = typer.Option(limit.DEFAULT_TIMEOUT, "--timeout", min=0, help=limit.help_text() + " With --batch, per run."),
+    log_read_limit: str = typer.Option(None, "--log-read-limit", metavar="SIZE", help=LOG_READ_LIMIT_HELP),
     schema: int = typer.Option(2, "--schema", help="The verdict schema to write: 2 (courant.verdict/2, the default) or 1 (courant.verdict/1, the previous major, kept through 1.x)."),
     debug: bool = typer.Option(False, "--debug", help="Print the traceback of an internal error instead of one line."),
 ) -> None:
@@ -131,6 +163,7 @@ def verify(
 
     from courant.verify.checks import CLI_OPTIONS_STRICT, enabled
     from courant.verify.ingest import lock_of
+    from courant.verify.ingest import log_read_limit as ingest_limit
 
     problem = checks_problem(checks, writes=bool(pack or record))  # GATE-21: every surface
     if problem:
@@ -150,9 +183,23 @@ def verify(
         print(f"courant verify: warning: {line}; ignored", file=sys.stderr)
     try:
         lock_of(spec_sha256, checks)                    # VPA-ORDER-1, SEC070-18: `spec.lock_strict`
+        read_limit = ingest_limit(log_read_limit)      # GATE-10 as amended 19 Dec 2026
     except InputError as exc:
         print(f"courant verify: {exc}", file=sys.stderr)
         raise typer.Exit(exits.UNREADABLE) from exc
+    if read_limit is not None and batch:
+        # The verdict cache and `courant gate` read with the constant only: one run at a time.
+        print("courant verify: --log-read-limit reads one run; give a case directory or a log, "
+              "not --batch", file=sys.stderr)
+        raise typer.Exit(exits.UNREADABLE)
+    if read_limit is not None and (about or check_pack or check_record):
+        # A pack and a record re-derive with the limit their verdict states (`log_read_limit_of`),
+        # and --about reads no run: the flag would be ignored, so it is refused (T-LOG-LIMIT).
+        other = "--about" if about else "--check-pack" if check_pack else "--check-record"
+        print(f"courant verify: --log-read-limit reads one run; {other} "
+              + ("reads none" if about else "re-reads with the limit its verdict states"),
+              file=sys.stderr)
+        raise typer.Exit(exits.UNREADABLE)
 
     if about:
         from courant.verify import about as _about
@@ -186,6 +233,23 @@ def verify(
     if (producer or requester) and not record:
         print("courant verify: --producer and --requester need --record", file=sys.stderr)
         raise typer.Exit(exits.UNREADABLE)
+    if sign_key and not pack:
+        print("courant verify: --sign-key needs --pack (it signs the pack)", file=sys.stderr)
+        raise typer.Exit(exits.UNREADABLE)
+    key = None                          # REC-4: read once, before anything is judged or written
+    if pack:
+        from courant.signing import SignatureError
+        from courant.verify.packsig import load_key
+
+        try:
+            key = load_key(sign_key)
+            if key is not None and not batch:       # REC-4: a signed pack covers its directory
+                from courant.verify.packsig import refuse_foreign
+
+                refuse_foreign(pack)
+        except SignatureError as exc:
+            print(f"courant verify: {exc}", file=sys.stderr)
+            raise typer.Exit(exits.UNREADABLE) from exc
     from courant.case.reads import is_dir
     from courant.verify.pack import log_in_case
 
@@ -214,6 +278,7 @@ def verify(
             raise typer.Exit(exits.UNREADABLE)
         import os
 
+        # The batch cache's default only; which CI system a run is in is courant.usage.environment.ci.
         no_cache = no_cache or (not cache_on and bool(os.environ.get("CI")))
         if spec_sha256 and not spec:
             print("courant verify: --spec-sha256 needs --spec", file=sys.stderr)
@@ -273,6 +338,8 @@ def verify(
                 names = output_names(
                     ((t.relative_to(batch) if t.is_relative_to(batch) else t).as_posix(), t)
                     for t, _ in given)
+                if key is not None:                     # REC-4: each run's pack, before judging
+                    _refuse_foreign_packs(pack, names.values())
 
             def name_of(target: Path) -> str:
                 return names.get(target, "")            # "": no output is written
@@ -293,13 +360,21 @@ def verify(
                 print(f"cache: {done.hits} of {done.hits + done.misses} runs served from the "
                       "cache", file=sys.stderr)
         base = Path(batch).resolve() if settings.is_file() else Path(batch)
-        for name, target, sidecar, v2, page, spec_path, locked, carried in made:
-            if v2 is None:                              # GATE-10: no verdict, no output
-                continue
-            write_outputs(v2, name, target, sidecar,
-                          spec_path=spec_path, spec_locked_sha256=locked, log=carried,
-                          schema=schema, packs_dir=pack, records_dir=record, html_dir=html,
-                          page=page, producer=producer, requester=requester)
+        if key is not None:             # REC-4: every pack directory, before any pack is written
+            _refuse_foreign_packs(pack, (m[0] for m in made if m[3] is not None))
+        from courant.signing import SignatureError
+
+        try:
+            for name, target, sidecar, v2, page, spec_path, locked, carried in made:
+                if v2 is None:                          # GATE-10: no verdict, no output
+                    continue
+                write_outputs(v2, name, target, sidecar,
+                              spec_path=spec_path, spec_locked_sha256=locked, log=carried,
+                              schema=schema, packs_dir=pack, records_dir=record, html_dir=html,
+                              page=page, producer=producer, requester=requester, sign_key=key)
+        except SignatureError as exc:                   # REC-4: one line, exit 4, never internal
+            print(f"courant verify: {exc}", file=sys.stderr)
+            raise typer.Exit(exits.UNREADABLE) from exc
         table = sys.stderr if as_json else sys.stdout   # --json: stdout holds the verdicts alone
         for target, v_or_none, err in results:
             v = cast("AnyVerdict", v_or_none)      # read only when err is empty: a verdict is set
@@ -333,8 +408,8 @@ def verify(
     root = path if is_dir(path) else str(Path(path).parent)       # the timeout names files in it
     try:
         read = limit.run_limited(_read, (path, case_json, checks, spec, spec_sha256, schema,
-                                         bool(html) or report == "html", log, html), timeout,
-                                 root=root)
+                                         bool(html) or report == "html", log, html, read_limit),
+                                 timeout, root=root)
     except InputError as exc:
         print(f"courant verify: {exc}", file=sys.stderr)
         raise typer.Exit(exits.UNREADABLE) from exc
@@ -349,7 +424,7 @@ def verify(
             Path(html).write_text(cast(str, page))
         except OSError as exc:                          # VPA-CLI-5: one line, not a traceback
             print(f"courant verify: cannot write {html}: {exc} (the verdict was "
-                  f"{verdict.verdict}; nothing else was written)", file=sys.stderr)
+                  f"{verdict.verdict}; the command itself wrote nothing else)", file=sys.stderr)
             raise typer.Exit(exits.UNREADABLE) from exc
         print(f"report written: {html}", file=sys.stderr)
 
@@ -359,8 +434,11 @@ def verify(
         from courant.verify.pack import write_pack
 
         out = write_pack(verdict, pack, _P(path).name, _P(case_json).name if case_json else None,
-                         spec_path=spec, spec_locked_sha256=spec_sha256, log=log_rel)
-        print(f"pack written: {out}/ (verdict.json, report.md, inputs.manifest)", file=sys.stderr)
+                         spec_path=spec, spec_locked_sha256=spec_sha256, log=log_rel,
+                         sign_key=key)
+        signed = ", pack.sig" if key is not None else ""
+        print(f"pack written: {out}/ (verdict.json, report.md, inputs.manifest{signed})",
+              file=sys.stderr)
     if record:
         from courant.record import write_record
 

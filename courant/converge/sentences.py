@@ -64,6 +64,14 @@ RUN_END_UNKNOWN = (
     "convergence assessment above covers the samples that were written. No waste figure is "
     "reported, because a run whose end is not known may not be over.")
 
+#: GATE-10 (T-BIG-PARALLEL-READ): a log longer than the most Courant reads of one log, read to
+#: step {last_complete_step}. Courant stopped reading there; the run may not have.
+RUN_END_UNREAD = (
+    "Courant read this log to step {last_complete_step} only: it is longer than the most Courant "
+    "reads of one log, so the rest of the run, and whether it finished, failed or is still "
+    "running, is not known. The convergence assessment above covers the samples that were read. "
+    "No waste figure is reported, because a run whose end is not read may not be over.")
+
 NOT_ASSESSABLE_NO_MONITORS = (
     "No engineering monitor was found in this case, so convergence of the answer could not be "
     "assessed. Residual behaviour is reported below and is not a substitute. The paths searched "

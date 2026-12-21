@@ -29,7 +29,16 @@ At 1.0.0 (GATE-17, S's decisions of 27 Nov and 1 Dec 2026) the default is D5's g
 exceptions (`version.unread`, `version.banner_depth`, `case.foam_linear`) and the 1.0.0 switches
 of VER-24 to VER-29, GATE-16, ADP-12, APL-8 and `run.tier` are promoted, 14 names tagged "1.0.0";
 six stay in `NEXT`. A third mode, `0.8.0`, gives 0.8.0's default byte for byte: every name
-promoted after 0.8.0, and every name still in `NEXT`, is off under it.
+promoted after 0.8.0, and every name still in `NEXT`, is off under it. One exception, not a
+name: a log longer than `ingest.LOG_READ_LIMIT` is read to the limit in every mode (GATE-10 as
+amended 18 Dec 2026), so under `0.8.0` too it is `insufficient.log_over_limit`, a code 0.8.0
+never had.
+
+At 1.1.0 (TRD GATE-26 as amended 17 Dec 2026, T-UNSEEN-PROMOTE) nine names tagged "1.1.0" are
+promoted in one commit. Six are readers whose RRD RM-45 fault set gave 0 accepts on the promotion
+tree, and three cannot accept. Every other name added after 1.0.0 stays in `NEXT`, and so do the
+seven names tagged "1.0.0" that met no fault set, each re-tagged "1.1.0" with its reason in TRD
+GATE-13.
 """
 
 from __future__ import annotations
@@ -38,7 +47,7 @@ import os
 from pathlib import Path
 
 #: `--checks`: the default (this release's), `next` (every check behind the flag on too) and
-#: `0.8.0` (0.8.0's default, byte for byte: GATE-17).
+#: `0.8.0` (0.8.0's default, byte for byte: GATE-17, but for GATE-10's `LOG_READ_LIMIT`).
 MODES = ("default", "next", "0.8.0")
 
 #: NEXT names the code asks by a constant rather than its literal: defined once, here, and NEXT is
@@ -69,7 +78,7 @@ VERDICT_COVERAGE = "verdict.coverage"
 VERSION_UNREAD = "version.unread"
 BANNER_DEPTH = "version.banner_depth"
 SPEC_BASELINE = "spec.baseline"
-#: The 1.0.0 switches (docs/specs/release-1.0.0.md §7, T-GATE-SCHEMA): registered in wave 0, so
+#: The 1.0.0 switches (the 1.0.0 release spec §7, T-GATE-SCHEMA): registered in wave 0, so
 #: no wave 1 squad edits this file before T-GATE-DEFAULT's one promotion commit in wave 2.
 VERDICT_TIER = "verdict.tier"
 LOG_BY_CONTENT = "log.by_content"
@@ -81,11 +90,64 @@ SAY_LIMITS = "say.limits"
 SOLVERS_BY_PAIR = "solvers.by_pair"
 TEXT_VERSION_READ = "text.version_read"
 READER_RM40_GAPS = "reader.rm40_gaps"
+#: TRD VER-30 as amended 16 Dec 2026 (T-READER-SPLIT): `reader.rm40_gaps`'s two parts, each
+#: promotable alone after its own GATE-26 fault set: the prescribed-flow path
+#: (`reading._prescribable`, which `reading.prescribed_flow`, VER-5.5 and `physics.nu` take from)
+#: and the region-field reader (`pipeline._fields`, the plausibility check's region sets).
+READER_PRESCRIBED_FLOW = "reader.prescribed_flow"
+READER_REGION_FIELDS = "reader.region_fields"
 LOG_CENTRAL_COURANT = "log.central_courant"
 INITIAL_FIELD_BOUND = "initial_field.bound"
 LOG_UNRECOGNISED = "log.unrecognised"
 #: TRD VER-32 (T-CFL-FIRST): registered after wave 0, as its node was added after it (30 Nov 2026).
 CFL_FIRST_OWN = "cfl.first_own"
+#: TRD VER-34 (T-DICT-BRACED): registered after 1.0.1, so tagged "1.1.0".
+CASE_BRACED_VALUES = "case.braced_values"
+#: TRD VER-35 (T-LINEAR-LAST): a linear one-equation steady solve read at its last corrector.
+LINEAR_LAST = "residual.linear_last"
+#: TRD VER-36 (T-ITER-MARKER): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+LOG_STEP_MARKER = "log.step_marker"
+#: TRD APL-17 (T-FA-MESH): added after 1.0.0, so it ships behind the flag in 1.1.0.
+FA_MESH = "mesh.finite_area"
+READER_NOACCEPT = "reader.noaccept"
+#: TRD VER-41 (T-NEIGHBOUR-PAD): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+NEIGHBOUR_PADDING = "mesh.neighbour_padding"
+#: TRD VER-37 (T-REGION-LAMINAR): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+READER_REGION_WRITTEN = "reader.region_written"
+#: TRD VER-45 (T-REGION-SOLID): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+READER_REGION_SOLID = "reader.region_solid"
+#: TRD VER-39 (T-SAY-WHY): added after 1.0.0, so tagged "1.1.0".
+SAY_WHY = "say.why"
+#: TRD VER-40 (T-STOP-REASON): added after 1.0.0, so it ships behind the flag in 1.1.0.
+STOP_REASON = "run.stop_reason"
+#: TRD SPEC-14 (T-REF-QOI): added after 1.0.0, so tagged "1.1.0".
+SPEC_QOI = "spec.qoi"
+#: TRD CONV-15 (T-SETTLED): the convergence block's settling criteria, each its own switch so each
+#: is measured and promoted alone (T-SETTLED-MEASURE); added after 1.0.0, so tagged "1.1.0".
+SETTLED_MSER = "settled.mser"
+SETTLED_WINDOW_CHANGE = "settled.window_change"
+SETTLED_UNCERTAINTY = "settled.uncertainty"
+SETTLED_ITERATIVE_ERROR = "settled.iterative_error"
+#: TRD FLD-8 (T-YPLUS): y+ per wall patch from the written fields, by the patch's own wall
+#: treatment (`courant.verification.yplus`); added after 1.0.0, so tagged "1.1.0".
+YPLUS_TREATMENT = "nearwall.yplus.treatment"
+#: TRD REP-9 (T-CRED-REPORT): the credibility-shaped report section.
+REPORT_CREDIBILITY = "report.credibility"
+#: TRD VER-43 (T-MOMENTUM-EXPLICIT): added after 1.0.0, so tagged "1.1.0".
+READER_EXPLICIT_MOMENTUM = "reader.explicit_momentum"
+#: TRD VER-44 (T-CHT-COUPLED): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+REGIONS_COUPLED = "log.regions.coupled"
+#: TRD VER-46 (T-SOLVES-LIBRARY): added after 1.0.0, so each tagged "1.1.0" in `NEXT`.
+READER_LIBRARY_FIELDS = "reader.library_fields"
+LOG_SCOPED_NAMES = "log.scoped_names"
+#: TRD VER-42 (T-LAMINAR-SCOPE): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+LAMINAR_COMPRESSIBLE = "physics.laminar_unstable.compressible"
+#: TRD VER-47 (T-REGIME-INPUTS): added after 1.0.0, so tagged "1.1.0" in `NEXT`.
+LAMINAR_REGIME_INPUTS = "physics.laminar_unstable.regime_inputs"
+#: TRD VER-42 as amended 18 Dec 2026 (T-LAMINAR-RM45): added after 1.0.0, so tagged "1.1.0".
+LAMINAR_INFLOW = "physics.laminar_unstable.inflow"
+#: TRD APL-17 as amended 18 Dec 2026 (T-FA-EQUATIONS): added after 1.0.0, so tagged "1.1.0".
+FA_EQUATIONS = "fa.equations"
 
 #: Whether VER-18's flux balance from `phi` (`MASS_FLUX_PHI`) is promoted with 0.6.0's other names
 #: at 0.7.0: on RM-37's result (pre-registered 3 Nov 2026, every hypothesis supported)
@@ -424,12 +486,12 @@ PROMOTED: dict[str, str] = {
     # given. A behaviour of the drafter and of conformance: under the default nothing is drafted
     # and a fingerprint item is not checked (VER-5.9), never passed.
     SPEC_FINGERPRINT: "0.8.0",
-    # 1.0.0 (TRD GATE-17; docs/specs/release-1.0.0.md R-GATE-1, S's decisions of 27 Nov 2026,
+    # 1.0.0 (TRD GATE-17; the 1.0.0 release spec R-GATE-1, S's decisions of 27 Nov 2026,
     # and of 30 Nov and 1 Dec 2026 on what stays): D5's gate is the default. 14 names leave
     # `NEXT`; every flip of the default against 0.8.0's is counted on the committed corpora and
     # named in the 1.0.0 notes (CERT-11 B4). `--checks 0.8.0` gives 0.8.0's default: each name
     # below is off under it, as it was behind the flag in 0.8.0.
-    # TRD APL-3, APL-4 (T-APPLIES-1; docs/specs/spec-applicability.md D3, D4, D6, D10), with
+    # TRD APL-3, APL-4 (T-APPLIES-1; the applicability spec D3, D4, D6, D10), with
     # APL-4's zone 2 rule (D5, VER-5.19, T-APL-ZONE2): every finding and verification result is
     # asked whether it may decide this run (`courant.verify.policy.deciding`, the one
     # definition, over `courant.verify.applicability`'s `applies` for each registry entry of
@@ -477,15 +539,113 @@ PROMOTED: dict[str, str] = {
     SOLVERS_BY_PAIR: "1.0.0",
     # TRD ADP-12 (T-VER-TEXT): user text names the OpenFOAM version read.
     TEXT_VERSION_READ: "1.0.0",
+    # 1.1.0 (TRD GATE-26 as amended 17 Dec 2026, T-UNSEEN-PROMOTE; S's rules of 18 Dec 2026):
+    # each reader whose RRD RM-45 fault set was met with 0 accepts under `--checks next` on
+    # the promotion tree (`courant/` 262bcb8e; parts A and A2 decided against RRD RM-45's
+    # promotion record), and each name no set is asked of because it cannot accept (the A2
+    # list's `no_set`). Every flip of the default these make is counted on the Courant Test
+    # (31), Courant-10K (1,827), RM-36 (264 wrong) and the hold (40) before the promotion (the
+    # 1.1.0 set of `scripts/version_rejudge.py`, recorded with T-UNSEEN-PROMOTE). Each is off
+    # under `--checks 0.8.0`.
+    # TRD VER-44 (T-CHT-COUPLED; research/notes/unseen-nonaccept-2026-12-16/SOLVER-GAPS.md): on a
+    # multi-region log read by region (`log.regions`), the one energy line v2406 prints for the
+    # coupled solve of every region's energy matrix (`Solving energy coupled regions`) is stored as
+    # `<field>@(coupled regions)` (`LogParser(coupled=True)`), judged and read as the run's energy
+    # residual, at the smallest relaxation factor and strictest residualControl tolerance any
+    # region gives it (`convergence._coupled_keys`). It can turn insufficient (VER-5.17) into
+    # accept, so it is promoted only after a coupled-CHT fault set gives 0 accepts (GATE-26). Off,
+    # the line is stored nowhere, as before.
+    REGIONS_COUPLED: "1.1.0",
+    # TRD VER-35 (T-LINEAR-LAST): a steady run of a solver that solves one linear scalar equation
+    # per step (laplacianFoam, generated from v2406's sources), relTol 0, no source declared, is
+    # read at each step's last corrector (`convergence.reads_last_corrector`). It can turn a
+    # reject into an accept on a kind no wrong-run corpus holds, so it is promoted only after its
+    # own fault set (GATE-26).
+    LINEAR_LAST: "1.1.0",
+    # TRD VER-36 (T-ITER-MARKER): the log of a solver whose own loop prints its step as a word
+    # other than `Time =` (electrostaticFoam's `Iteration =`, the solid-displacement solvers'
+    # `Iteration:`, shallowWaterFoam's ` Time =` behind one blank; `solvers.V2406_STEP_MARKER`),
+    # named by its Exec line, is read with that marker: by the parser (`LogParser(step_marker=)`),
+    # by VER-3a's end (`exitcode.ends_in_end`) and by the log's ranking (`tail._rank_head`); the
+    # one reading is `courant.events.time_markers.log_step_marker`. Off, such a log has no step
+    # numbered and is VER-5.15's. It can turn insufficient into accept, so it waits on GATE-26.
+    LOG_STEP_MARKER: "1.1.0",
+    # TRD VER-46 (T-SOLVES-LIBRARY; research/notes/unseen-nonaccept-2026-12-16/SOLVER-GAPS.md,
+    # "scan"): the fields a v2406 solver's own objects solve outside its include closure (a
+    # `$(LIB_SRC)` header such as `rhoEqn.H`, the other sources its `Make/files` compiles, the
+    # library classes its `<object>.solve...()` calls reach) are its own
+    # (`solvers.library_fields`, generated from the pinned image:
+    # tests/fixtures/solvers/v2406-library.json), so they are placed in the flow and its
+    # pressure, velocity and energy are owed from them (`solvers.solved_fields(checks=)`). A field
+    # only a case-selected fvOption, faOption, packing model, function object or run-time-selected
+    # model (PDRFoam's XiModel `transport`, its `Xi`) solves is never one. `complete` and
+    # `open_by` do not move, and a solver whose reach left a call not followed stays open. It can turn insufficient into accept, so it is
+    # promoted only after fault sets give 0 accepts (GATE-26). Off, every answer is
+    # v2406-solvers/2's.
+    READER_LIBRARY_FIELDS: "1.1.0",
+    # TRD VER-46: the log reader reads a residual line's field as `[\w.:]+`
+    # (`parser.SCOPED_FIELD_NAME`, `LogParser(scoped=True)`), so a scoped name a library prints
+    # (MPPIC's `kinematicCloud:alpha`) is read and judged as an unplaced name: never the flow's,
+    # never set aside. The packing model's `<cloud>:alpha` is a volume fraction
+    # (`parser.is_volume_fraction`, the one predicate `alpha.<phase>` is read by), so like a
+    # phase's it is held to no flow bar or slope fit (the review of T-SOLVES-LIBRARY, major 2:
+    # held to the flat 1e-3 bar it raised `physics.laminar_unstable` on a laminar MPPIC run);
+    # a NaN in it is a divergence as in any field. Off, such a line is dropped, as before.
+    LOG_SCOPED_NAMES: "1.1.0",
+    # TRD VER-30 as amended (T-READER-SPLIT): the prescribed-flow path, promoted alone
+    # after its GATE-26 fault set (RM-45 part A2's frozen_flow_a2, met on the promotion
+    # tree, after part A's frozen_flow set had an accept; T-FROZEN-FLOW-MOTION). Its alias
+    # `reader.rm40_gaps` and its other part stay in `NEXT`.
+    READER_PRESCRIBED_FLOW: "1.1.0",
+    # TRD VER-38 (T-READER-NOACCEPT; PLAN 16 Dec 2026, fix 8, S's decisions of 16 Dec 2026):
+    # three reader corrections, none of which can turn a verdict into accept. (a) A JANAF gas's
+    # Cp read at each over-constrained patch's own fixed T for `bc.overconstrained`'s Mach test
+    # (`applicability._supersonic`, `_foam_reader.janaf_gas`, `regime.janaf_cp`); (b) a
+    # `[stack trace]` printed directly after OpenFOAM's "Duplicate entry ... in runtime table"
+    # warning is no crash (`LogParser(duplicate_entry=True)`); (c) on a case whose `ddtSchemes`
+    # is read whole with `default localEuler`, `cfl.*` neither decides nor caps
+    # (`checkers.local_euler_courant`). Where one of them sets aside what would have rejected or
+    # capped the run, a provisional accept is `insufficient`, VER-5.17, naming it
+    # (`policy.apply_noaccept`). A behaviour: off, nothing of it is read.
+    READER_NOACCEPT: "1.1.0",
+    # TRD VER-39 (T-SAY-WHY; PLAN 16 Dec 2026, fix 9, S's decision 3 of the same day): the
+    # sentences of VER-5.1, 5.3/5.4, 5.5 and 5.16 name the fact behind them where the case holds
+    # it (`pipeline._say_why`): how far a truncated log got against its endTime, a
+    # `SolverPerformance 0` debug switch, a solver that solves no field equation of its own, the
+    # application whose log was not judged, a residualControl not met when the run reached its
+    # endTime. Words only: no verdict, rule or exit code moves. Off, nothing of it is read.
+    SAY_WHY: "1.1.0",
+    # TRD APL-17 as amended 18 Dec 2026 (T-FA-EQUATIONS; RRD RM-45 part A accepted two
+    # surfactantFoam faults judged on divergence and crash alone): a run of a solver that solves
+    # only on the finite-area mesh (`solvers.solves_on_area_only`, the log's Exec line) is judged
+    # on its own equations. (a) `system/finite-area/faSolution`'s solver entries are read with
+    # fvSolution's (`_foam_reader._solver_entries`) into `CaseConfig.linear_solvers`, so
+    # `solver.loose_tolerance` judges them by its own bar. (b) Unless faSchemes declares the
+    # march steady (`checkers.declares_steady`, which answers from faSchemes for such a run), the
+    # area Courant number computed from the case (`courant.case.area_courant`: CourantNo.H's
+    # number on the area faces, from the edge flux the solver builds, times controlDict's
+    # deltaT) is given to `cfl.max` alone, beside any series the log printed, against the
+    # stability limit whatever adjustTimeStep and maxCo say (`CheckContext.computed_courant`,
+    # `checkers.area_fixed_step`; not set on the events, so no other reader of a Courant number
+    # sees it); a transient run whose number can be neither read nor
+    # computed owes it in the reading check (`reading.check_reading`, item (d)): insufficient,
+    # VER-5.17, "the time step was not judged". It only adds `solver.loose_tolerance`,
+    # `cfl.max`, a reading item or a dictionary said unreadable, so it can turn accept into
+    # insufficient or reject and never the reverse (`tests/unit/test_fa_equations_lowers.py`);
+    # it is promoted with T-UNSEEN-PROMOTE. Off, nothing of it is read.
+    FA_EQUATIONS: "1.1.0",
 }
 
 #: {name: the minor release it ships in behind `--checks next`}. At 1.0.0 it holds the six
 #: names GATE-17 keeps behind the flag until each is measured, each tagged "1.0.0". A name added
 #: after 1.0.0 ships behind the flag in 1.1.0, tagged "1.1.0", and is on by default from the
-#: minor after it.
+#: minor after it. At 1.1.0 the seven names tagged "1.0.0" that met no GATE-26 fault set are
+#: held and re-tagged "1.1.0", each with its reason in TRD GATE-13 (as `cfl.steady` was re-tagged
+#: "0.7.0"; the orchestrator's decision of 19 Dec 2026 under S's delegation).
 NEXT: dict[str, str] = {
     # Held behind the flag at 1.0.0 (TRD GATE-17; S, 27 Nov and 1 Dec 2026), each tagged "1.0.0",
-    # the release it ships in behind the flag, and promoted once measured.
+    # the release it ships in behind the flag, and promoted once measured. Held again at 1.1.0,
+    # re-tagged "1.1.0" (TRD GATE-13, 19 Dec 2026): none met a GATE-26 fault set.
     # TRD APL-13, design D11 (T-BASELINE-1): `courant spec init` drafts the reference's numerics
     # as SPEC-12 bounds that say "no looser than the reference" (`courant.spec.baseline`): each
     # solved field's linear-solver `tolerance` and `relTol`, `residualControl` and relaxation
@@ -499,21 +659,30 @@ NEXT: dict[str, str] = {
     # it has a reference. A behaviour of the drafter and of conformance: under the default
     # nothing is drafted and a baseline item is not checked (VER-5.9), never passed. Behind the
     # flag in 0.8.0 (merged after RM-40's freeze) and in 1.0.0 until RRD RM-41 measures it;
-    # re-tagged "1.0.0" by the minor-bump rule.
-    SPEC_BASELINE: "1.0.0",
+    # re-tagged "1.0.0" by the minor-bump rule, and "1.1.0" at 1.1.0: RM-41 has no data.
+    SPEC_BASELINE: "1.1.0",
     # TRD VER-30, part 1 (T-GATE-READERS-1): the reader gaps of RRD RM-40's arm A. A reading fix
     # can turn `insufficient` into accept, and D5 names no flip to accept, so it is measured
     # (P-REGION-FIELDS) before it is promoted.
-    READER_RM40_GAPS: "1.0.0",
+    # Since T-READER-SPLIT (VER-30 as amended 16 Dec 2026) an alias of its two parts below
+    # (`PARTS`): on, it turns both on. Its own behaviour is cavitatingFoam's `phi Courant Number`
+    # line (`pipeline.parser_for`, `reading._COURANT_PRINTED_RM40`), which neither part holds.
+    READER_RM40_GAPS: "1.1.0",
+    # TRD VER-30 as amended (T-READER-SPLIT): the prescribed-flow path and the region-field
+    # reader, each promoted alone after its own GATE-26 fault set. Tagged "1.0.0", the release
+    # their behaviour shipped in behind the flag under `reader.rm40_gaps`: a rename does not
+    # restart GATE-13's one-minor clock. Re-tagged "1.1.0" at 1.1.0: its set, `cht_regions_a2`,
+    # had 4 of 5 accepted under next (RRD RM-45 part A2).
+    READER_REGION_FIELDS: "1.1.0",
     # TRD VER-30, part 2 (T-GATE-READERS-2): rhoCentralFoam's Courant line, a log's sections;
     # measured (P-LOG-SECTIONS) before it is promoted, as part 1.
-    LOG_CENTRAL_COURANT: "1.0.0",
+    LOG_CENTRAL_COURANT: "1.1.0",
     # TRD VER-31 (T-GATE-INITFIELD): the starting field of an adaptive run held to the case's
     # own inlet and freestream speeds. A new check that can lower a verdict.
-    INITIAL_FIELD_BOUND: "1.0.0",
+    INITIAL_FIELD_BOUND: "1.1.0",
     # TRD ADP-3's bar, GATE-4 (T-VER-UNRECOGNISED): the recognised-fraction bar
     # (`unrecognised_log`). A new check that can lower a verdict.
-    LOG_UNRECOGNISED: "1.0.0",
+    LOG_UNRECOGNISED: "1.1.0",
     # TRD VER-32 (T-CFL-FIRST): `cfl.absurd_at_start` reads the judged solver's own first Courant
     # number, the first one of the judged section's series (`courant.cli.tail.solver_section`,
     # the one rule), whatever another application or a child process printed before it; a log
@@ -521,8 +690,156 @@ NEXT: dict[str, str] = {
     # A behaviour of the checker (`courant.diagnosis.checkers.CourantChecker`). Held at 1.0.0
     # (S, 1 Dec 2026): it rejects a healthy startup spike after a Courant-less first step
     # (T-CFL-FIRST-2 follows).
-    CFL_FIRST_OWN: "1.0.0",
+    CFL_FIRST_OWN: "1.1.0",
+    # Added after 1.0.0, so each ships behind the flag in 1.1.0, tagged "1.1.0".
+    # TRD VER-34 (T-DICT-BRACED): a dictionary value holding one braced block
+    # (`multivariateSelection { ... }` in `divSchemes`) is read whole where foamlib fails, when
+    # the scan (`courant.case.dictscan`) and a re-parse agree entry for entry
+    # (`courant.case._foam_reader._braced_read`); a multi-variable scheme is bounded only if
+    # every scheme in it is (`courant.case.schemes`). A reading fix can turn `insufficient`
+    # (VER-5.21) into accept on a kind no wrong-run corpus holds: held until GATE-26's fault set
+    # gives 0 accepts (T-UNSEEN-FAULTS).
+    CASE_BRACED_VALUES: "1.1.0",
+    # Added after 1.0.0, each tagged "1.1.0".
+    # TRD APL-17 (T-FA-MESH): `mesh.aspect_ratio`, `mesh.non_orthogonality` and `mesh.skewness`
+    # neither decide nor cap when the solver the log's Exec line names solves only on the
+    # finite-area mesh (`solvers.solves_on_area_only`). It can turn insufficient into accept, so
+    # it stays behind the flag until GATE-26's finite-area fault set gives 0 accepts.
+    FA_MESH: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0", the minor it ships in behind the flag.
+    # TRD VER-41 (T-NEIGHBOUR-PAD): a `neighbour` list as long as `owner`, its boundary faces
+    # padded with -1 as older writers wrote it, is read as v2406's `polyMesh::initMesh` reads it:
+    # cut at its first -1, a negative label left refused (`polymesh.init_mesh_neighbour`, asked
+    # by `polymesh.read_neighbour`, the one reader of `neighbour`). It can turn insufficient into
+    # accept (sphereTransport's carrier mesh reads checkMesh's aspect ratio of 1.64, not
+    # 3.14e100), so it is promoted only after a fault set shows 0 accepts (GATE-26).
+    NEIGHBOUR_PADDING: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0".
+    # TRD VER-37 (T-REGION-LAMINAR; PLAN 16 Dec 2026, fixes 6 and 7, S's decisions of 16 Dec
+    # 2026): where `reader.region_fields` reads the regions' fields, (a) a region whose own
+    # turbulence dictionary is read whole as laminar (`fingerprint.region_is_laminar`) is not
+    # held for `k`, `epsilon` or `omega` "(not written)": v2406's laminar models register none
+    # of them; (b) an unreconstructed run's region files are read from every rank
+    # (`_fluid_reader._read_rank_regions`), and any rank not read stays named; (c) an open
+    # region's heat-flow balance (VER-22 (c)) is read on those ranks too
+    # (`_flow_heat.read_rank_openings`), so the run is judged on the balance its serial run is
+    # judged on (the review of T-REGION-LAMINAR, major 1). It can turn
+    # insufficient into accept, so it stays behind the flag until GATE-26's region fault set
+    # gives 0 accepts. Off, the regions are read as VER-30 reads them.
+    READER_REGION_WRITTEN: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0".
+    # TRD VER-45 (T-REGION-SOLID; research/notes/unseen-nonaccept-2026-12-16/SOLVER-GAPS.md,
+    # 2DImplicitCyclic FIX B; S asked for the laptop fixes on 17 Dec 2026): where the regions'
+    # fields are read (`reader.region_fields`, and every rank under `reader.region_written`), a
+    # region `constant/regionProperties` (read whole) lists under `solid` and the log names with
+    # "*** Reading solid mesh thermophysical properties for region <name>"
+    # (`_fluid_reader.solid_regions`) is not held for `k`, `epsilon` or `omega` "(not written)":
+    # a solid builds no turbulence model (createSolidFields.H). `T` and every file that does not
+    # parse stay owed. It can turn insufficient into accept, so it stays behind the flag until
+    # GATE-26's region fault set gives 0 accepts. Off, nothing of it is read.
+    READER_REGION_SOLID: "1.1.0",
+    # TRD VER-40 (T-STOP-REASON): every verdict names the end condition that stopped the run and
+    # whether the case's own declared stopping criteria were met (`courant.spec.stop_reason`,
+    # one reading, one sentence); a provisional accept stopped by the clock, the launcher or a
+    # signal, or ended away from its endTime with a declared criterion not met and no other
+    # cause, is `insufficient`, VER-5.17 (`policy.apply_stop`); with a specification, its
+    # endTime not reached by a run stopped from outside, or ended on a runTimeControl the log
+    # does not show met, is a nonconformance (`AsRun._end_time`). It can lower a verdict and
+    # names a fact on every verdict, so it waits for its measurement.
+    STOP_REASON: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0".
+    # TRD SPEC-14 (T-REF-QOI): a specification's quantities of interest (`qoi`) read from
+    # `postProcessing/` and compared with their declared references, V&V 20's arithmetic
+    # (`courant.spec.qoi`). A miss rejects (VER-5.7) only on the basis validity+conformance; a
+    # quantity not read, or a miss in a specification not locked, is VER-5.9. Off, each is listed
+    # not compared, never passed. No committed specification has a `qoi` block, so no committed
+    # document changes. Measured before promotion (T-REF-QOI-MEASURE).
+    SPEC_QOI: "1.1.0",
+    # Added after 1.0.0, each tagged "1.1.0", the minor it ships in behind the flag.
+    # TRD CONV-15 (T-SETTLED): a steady run's monitored answer, or a declared time average, not
+    # shown settled holds a provisional accept as `insufficient`, VER-5.17, naming the criterion
+    # (`courant.converge.settled`, `policy.apply_settled`); never a reject, never an accept.
+    # Each criterion reads the convergence block's own finding (one fact, one implementation):
+    # MSER-5's initial transient past the series' half (`CONV.MONOTONE_DRIFT`); the trailing
+    # window's change (`CONV.NOT_CONVERGED`, `CONV.ANSWER_MOVED`, `CONV.DIVERGED`); the
+    # autocorrelation tests (`CONV.UNSTEADY_STEADY`, `CONV.ITERATION_OSCILLATION`,
+    # `CONV.NOT_STATIONARY`, `CONV.CI_TOO_WIDE`); and an Eca-Hoekstra iterative-error estimate
+    # above the monitor's own tolerance (`settled.iterative_error`). VER-5.4b refuted once on
+    # healthy tutorials (CERT-4), so each waits on its own measurement.
+    SETTLED_MSER: "1.1.0",
+    SETTLED_WINDOW_CHANGE: "1.1.0",
+    SETTLED_UNCERTAINTY: "1.1.0",
+    SETTLED_ITERATIVE_ERROR: "1.1.0",
+    # TRD FLD-8 (T-YPLUS): `nearwall.yplus` computed per wall patch from the written fields
+    # (wall distance from the mesh, k or nuEff and the wall-normal velocity gradient), held to
+    # the run's own yPlus output when it wrote one and to the band its `nut` type's v2406 source
+    # documents (`yplus.TREATMENTS`, uncalibrated until T-YPLUS-CAL); a specification's y+ target
+    # or named wall treatment is conformance. A rule of practice with no measurement: it caps a
+    # provisional accept in zone 2 only (VER-5.19), never rejects. Off, the check skips as before.
+    YPLUS_TREATMENT: "1.1.0",
+    # TRD REP-9 (T-CRED-REPORT): a verdict carries `credibility`, the mapping of its evidence
+    # onto NASA-STD-7009B, ASME V&V 20 and V&V 40, EASA CM-S-014 (draft) B.4 and Sandia PCMM
+    # (`courant.verify.credibility`), with a placard when the case lies outside the measured
+    # envelope. A report section read from the verdict's own coverage: it moves no verdict,
+    # and it adds a field to every verdict document, so it ships behind the flag.
+    REPORT_CREDIBILITY: "1.1.0",
+    # TRD VER-43 (T-MOMENTUM-EXPLICIT): the reading check (APL-7) asks no velocity residual of a
+    # v2406 solver whose own sources update the velocity under `<control>.momentumPredictor()`
+    # without solving any matrix of it (`solvers.momentum_unsolved`, generated from the pinned
+    # image: exactly PDRFoam, UEqn.H:17). Its pressure, energy, time loop and Courant number stay
+    # owed. It can turn insufficient into accept, so it is promoted only after a PDRFoam fault set
+    # gives 0 accepts (GATE-26). Off, the velocity is asked as before.
+    READER_EXPLICIT_MOMENTUM: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0".
+    # TRD VER-42 as amended 17 Dec 2026 (T-LAMINAR-SCOPE): VER-5b's Reynolds reading
+    # (`courant.case.reynolds.reynolds_number`) also reads an upper bound on a single-phase
+    # compressible, combustion or heat-transfer run, its viscosity and density from the thermo the
+    # solver read (`reynolds.thermo_law`): the least mu over the case's temperatures over the
+    # greatest density. Below the flow's laminar bound the run is spared as an incompressible one
+    # is (`LaminarReading.spared`), so `physics.laminar_unstable` neither rejects nor caps.
+    # Anything unread gives no number and keeps the cap. It can turn reject or insufficient into
+    # accept, so it is promoted only after a laminar-on-turbulent fault set on transient
+    # compressible, combustion and heat-transfer tutorials gives 0 accepts (GATE-26). Off, a run
+    # with an equation of state gives no Reynolds number, as before.
+    LAMINAR_COMPRESSIBLE: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0".
+    # TRD VER-47 (T-REGIME-INPUTS; research/notes/unseen-nonaccept-2026-12-16/
+    # REGIME-DUCT-BUOYANT.md): VER-5b's Reynolds reading and its buoyancy-alone reading
+    # (`courant.case.reynolds.reynolds_number`, `buoyancy_alone`) give no number where something
+    # other than the case's declared boundary conditions may drive or feed the flow: a buoyant
+    # wall whose start p_rgh is not fixedFluxPressure, a `phi`, `<field>_0` or `ddt0(<field>)` in
+    # the start time of a root the solver read, `libs` or a function object outside v2406's
+    # read-only allowlist in system/controlDict, a "Re-reading object" line, a porosity model
+    # (`reynolds._fed`, `_wall_pressure_holds_flux`). It only takes numbers away, so it can turn
+    # accept into reject or insufficient and never the reverse; it is promoted with the readers
+    # it guards (GATE-26). Off, the readers read as before.
+    LAMINAR_REGIME_INPUTS: "1.1.0",
+    # Added after 1.0.0, so tagged "1.1.0".
+    # TRD VER-42 as amended 18 Dec 2026 (T-LAMINAR-RM45; RM-45 part A): on a time-marching run
+    # whose log says the solver built no turbulence model (`Run.selected_type` "laminar", no
+    # `Selecting RAS|LES` line), a velocity inflow that injects turbulence every time step, as
+    # the solver read it at the start (`courant.case.reynolds.turbulent_inflow`: v2406's
+    # `turbulentInlet` with a nonzero fluctuationScale and referenceField, or a synthetic-eddy
+    # inlet, `turbulentDFSEMInlet` or `turbulentDigitalFilterInlet`), raises
+    # `physics.laminar_unstable` at INFO whatever the residuals do (`LaminarReading.inflow`), and
+    # holds a provisional accept as insufficient (VER-5.17, `LaminarReading.held`) in every zone:
+    # the case feeds the run turbulence a laminar model represents only on a mesh that resolves
+    # it directly or a flow slow enough for it to decay, and neither is read, so it never
+    # rejects on it (the review of 1ac5177c). Read in the roots the solver read, a parallel
+    # run's ranks too. It only adds an INFO finding and a hold, so it can turn accept into
+    # insufficient and never the reverse; it is promoted with the readers it guards (GATE-26).
+    # Off, nothing of it is read.
+    LAMINAR_INFLOW: "1.1.0",
 }
+
+#: {alias: its parts} (TRD VER-30 as amended, T-READER-SPLIT): a part still in `NEXT` is on
+#: exactly when its alias is, so promoting the alias turns every part on, and a caller that turns
+#: the alias off (a patch of `enabled`, `scripts/corpus10k.py --without`) turns every part off; a
+#: part moved to `PROMOTED` is on by itself, so each part is promoted alone.
+PARTS: dict[str, tuple[str, ...]] = {
+    READER_RM40_GAPS: (READER_PRESCRIBED_FLOW, READER_REGION_FIELDS),
+}
+_ALIAS_OF = {part: alias for alias, parts in PARTS.items() for part in parts}
 
 if not PROMOTE_MASS_FLUX_PHI:                  # RM-37 refuted: VER-18 stays behind the flag
     NEXT[MASS_FLUX_PHI] = "0.7.0"
@@ -536,9 +853,13 @@ def _release(tag: str) -> tuple[int, ...]:
 def enabled(name: str, mode: str = "default") -> bool:
     """Whether a finding enters the verdict, or a behaviour runs, under this mode: under `next`
     everything; by default what is not in `NEXT`; under `0.8.0` (GATE-17) what 0.8.0's default
-    ran, so neither a name in `NEXT` nor one promoted after 0.8.0 (its `PROMOTED` tag)."""
+    ran, so neither a name in `NEXT` nor one promoted after 0.8.0 (its `PROMOTED` tag). A part
+    (`PARTS`) still in `NEXT` is on exactly when its alias is, asked through this module's
+    `enabled`, so a caller's patch of it holds for the part too."""
     if mode not in MODES:
         raise ValueError(f"--checks is one of {', '.join(MODES)}, not {mode!r}")
+    if name in _ALIAS_OF and name in NEXT:
+        return enabled(_ALIAS_OF[name], mode)
     if mode == "next":
         return True
     if name in NEXT:

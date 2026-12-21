@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:courant:spec:1",
   "title": "courant.spec/1",
-  "description": "A task specification: the values a task asked for and where each lives in an OpenFOAM case (TRD SPEC-1, SPEC-10, SPEC-12, APL-11). Every value-bearing field carries its unit in x-unit, or the word dimensionless. Item names are unique within a specification, which JSON Schema cannot state; the reader (courant.spec.load_spec) checks it.",
+  "description": "A task specification: the values a task asked for and where each lives in an OpenFOAM case (TRD SPEC-1, SPEC-10, SPEC-12, SPEC-14, APL-11). Every value-bearing field carries its unit in x-unit, or the word dimensionless. Item names are unique within a specification, which JSON Schema cannot state; the reader (courant.spec.load_spec) checks it.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -43,6 +43,13 @@
     },
     "provenance": {
       "$ref": "#/$defs/provenance"
+    },
+    "qoi": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/qoi"
+      },
+      "description": "SPEC-14: quantities of interest, each read from what the run wrote under postProcessing/ and compared with its declared reference (ASME V&V 20: E = S - D; u_val = sqrt(u_num^2 + u_input^2 + u_D^2); consistent when |E| <= k u_val), under --checks next (spec.qoi). A miss rejects only in a specification locked before the run that matches its lock; a quantity not read is never accepted. Names are unique across items and qoi."
     }
   },
   "$defs": {
@@ -310,6 +317,231 @@
           }
         }
       ]
+    },
+    "qoi": {
+      "description": "SPEC-14: a quantity of interest. Exactly one locator, monitor (with value) or profile (with reference); a tolerance: rel_tol, abs_tol (a band, |E| <= max(abs_tol, rel_tol |D|)), uncertainty (|E| <= k u_val), or both, when both must hold.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "source"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "force",
+            "force_coefficient",
+            "wall_shear",
+            "skin_friction",
+            "profile",
+            "mass_flow"
+          ]
+        },
+        "monitor": {
+          "type": "string",
+          "pattern": "^[^:/]+/[^:]+:.+$",
+          "description": "Locator: a function object's table column, <function>/<file stem>:<column>, as courant.converge.series.discover names it (e.g. forceCoeffs1/coefficient:Cd, outlet/surfaceFieldValue:sum(phi))."
+        },
+        "statistic": {
+          "enum": [
+            "last",
+            "mean"
+          ],
+          "default": "last",
+          "description": "A monitor's last row, or the mean of its last window rows."
+        },
+        "window": {
+          "type": "integer",
+          "minimum": 1,
+          "x-unit": "dimensionless",
+          "description": "Rows, with statistic mean only."
+        },
+        "profile": {
+          "$ref": "#/$defs/qoi_profile"
+        },
+        "scale": {
+          "type": "number",
+          "default": 1.0,
+          "x-unit": "units",
+          "description": "S = scale x the value read (Cf = 2 tau_w / U_inf^2: scale = 2 / U_inf^2); its unit is the quantity's over the value read's."
+        },
+        "value": {
+          "type": "number",
+          "x-unit": "units",
+          "description": "D, the reference value, with a monitor."
+        },
+        "reference": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "x-unit": "units",
+          "description": "D at each coordinate, [[x, value], ...], with a profile."
+        },
+        "rel_tol": {
+          "type": "number",
+          "minimum": 0,
+          "x-unit": "dimensionless"
+        },
+        "abs_tol": {
+          "type": "number",
+          "minimum": 0,
+          "x-unit": "units"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/qoi_uncertainty"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where the reference comes from."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model variant the reference holds for."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "monitor",
+            "value"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "profile"
+                ]
+              },
+              {
+                "required": [
+                  "reference"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "profile",
+            "reference"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "monitor"
+                ]
+              },
+              {
+                "required": [
+                  "value"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "rel_tol"
+          ]
+        },
+        {
+          "required": [
+            "abs_tol"
+          ]
+        },
+        {
+          "required": [
+            "uncertainty"
+          ]
+        }
+      ]
+    },
+    "qoi_profile": {
+      "description": "SPEC-14: a sampled set the run wrote, postProcessing/<function>/<time>/<file> at the log's last time step (a set at another time is not read); x and y are its whitespace columns, counted from 0 (a raw set file has no header).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "function",
+        "file",
+        "x",
+        "y"
+      ],
+      "properties": {
+        "function": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!\\.\\.?$)[^/\\\\]+$"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!\\.\\.?$)[^/\\\\]+$"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "dimensionless",
+          "description": "The coordinate's column."
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "dimensionless",
+          "description": "The value's column."
+        }
+      }
+    },
+    "qoi_uncertainty": {
+      "description": "SPEC-14: ASME V&V 20's validation uncertainty parts, in the quantity's units (after scale), each a standard uncertainty (one standard deviation), and the coverage factor k: the comparison holds when |E| <= k u_val. A part or k not stated is not taken as zero or as 1: with no band, the quantity is then not compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "numerical": {
+          "type": "number",
+          "minimum": 0,
+          "x-unit": "units",
+          "description": "u_num."
+        },
+        "input": {
+          "type": "number",
+          "minimum": 0,
+          "x-unit": "units",
+          "description": "u_input."
+        },
+        "reference": {
+          "type": "number",
+          "minimum": 0,
+          "x-unit": "units",
+          "description": "u_D, the reference data's own uncertainty."
+        },
+        "k": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "x-unit": "dimensionless",
+          "description": "The coverage factor of V&V 20's expanded uncertainty k u_val, the author's to state (k = 2 covers about 95% of a normal comparison error)."
+        }
+      }
     }
   }
 }

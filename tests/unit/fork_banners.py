@@ -2,9 +2,10 @@
 
 The ESI form is the one the committed v2406 runs print (`certification/corpus/`) with its numbers
 changed, the Foundation form the one that fork prints. They lived in `tests/unit/test_forks.py`,
-which judges against TST-15's built tables (`tests/release_tables.py`) and so is not exported;
-here they import nothing but the standard library, so a test that only needs a banner stays in
-the public repository (`devtools/public.py` `classify_tests`).
+which judges against TST-15's tables and was kept out of the export until those tables were
+pinned (T-PUBLIC-TABLE-FIXTURES, 9 Dec 2026); here they import nothing but the standard library,
+so a test that only needs a banner is in the public repository (`devtools/public.py`
+`classify_tests`).
 """
 
 from __future__ import annotations

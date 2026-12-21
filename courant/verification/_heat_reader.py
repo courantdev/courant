@@ -99,6 +99,8 @@ COLUMNS = ("Time", "patch", "min", "max", "integral")
 _TABLE_GLOBS = ("wallHeatFlux*.dat", "wallHeatFlux*.dat.gz")
 #: A case-authored word in a sentence or reason of this reader's: between backticks (`_q`).
 _QUOTED = re.compile(r"`([^`]+)`")
+#: A rank's directory of a run decomposed and not reconstructed (`decomposePar`'s name).
+_RANK = re.compile(r"processor[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -654,7 +656,8 @@ def _judge(case: Path, tables, regions: list[str], multi: bool, last: float,
                     f"its heat balance is not judged (only the heat through its walls was "
                     f"read)"))
                 continue
-            flow = _openings(case, region, opening, boundary_files[region], last)
+            flow = _openings(case, region, opening, boundary_files[region], last,
+                             ranks=flags.enabled(flags.READER_REGION_WRITTEN, checks))
             if isinstance(flow, str):
                 said.append(_say(
                     f"{_named(region)} is open to flow through {names}, and the heat carried "
@@ -811,17 +814,34 @@ def _region_balance(region: str, values: list[tuple[str, float]], last: float,
                    scale_name=through, files=read)
 
 
-def _openings(case: Path, region: str, opening, boundary_files: list[str], last: float):
+def _openings(case: Path, region: str, opening, boundary_files: list[str], last: float, *,
+              ranks: bool = False):
     """VER-22 (c): `_flow_heat.read_openings` on the one mesh `_boundary` read for `region`, or
-    why not (a clause): a decomposed run's mesh is several directories, not read here."""
-    from courant.verification._flow_heat import read_openings
+    why not (a clause). A decomposed run's mesh is several directories: not read, but with
+    `ranks` (`reader.region_written`, TRD VER-37) where each is a rank's,
+    `processor<N>/.../polyMesh` (`_flow_heat.read_rank_openings`, every rank's faces together),
+    so a run whose region files are read on its ranks is judged on the same balance as its
+    reconstructed run is (the review of T-REGION-LAMINAR, major 1)."""
+    from courant.verification import _flow_heat
 
-    if len(boundary_files) != 1:
-        return (f"its mesh is read on {len(boundary_files)} ranks "
+    n = len(boundary_files)
+    on_ranks = (f"its mesh is read on {n} rank{'' if n == 1 else 's'} "
+                f"({_listed(_q(f) for f in boundary_files)})")
+    roots = [f.split("/", 1)[0] for f in boundary_files]
+    if ranks and roots and all(_RANK.fullmatch(r) for r in roots) and \
+            len(set(roots)) == len(roots):
+        flow = _flow_heat.read_rank_openings(
+            case, region, [p.name for p in opening],
+            [(case / r, (case / f).parent) for r, f in zip(roots, boundary_files, strict=True)],
+            last, _region_dir(region), _q)
+        return f"{on_ranks}, and {flow}" if isinstance(flow, str) else flow
+    if n != 1:
+        return (f"its mesh is read on {n} ranks "
                 f"({_listed(_q(f) for f in boundary_files)}), and only a mesh in one directory "
                 f"is read for it")
     mesh_dir = (case / boundary_files[0]).parent
-    return read_openings(case, region, opening, mesh_dir, last, _region_dir(region), _q)
+    return _flow_heat.read_openings(case, region, opening, mesh_dir, last, _region_dir(region),
+                                    _q)
 
 
 def _both_ways(b: Balance, spans: list[tuple[str, tuple[float, float]]], face: float,

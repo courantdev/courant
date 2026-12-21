@@ -39,7 +39,8 @@ from courant.verify.pack import MANIFEST, REPORT, SPEC, VERDICT
 #: How the report was made. Fixed packaged text: it names no number.
 METHOD = (
     ("Courant read the evidence named on the cover and nothing else: no run, no solver, no "
-     "network and no language model. Before writing anything it checked the evidence by its own "
+     "language model, and no network connection of its own (usage counts, which carry no file, "
+     "path or value, may be sent after any command: docs/NETWORK.md). Before writing anything it checked the evidence by its own "
      "check, which the next paragraph states for this evidence. Evidence that fails is refused, "
      "and no report is written."),
     ("Each run's section shows its verdict as the evidence states it: the verdict, its basis, the "
@@ -430,8 +431,9 @@ def render_html(ev: Evidence) -> str:
     out.append(f"<footer>Written by courant {escape(__version__)} from the evidence's bytes "
                "alone. Every number above is in the evidence, apart from the SHA-256 digests "
                "computed over it, the writer's version and the interval percentages of the "
-               "evidence's error rates. Courant is read-only: it did not edit the evidence, run "
-               "a solver or open a network connection.</footer>")
+               "evidence's error rates. Courant is read-only on the evidence: it did not edit it, "
+               "run a solver or open a network connection of its own (usage counts may be sent "
+               "after any command: docs/NETWORK.md).</footer>")
     out += ["</body>", "</html>", ""]
     return "\n".join(out)
 

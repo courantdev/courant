@@ -38,11 +38,16 @@ class SpecTask(Task):
     spec: dict
 
 
+def spec_text(task: SpecTask) -> str:
+    """The locked specification as judge/2 gives it: sorted JSON, indent 1. The one string
+    judge/2's prompt and RM-44's case file are made of."""
+    return json.dumps(task.spec, sort_keys=True, indent=1)
+
+
 def render_prompt_2(task: SpecTask) -> str:
     """judge/2: judge/1's prompt for ``task``, byte for byte (its log middle-truncated at
     60,000 characters), then the specification and the question (``SPEC_PROMPT``)."""
-    return render_prompt(task) + SPEC_PROMPT.format(
-        spec=json.dumps(task.spec, sort_keys=True, indent=1))
+    return render_prompt(task) + SPEC_PROMPT.format(spec=spec_text(task))
 
 
 def spec_judge_request(task: SpecTask) -> dict:

@@ -195,14 +195,24 @@ def test_server_starts_from_printed_command(tmp_path):
     out = _print("--client", "claude-code", "--root", str(tmp_path))
     entry = next(json.loads(b)["mcpServers"]["courant"] for _, b in _of(out, "Claude Code")
                  if b.startswith("{"))
-    env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(ROOT), "HOME": os.environ.get("HOME", "")}
+    # Usage off (TRD USE-4): `courant mcp` records on exit, and this HOME is the real one.
+    env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(ROOT), "HOME": os.environ.get("HOME", ""),
+           "COURANT_TELEMETRY": "0"}
     params = StdioServerParameters(command=entry["command"], args=entry["args"], env=env,
                                    cwd=str(tmp_path))
 
+    # The server's stderr goes to a file of this test's. `stdio_client`'s default `errlog` is the
+    # `sys.stderr` of the moment `mcp.client.stdio` was first imported: when an earlier test's
+    # in-process `courant doctor` or `mcp` imported it under capsys or CliRunner, that is a
+    # capture stream with no `fileno`, and the child could not be started (order-dependent).
+    server_err = tmp_path / "server.stderr"
+
     async def go():
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-            await session.initialize()
-            return await session.call_tool("verifier_certification", {})
+        with server_err.open("w") as errlog:
+            async with stdio_client(params, errlog=errlog) as (read, write), \
+                    ClientSession(read, write) as session:
+                await session.initialize()
+                return await session.call_tool("verifier_certification", {})
 
     res = asyncio.run(asyncio.wait_for(go(), 120))
     assert not res.is_error, res.content

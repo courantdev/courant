@@ -1,0 +1,11 @@
+Running blockMesh on /tmp/case
+Running topoSet on /tmp/case
+Restore 0/ from 0.orig/
+Running splitMeshRegions on /tmp/case
+Running changeDictionary on /tmp/case
+Running changeDictionary on /tmp/case
+Running changeDictionary on /tmp/case
+Running changeDictionary on /tmp/case
+Running changeDictionary on /tmp/case
+
+End

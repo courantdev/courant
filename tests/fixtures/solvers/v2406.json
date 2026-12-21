@@ -451,6 +451,12 @@
   }
  },
  "generated_by": "scripts/v2406_solvers.py",
+ "momentum_unsolved": {
+  "PDRFoam": {
+   "at": "applications/solvers/combustion/PDRFoam/UEqn.H:17",
+   "dictionary": "PIMPLE"
+  }
+ },
  "phase_fraction": {
   "clip": {
    "default": true,

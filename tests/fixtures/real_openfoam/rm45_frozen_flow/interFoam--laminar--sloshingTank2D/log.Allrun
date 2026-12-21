@@ -1,0 +1,4 @@
+Restore 0/ from 0.orig/
+Running blockMesh on /tmp/case
+Running setFields on /tmp/case
+Running interFoam on /tmp/case

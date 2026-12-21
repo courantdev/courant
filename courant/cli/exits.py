@@ -1,5 +1,5 @@
 """The exit code of every `courant` command, in one place, frozen for 1.x (TRD VER-10 as amended
-27 Nov 2026, GATE-1; docs/specs/release-1.0.0.md R-CLI-1).
+27 Nov 2026, GATE-1; the 1.0.0 release spec R-CLI-1).
 
 Two tables. (a) A command that judges one run (`verify`, `convergence`, `watch` at its end):
 0 accept, 2 reject, 3 insufficient, 4 could not read, 5 a pack or record that does not re-derive.
@@ -161,6 +161,13 @@ MANY_RUNS: tuple[Row, ...] = (
            (OK, "the report was written"),
            (UNREADABLE, "not an archive or a pack this build reads, or an option was refused"),
            (MISMATCH, "the evidence failed its own check")),
+    *_rows("b", "pack check",
+           (OK, "the pack's signature verifies and its verdict re-derives byte for byte"),
+           (UNREADABLE, ("the public key is not 32 bytes of hex, this install has no "
+                         "cryptography package, or another courant version made the pack (one "
+                         "line says which)")),
+           (MISMATCH, ("the pack is not signed, a byte of it or of its signature changed, it was "
+                       "signed with another key, or its verdict does not re-derive"))),
     *_rows("b", "history",
            (OK, ("the recorded verdicts were listed (none found is still 0, and says so), and "
                  "with --html the page was written")),
@@ -189,6 +196,17 @@ MANY_RUNS: tuple[Row, ...] = (
                       "nothing was scored or written"))),
     *_rows("b", "demo", (OK, "the four runs were shown")),
     *_rows("b", "version", (OK, "the version was printed")),
+    *_rows("b", "usage status",
+           (OK, ("whether usage is on or off, the deciding switch, the install id and the count "
+                 "of spooled events were printed"))),
+    *_rows("b", "usage show", (OK, "the spooled events were printed as stored (none: nothing)")),
+    *_rows("b", "usage off", (OK, "usage was turned off and the spooled events were deleted")),
+    *_rows("b", "usage on", (OK, ("`courant usage off` was undone (an environment switch still "
+                                  "wins, and it says so)"))),
+    *_rows("b", "usage reset", (OK, ("the install id, the notice day and the spooled events were "
+                                     "deleted; an `off` stays off"))),
+    *_rows("b", "usage flush", (OK, ("the spooled events were sent, kept or dropped as the line "
+                                     "says; or usage is off and nothing was contacted"))),
 )
 
 EVERY_COMMAND: tuple[Row, ...] = _rows(

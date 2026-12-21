@@ -125,5 +125,6 @@ courant demo
 
 `courant doctor` says which Python and which install route it found, whether `courant` on your
 `PATH` is this installation, whether the MCP extra is installed, and the supported OpenFOAM
-versions ([Supported versions](VERSIONS.md)). It contacts nothing. `courant demo` judges four real
-OpenFOAM runs that ship inside Courant, offline. Next: [your own case](QUICKSTART.md).
+versions ([Supported versions](VERSIONS.md)). It opens no network connection of its own.
+`courant demo` judges four real OpenFOAM runs that ship inside Courant, on this machine. Next:
+[your own case](QUICKSTART.md).

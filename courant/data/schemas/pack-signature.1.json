@@ -1,0 +1,68 @@
+{
+ "$id": "urn:courant:pack-signature:1",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "TRD REC-4. An evidence pack's pack.sig: the Ed25519 signature over the canonical JSON of `signed`, the name, size and SHA-256 of every other file in the pack. Checked offline by `courant pack check` against the public key the reviewer names.",
+ "properties": {
+  "public_key": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "schema": {
+   "const": "courant.pack-signature/1"
+  },
+  "signature": {
+   "pattern": "^[0-9a-f]{128}$",
+   "type": "string"
+  },
+  "signed": {
+   "additionalProperties": false,
+   "properties": {
+    "algorithm": {
+     "const": "ed25519"
+    },
+    "files": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "bytes": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "pattern": "^[^/\\\\]+$",
+        "type": "string"
+       },
+       "sha256": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       }
+      },
+      "required": [
+       "bytes",
+       "name",
+       "sha256"
+      ],
+      "type": "object"
+     },
+     "minItems": 1,
+     "type": "array"
+    }
+   },
+   "required": [
+    "algorithm",
+    "files"
+   ],
+   "type": "object"
+  }
+ },
+ "required": [
+  "public_key",
+  "schema",
+  "signature",
+  "signed"
+ ],
+ "title": "courant.pack-signature/1",
+ "type": "object"
+}

@@ -203,6 +203,70 @@ def test_the_cli_exits_with_a_verdict_not_an_internal_error(hot_box, tmp_path):
     assert json.loads(result.stdout)["rule"] == "VER-5.4"
 
 
+
+# ---------------------------------------------------------------- a specification, system/ at 000
+#: A specification naming controlDict's endTime, a `0/` boundary value and a `constant/` value.
+SPEC_ITEMS = [
+    {"name": "end", "file": "system/controlDict", "key": "endTime", "value": 5000},
+    {"name": "hot T", "file": "0/T", "patch": "hot", "key": "value", "value": 310},
+    {"name": "g", "file": "constant/g", "key": "value", "value": [0, -9.81, 0]}]
+#: The default document on this case (its U factor at 1) with `system/` at mode 000, judged
+#: against `SPEC_ITEMS`, normalised as `V060_ZERO_000` is: computed with eea846bc and with this
+#: tree, the same, 18 Dec 2026 (d40c72f6's `reads.kind` in `deck._read_text` gave 6cce0476...,
+#: the endTime item's note reworded: GATE-13, a default verdict keeps its bytes).
+SPEC_SYSTEM_000 = "73ce5864c19ff92cfe0196758624cf94ef95542f005e4e6d49bc766a6cfe616e"
+#: The same with `SPEC_ITEMS`' `0/` item alone and a log without its `Create mesh for time`
+#: line, so the time the run started from is controlDict's to say: eea846bc's and this tree's
+#: (d40c72f6 gave 10d75205..., the item compared at a start time read from no file).
+SPEC_START_000 = "09c1d95fc58a0ae62341a7784561ae4be0d6b102985ee81e7a0366bd0308836c"
+START_UNREAD = "the time the run started from could not be read: PermissionError: Permission denied"
+
+
+def _spec(tmp_path: Path, items: list[dict]) -> Path:
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps({"schema": "courant.spec/1", "items": items}))
+    return path
+
+
+def _items(verdict) -> dict[str, dict]:
+    return {i["name"]: i for i in _doc(verdict)["conformance"]["items"]}
+
+
+def test_the_default_keeps_its_document_on_a_spec_run_with_system_unsearchable(hot_box, tmp_path):
+    """GATE-13: `Path.is_file` raises on `system/controlDict` and `deck.read` says it as 0.7.0
+    did; under next (VER-40's stop reason reads controlDict) the same case gives a document."""
+    case = _copy(hot_box, tmp_path)
+    spec = _spec(tmp_path, SPEC_ITEMS)
+    with _Mode(case / "system", 0o000):
+        got = verify_path(case, spec=spec)
+        nxt = verify_path(case, spec=spec, checks="next")
+    assert _items(got)["end"]["note"] == "unreadable: PermissionError: Permission denied"
+    assert _normalised_sha(got) == SPEC_SYSTEM_000
+    assert nxt.verdict == "insufficient"
+    assert _items(nxt)["end"]["conforms"] is None
+
+
+@pytest.mark.parametrize("checks", ["default", "next"])
+def test_an_unsearchable_system_leaves_the_start_time_unknown(hot_box, tmp_path, checks):
+    """With no `Create mesh for time` line the start time is controlDict's to say; a controlDict
+    that cannot be reached says nothing, so a `0/` item is not compared (never at an invented
+    time 0, its basis quoting a file not read)."""
+    case = _copy(hot_box, tmp_path)
+    log = case / "log.buoyantSimpleFoam"
+    lines = log.read_text().splitlines(True)
+    kept = [x for x in lines if "Create mesh for time" not in x]
+    assert len(kept) < len(lines), "the fixture's log lost its Create mesh line"
+    log.write_text("".join(kept))
+    spec = _spec(tmp_path, SPEC_ITEMS[1:2])
+    with _Mode(case / "system", 0o000):
+        got = verify_path(case, spec=spec, checks=checks)
+    item = _items(got)["hot T"]
+    assert (item["conforms"], item["found"], item["note"]) == (None, None, START_UNREAD)
+    assert got.verdict == "insufficient"
+    if checks == "default":
+        assert _normalised_sha(got) == SPEC_START_000
+
+
 # ---------------------------------------------------------------- the one test of a path
 def test_kind_tells_absent_from_cannot_be_told(tmp_path):
     from courant.case.reads import is_dir, is_file, kind, reason, unknown

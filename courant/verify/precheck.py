@@ -547,6 +547,9 @@ _SPEC_META_KEYS = {"spec", "spec_locked_sha256"}
 #: The key a pack of a case judged on a log named with `--log` adds (`pack_files`'s `log`,
 #: GATE-21): a pack outside an archive may carry it; an archive's packs never do.
 _LOG_META_KEY = "log"
+#: The key a pack of a run read with `--log-read-limit` adds (`pack_files`, GATE-10 as amended
+#: 19 Dec 2026): the verdict's `tool.log_read_limit`. An archive's packs never carry it.
+_LIMIT_META_KEY = "log_read_limit"
 
 
 def _pack_problem(pack: str, verdict, data: dict[str, bytes], rendered: bool, *, rates: dict,
@@ -589,9 +592,11 @@ def _pack_problem(pack: str, verdict, data: dict[str, bytes], rendered: bool, *,
     keys = set(meta)
     if not allow_spec and keys != _META_KEYS:
         return f"{mname}'s meta does not hold the keys a pre-check pack's meta holds"
-    if allow_spec and (not _META_KEYS <= keys <= _META_KEYS | _SPEC_META_KEYS | {_LOG_META_KEY}
+    if allow_spec and (not _META_KEYS <= keys <= (_META_KEYS | _SPEC_META_KEYS
+                                                  | {_LOG_META_KEY, _LIMIT_META_KEY})
                        or not (meta.get(_LOG_META_KEY) is None
                                or isinstance(meta[_LOG_META_KEY], str))
+                       or meta.get(_LIMIT_META_KEY) != verdict.tool.log_read_limit
                        or ("spec_locked_sha256" in keys and "spec" not in keys)):
         return f"{mname}'s meta does not hold the keys a pack's meta holds"
     if meta["tool"] != ToolInfo.model_fields["name"].default:

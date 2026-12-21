@@ -471,7 +471,7 @@ class MassFluxCheck:
 #: `282/yPlus`, as if the case lacked it. Each now says it is not implemented. Feeding them is a
 #: new check behind `--checks next` (GATE-13), pre-registered first: fed that run's 473 wall-face
 #: values (0.24 to 26.3), the flat [30, 300] band below calls the unmodified tutorial MAJOR, where
-#: docs/specs/spec-m3.md R02/R03 judge each patch by its wall treatment and the solver's yPlusLam.
+#: the M3 spec R02/R03 judge each patch by its wall treatment and the solver's yPlusLam.
 YPLUS_NOT_IMPLEMENTED = ("not implemented (Courant reads no y+, neither a yPlus field nor the "
                          "yPlus function object's output)")
 REYNOLDS_NOT_IMPLEMENTED = ("not implemented (Courant derives no length scale for a Reynolds "
@@ -544,13 +544,13 @@ class PlausibilityCheck:
     @staticmethod
     def _sets(f: FieldData, mode: str) -> list[tuple[str, dict]]:
         """(where, fields) for each field set judged: the time directory's own (`internal`,
-        where ""), then, behind `reader.rm40_gaps` (TRD VER-30, P-REGION-FIELDS), each region's
+        where ""), then, behind `reader.region_fields` (TRD VER-30, P-REGION-FIELDS), each region's
         (`FieldData.regions`, where " in region <name>"), one set per region, never merged:
         each region has its own mesh."""
         from courant.verify import checks
 
         sets: list[tuple[str, dict]] = [("", f.internal)] if f.internal else []
-        if checks.enabled(checks.READER_RM40_GAPS, mode):
+        if checks.enabled(checks.READER_REGION_FIELDS, mode):
             regions = getattr(f, "regions", None) or {}
             sets += [(f" in region {r}", regions[r]) for r in sorted(regions) if regions[r]]
         return sets

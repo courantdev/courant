@@ -1,0 +1,163 @@
+{
+ "$id": "urn:courant:usage:1",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "One use of Courant, recorded as one event (TRD USE-1, USE-9; docs/specs/usage-telemetry.md section 3.1, S's decisions of 8 Dec 2026). Every field is required and none other is allowed: no path, file or case name, no value read from a case or a log, no option value, no message text, and no host, user or address. Hand-authored; readable by a small validator (this keyword set only), and the endpoint's copy must have this file's SHA-256 (USE-9).",
+ "properties": {
+  "arch": {
+   "enum": [
+    "arm64",
+    "x86_64",
+    "other"
+   ]
+  },
+  "ci": {
+   "enum": [
+    "github",
+    "gitlab",
+    "buildkite",
+    "circleci",
+    "jenkins",
+    "azure",
+    "other",
+    null
+   ]
+  },
+  "command": {
+   "description": "The command or the MCP tool, by its name.",
+   "pattern": "^[a-z][a-z0-9_ -]{0,40}$(?!\\n)",
+   "type": "string"
+  },
+  "container": {
+   "type": "boolean"
+  },
+  "day": {
+   "description": "The UTC day, YYYY-MM-DD; no time of day.",
+   "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$(?!\\n)",
+   "type": "string"
+  },
+  "event": {
+   "description": "A random id for this event, 32 lowercase hex.",
+   "pattern": "^[0-9a-f]{32}$(?!\\n)",
+   "type": "string"
+  },
+  "exit_code": {
+   "description": "The command's exit code; null on the MCP surface.",
+   "maximum": 255,
+   "minimum": 0,
+   "type": [
+    "integer",
+    "null"
+   ]
+  },
+  "install": {
+   "description": "The install id, 32 lowercase hex; null in CI and in the Action.",
+   "pattern": "^[0-9a-f]{32}$(?!\\n)",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "mcp_client": {
+   "enum": [
+    "claude-code",
+    "claude-desktop",
+    "cursor",
+    "codex",
+    "vscode",
+    "windsurf",
+    "other",
+    null
+   ]
+  },
+  "options": {
+   "description": "The names of the options given, never their values; sorted.",
+   "items": {
+    "pattern": "^-{0,2}[a-z][a-z0-9_-]{0,40}$(?!\\n)",
+    "type": "string"
+   },
+   "maxItems": 32,
+   "type": "array",
+   "uniqueItems": true
+  },
+  "os": {
+   "enum": [
+    "darwin",
+    "linux",
+    "windows",
+    "other"
+   ]
+  },
+  "python": {
+   "description": "Python's major and minor version.",
+   "pattern": "^3\\.[0-9]{1,2}$(?!\\n)",
+   "type": "string"
+  },
+  "repo": {
+   "description": "GitHub Actions only: a hash of the repository's numeric id; null elsewhere.",
+   "pattern": "^[0-9a-f]{32}$(?!\\n)",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "route": {
+   "enum": [
+    "installer",
+    "binary",
+    "pipx",
+    "uvx",
+    "uv-tool",
+    "pip",
+    "source",
+    "unknown"
+   ]
+  },
+  "schema": {
+   "const": "courant.usage/1"
+  },
+  "surface": {
+   "enum": [
+    "cli",
+    "mcp",
+    "action"
+   ]
+  },
+  "verdict": {
+   "enum": [
+    "accept",
+    "reject",
+    "insufficient",
+    "error",
+    null
+   ]
+  },
+  "version": {
+   "description": "courant.__version__, in the one version grammar of courant/release.py.",
+   "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:\\.dev(0|[1-9][0-9]*))?$(?!\\n)",
+   "type": "string"
+  }
+ },
+ "required": [
+  "schema",
+  "event",
+  "install",
+  "day",
+  "version",
+  "surface",
+  "route",
+  "command",
+  "options",
+  "exit_code",
+  "verdict",
+  "os",
+  "arch",
+  "python",
+  "ci",
+  "container",
+  "repo",
+  "mcp_client"
+ ],
+ "title": "courant.usage/1",
+ "type": "object"
+}

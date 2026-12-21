@@ -24,20 +24,20 @@
   "source /usr/lib/openfoam/openfoam2412/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/compressible/rhoPimpleFoam/RAS/cavity\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 1 system/controlDict > /dev/null\nfoamDictionary -entry writeInterval -set 100 system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && rhoPimpleFoam > log.rhoPimpleFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
  ],
  "cores": 2.0,
- "date": "2026-11-30T16:26:14+00:00",
+ "date": "2026-12-19T08:05:04+00:00",
  "expect_end": true,
  "fault": null,
  "files": {
-  "inputs.tar.gz": "f4788c7edc5ef171c323e91751c10810bc601f9db6f1114be8ed907ad0d6e19c",
-  "log.blockMesh.gz": "9f38426697851d66b4dcb374e95cc73fe51591db96ab811a46c1eb82d4b769b2",
-  "log.rhoPimpleFoam.gz": "df2a501bf3f0f1c230a7907a1e90513ab0963cf306366bca58423c4ba98ebadb"
+  "inputs.tar.gz": "81a1708ffb35831f3e221d5412313c1e0df39a4ac4716a2e8051eba71ad178f4",
+  "log.blockMesh.gz": "f76ee9755bc77df1f710a932b2162845b1275af9d9efb466a3a98ebf4afba7eb",
+  "log.rhoPimpleFoam.gz": "9f043c1b27689015dff734f5e0e3fd597f4331f6a8e495869b4a201dbba11caf"
  },
  "fork": "esi",
  "generator": {
-  "cases_sha256": "44de0786eee7c3d44b8966c20c6869ebf1c98a14db8d0040fabee93b90662c5a",
-  "commit": "cac98a5fbcb66cec3bb62e1c060e9f5a264b3b08",
+  "cases_sha256": "b6ef66a9d216718542a10529860aab00d3c6e511c3c6af0ceec39bae1eed1b4d",
+  "commit": "a49f165604021d70702e4abf81ff19558ccd5175",
   "script": "scripts/fork_fixtures.py",
-  "script_sha256": "b1fd03068703dabcfe0ef3f09fb2d391fde15461dae47390adf67dac22db4ae2"
+  "script_sha256": "1de08049ce44b05191ff582e9a4e93e0ed3f0273441d415a1e5d660bf69e1983"
  },
  "healthy": true,
  "image": {
@@ -66,7 +66,7 @@
  "status": {
   "error": null,
   "run_exit": 0,
-  "seconds": 0.8,
+  "seconds": 1.0,
   "stage_exit": 0,
   "timed_out": false
  },

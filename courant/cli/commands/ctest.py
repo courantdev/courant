@@ -27,8 +27,8 @@ def build() -> None:
 def run(judge: str = typer.Option("courant", help="courant | constant:<VERDICT> | llm:<provider>:<model>. "
                                    "An llm judge sends each task's text to that provider with your "
                                    "key, only once the model door lets that model judge, and names "
-                                   "the host first; otherwise it contacts nothing. The others are "
-                                   "offline."),
+                                   "the host first; otherwise it contacts nothing itself. The "
+                                   "others open no network connection of their own."),
         split: str = typer.Option("all", help="all | held-in | held-out"),
         out: str = typer.Option(None, help="write the full result JSON here")) -> None:
     """Score a judge. Every rate prints with its denominator."""
@@ -46,7 +46,8 @@ def run(judge: str = typer.Option("courant", help="courant | constant:<VERDICT> 
         reason = door.why_not(task="judge", data="public", model=model or None,
                               provider=provider or None)
         if reason is not None:
-            print(f"stopped, nothing scored or written: {reason}. Nothing was contacted.",
+            print(f"stopped, nothing scored or written: {reason}. This command itself "
+                  "contacted nothing.",
                   file=sys.stderr)
             raise typer.Exit(exits.STOPPED)
         print(f"courant test run: {contact_notice(provider)}, through the model door; each "

@@ -335,7 +335,7 @@ def _face_counts(case: str, time: str, shown: str) -> dict[str, int]:
         rel = "constant/polyMesh/boundary"
     try:
         return {p.name: p.n for p in read_boundary(os.path.join(case, rel))}
-    except Exception as exc:                            # noqa: BLE001
+    except Exception as exc:
         raise _NotRead(f"{shown} holds a uniform boundary value and {rel}, which says how many "
                        f"faces it covers, could not be read") from exc
 
@@ -375,7 +375,7 @@ def _boundary_flux(case: str, time: str) -> tuple[dict[str, float], FluxSource]:
                 str(k): dict(cast(Any, v)) for k, v in f.boundary_field.items()}
     except _NotRead:
         raise
-    except Exception as exc:                            # noqa: BLE001
+    except Exception as exc:
         raise _NotRead(f"{shown} could not be read") from exc
 
     net: dict[str, float] = {}
@@ -490,7 +490,7 @@ def _holds_a_field(where: str) -> bool:
                 opener = gzip.open if path.endswith(".gz") else open
                 with opener(path, "rb") as fh:
                     head = fh.read(_HEADER_BYTES)
-        except Exception:                               # noqa: BLE001 - holds no field
+        except Exception:                               # noqa: BLE001, S112 - holds no field
             continue
         if _FIELD_CLASS.search(head):
             return True
@@ -576,7 +576,8 @@ def _started_with(case: str, time: str, region: str) -> str | None:
     return None
 
 
-def _read_regions(case: str, time: str, *, regions_from: str | None = None
+def _read_regions(case: str, time: str, *, regions_from: str | None = None,
+                  laminar: bool = False, solid: frozenset[str] = frozenset()
                   ) -> tuple[dict[str, dict[str, np.ndarray]], tuple[str, ...], tuple[str, ...]]:
     """TRD VER-30 (P-REGION-FIELDS, behind `reader.rm40_gaps`): every file of each region at
     `time` (`_region_dirs`, the one listing), read per region and never merged with another
@@ -594,7 +595,20 @@ def _read_regions(case: str, time: str, *, regions_from: str | None = None
     (`_started_with`) and `time` lacks, named `<time>/<region>/<field> (not written)` (the review
     of T-GATE-READERS-1, major 4: a region is read whole only when what it holds was read, and
     the regions the case names are all there). Whether a check judged the files read is the
-    pipeline's to say (`pipeline._regions_unread`). Read-only (TST-4)."""
+    pipeline's to say (`pipeline._regions_unread`). Read-only (TST-4).
+
+    With `laminar` (`reader.region_written`, TRD VER-37, behind `--checks next`): a region whose
+    own turbulence dictionary is read whole as laminar (`fingerprint.region_is_laminar`, asked of
+    `regions_from`'s `constant/<region>/`, and only when one would be named) is not held for
+    `LAMINAR_UNWRITTEN`; `T` and every field of a region not read so are held as before. When
+    `case` is a rank (`regions_from` the case), a field's start is the rank's own first time
+    (`processor<N>/0/<region>/`, what that rank's solver read), else the case's.
+
+    With `solid` (`reader.region_solid`, TRD VER-45, behind `--checks next`; `solid_regions`): a
+    region in it is not held for `LAMINAR_UNWRITTEN` either, since a solid builds no turbulence
+    model. Only fields not on disk are set aside: a file there that does not parse, and `T`,
+    are held as before."""
+    from courant.case.fingerprint import region_is_laminar
     from courant.verification.checks import PlausibilityCheck
 
     read: dict[str, dict[str, np.ndarray]] = {}
@@ -626,14 +640,154 @@ def _read_regions(case: str, time: str, *, regions_from: str | None = None
                 continue
             fields[name.removesuffix(".gz")] = values
             done.append(f"{time}/{region}/{name}")
-        start = _started_with(root, time, region)
+        start = (_started_with(case, time, region) if case != root else None) or \
+            _started_with(root, time, region)
         on_disk = {n.removesuffix(".gz") for n in names}
-        unread += [f"{time}/{region}/{n}{NOT_WRITTEN}" for n in PlausibilityCheck.BOUNDED
-                   if start is not None and n not in on_disk
-                   and os.path.exists(plain_or_gz(os.path.join(start, n)))]
+        owed = [n for n in PlausibilityCheck.BOUNDED
+                if start is not None and n not in on_disk
+                and os.path.exists(plain_or_gz(os.path.join(start, n)))]
+        if any(n in LAMINAR_UNWRITTEN for n in owed) and (
+                region in solid or (laminar and region_is_laminar(root, region))):
+            owed = [n for n in owed if n not in LAMINAR_UNWRITTEN]
+        unread += [f"{time}/{region}/{n}{NOT_WRITTEN}" for n in owed]
         if fields:
             read[region] = fields
     return read, region_order(unread), region_order(done)
+
+
+def _read_rank_regions(case_dir: str, procs: list[str], time: str, *, laminar: bool = False,
+                       solid: frozenset[str] = frozenset()
+                       ) -> tuple[dict[str, dict[str, np.ndarray]], tuple[str, ...],
+                                  tuple[str, ...]]:
+    """TRD VER-37 (`reader.region_written`, behind `--checks next`): an unreconstructed run's
+    region files at `time`, read from every rank (`procs`, `processor_dirs`), each rank as
+    `_read_regions` reads a case (the regions `case_dir`'s `constant/regionProperties` names,
+    `laminar` and `solid` as there), its names labelled with the rank (`_rank_label`: `processor1/3000/air/
+    T.gz`). Each region's fields are the ranks' values joined in rank order (`_concat`), never
+    another region's. Any rank not read stays named: a file that does not parse, a region or a
+    bounded field `_read_regions` names `(not written)`, and, against the other ranks, a region
+    another rank holds that this one does not (`<rank><time>/<region>/ (not written)`) or a field
+    another rank wrote in a region this one holds (`<rank><time>/<region>/<field> (not
+    written)`); a field whose ranks' values cannot be joined is named on every rank. Returns
+    what `_read_regions` returns. Read-only (TST-4)."""
+    per_rank: list[tuple[str, dict[str, dict[str, np.ndarray]], tuple[str, ...],
+                         tuple[str, ...]]] = []
+    for proc in procs:
+        read, unread, done = _read_regions(proc, time, regions_from=case_dir, laminar=laminar,
+                                           solid=solid)
+        per_rank.append((_rank_label(case_dir, proc), read, unread, done))
+
+    def held(names) -> dict[str, set[str]]:
+        """{region: the fields named} from `<time>/<region>/<name>` names; a region named
+        `(not written)` whole holds the empty name."""
+        out: dict[str, set[str]] = {}
+        for n in names:
+            _t, region, name = n.split("/", 2)
+            out.setdefault(region, set()).add(name.removesuffix(NOT_WRITTEN).removesuffix(".gz"))
+        return out
+
+    seen = [held((*unread, *done)) for _, _, unread, done in per_rank]
+    every: dict[str, set[str]] = {}
+    for rank in seen:
+        for region, names in rank.items():
+            every.setdefault(region, set()).update(n for n in names if n)
+    unread_all: list[str] = []
+    done_all: list[str] = []
+    for (label, _read, unread, done), rank in zip(per_rank, seen):
+        unread_all += [f"{label}{n}" for n in unread]
+        done_all += [f"{label}{n}" for n in done]
+        for region in sorted(every):
+            if region not in rank:
+                unread_all.append(f"{label}{time}/{region}/{NOT_WRITTEN}")
+            elif "" not in rank[region]:
+                unread_all += [f"{label}{time}/{region}/{n}{NOT_WRITTEN}"
+                               for n in sorted(every[region] - rank[region])]
+    merged: dict[str, dict[str, np.ndarray]] = {}
+    for region in sorted(every):
+        parts = [read.get(region, {}) for _, read, _, _ in per_rank]
+        fields = _concat(parts)
+        dropped = {n for part in parts for n in part} - set(fields)
+        if dropped:                     # ragged ranks: read, and not joined, so not judged
+            moved = [n for n in done_all if n.split("/")[-2] == region
+                     and n.split("/")[-1].removesuffix(".gz") in dropped]
+            done_all = [n for n in done_all if n not in moved]
+            unread_all += moved
+        if fields:
+            merged[region] = fields
+    return merged, region_order(unread_all), region_order(done_all)
+
+
+#: The fields a region whose turbulence dictionary is read whole as laminar does not write (TRD
+#: VER-37): v2406's laminar models build `k` and `epsilon` as unregistered temporaries
+#: (laminarModel.C, `IOobject::NO_REGISTER`) and no `omega` field.
+LAMINAR_UNWRITTEN = frozenset({"k", "epsilon", "omega"})
+
+#: The line v2406's chtMultiRegionFoam and chtMultiRegionSimpleFoam print as each solid region's
+#: fields are built (solid/createSolidFields.H): `*** Reading solid mesh thermophysical properties
+#: for region plate` (cht_plate's real log, line 72). A solid builds solidThermo, radiation,
+#: fvOptions and betav there, and no turbulence model (TRD VER-45).
+SOLID_MESH = re.compile(
+    r"^\*\*\* Reading solid mesh thermophysical properties for region (\S+)[ \t]*\r?$",
+    re.MULTILINE)
+
+
+def solid_regions(case: str, log_text: str | None) -> frozenset[str]:
+    """TRD VER-45 (`reader.region_solid`, behind `--checks next`): the regions that owe no
+    turbulence field because they are solids, each named so by two facts: `constant/
+    regionProperties`, read whole by its one reader (`_foam_reader.read_region_properties`),
+    lists it under `solid`, and the log prints `SOLID_MESH` for it (the solver built it as a
+    solid). Empty when either is missing: no log or no such line, no such file, or one that
+    cannot be read whole (a `#include`, a `$macro`). regionProperties is opened only when the log
+    names a solid, so a log naming none reads nothing more. Read-only (TST-4)."""
+    from courant.case._foam_reader import read_region_properties
+
+    logged = frozenset(SOLID_MESH.findall(log_text or ""))
+    if not logged:
+        return frozenset()
+    try:
+        kinds = read_region_properties(case) or {}
+    except (OSError, ValueError):
+        return frozenset()
+    return logged & frozenset(kinds.get("solid", ()))
+
+
+def region_start(case: str, time: str | None, region: str, name: str
+                 ) -> tuple[tuple[str, ...], np.ndarray] | None:
+    """TRD VER-45 as amended 18 Dec 2026 (T-CHT-SOLID-T, the review's major): the values of
+    the field `name` a region's solver started from, as it read them. On a decomposed run, each
+    rank's own start (`_started_with` of `processor<N>`: `processor<N>/0/<region>/<name>`), every
+    value of the ranks read, flattened in rank order; when no rank holds one (a serial run, or ranks
+    cut away), the case's (`_started_with` of the case: `0/<region>/<name>`). The start is the
+    earliest time directory before `time`, as `_read_regions` finds it.
+
+    Returns (the files read, named from the case: `0/heater/T`, `processor1/0/heater/T`; the
+    values, one row for a `uniform` field), or None when none was read: no `time`, no start
+    before it, no such file, a file that does not parse as a field. Each file is read by the
+    one field-file reader (`_internal`, "any") through `reads.reading` (confined, MCP-3; noted in
+    the manifest, VER-14). Read-only (TST-4)."""
+    if time is None:
+        return None
+
+    def one(root: str) -> tuple[str, np.ndarray] | None:
+        start = _started_with(root, time, region)
+        if start is None:
+            return None
+        path = plain_or_gz(os.path.join(start, name))
+        try:
+            with reading(path):
+                values = _internal(path, "any")
+        except Exception:  # noqa: BLE001 — absent, or there and not read: no start read
+            return None
+        if values is None:
+            return None
+        return os.path.relpath(path, case).replace(os.sep, "/"), values
+
+    ranks = [got for got in (one(p) for p in processor_dirs(case)) if got is not None]
+    if ranks:                           # every value of every rank read, flattened: the values
+        return (tuple(f for f, _ in ranks),     # are judged one by one, never joined as a field
+                np.concatenate([np.ravel(values) for _, values in ranks]))
+    got = one(case)
+    return ((got[0],), got[1]) if got is not None else None
 
 
 def region_files(case: str, time: str | None, *, label: str = "",
@@ -673,7 +827,8 @@ def _rank_label(case_dir: str, rank: str) -> str:
 
 def read_fields(case_dir: str, time: str | None = None, *, fluxes: bool = False,
                 until: float | None = None, regions: bool = True,
-                region_fields: bool = False) -> FieldData:
+                region_fields: bool = False, as_written: bool = False,
+                solid_log: str | None = None) -> FieldData:
     """The solution at the latest time (or `time`). With `until`, the log's last time step (TRD
     VER-7b; only `courant verify --checks next` passes it, GATE-13): a time directory later than
     it is not the run the log records, so it is not read (`after_log` names it), and the ranks
@@ -694,7 +849,16 @@ def read_fields(case_dir: str, time: str | None = None, *, fluxes: bool = False,
     per region, into `regions` (the files in `regions_read`), and `regions_unread` lists those
     that did not parse and those not written (`_read_regions`). Only a
     serial or reconstructed case: a decomposed run's region files are listed as before (asks
-    more, never less)."""
+    more, never less).
+
+    With `as_written` too (`reader.region_written`, TRD VER-37; behind `--checks next`), the
+    regions are read as their solvers write them: a laminar region owes no `k`, `epsilon` or
+    `omega` (`_read_regions(laminar=True)`), and a decomposed run's region files are read from
+    every rank (`_read_rank_regions`), any rank not read named.
+
+    With `solid_log`, the run's log (`reader.region_solid`, TRD VER-45; behind `--checks next`),
+    wherever the regions' fields are read a region `solid_regions` names solid owes no `k`,
+    `epsilon` or `omega`. None (the default) reads nothing for it."""
     procs = processor_dirs(case_dir)
     root_times = _numeric_time_dirs(case_dir)
     # Rank 0's clock: every rank writes the same times.
@@ -774,8 +938,13 @@ def read_fields(case_dir: str, time: str | None = None, *, fluxes: bool = False,
     if not regions:
         regions_unread: tuple[str, ...] = ()
     elif region_fields and not from_ranks:
-        by_region, regions_unread, regions_read = _read_regions(case_dir, latest,
-                                                                regions_from=case_dir)
+        by_region, regions_unread, regions_read = _read_regions(
+            case_dir, latest, regions_from=case_dir, laminar=as_written,
+            solid=solid_regions(case_dir, solid_log) if solid_log is not None else frozenset())
+    elif region_fields and as_written:
+        by_region, regions_unread, regions_read = _read_rank_regions(
+            case_dir, procs, latest, laminar=True,
+            solid=solid_regions(case_dir, solid_log) if solid_log is not None else frozenset())
     else:
         regions_unread = region_files(
             procs[0] if from_ranks else case_dir, latest,

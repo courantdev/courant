@@ -157,7 +157,7 @@ class ReadingBlock(BaseModel):
 
 
 class CoverageBlock(BaseModel):
-    """TRD APL-5 (docs/specs/spec-applicability.md D5, D7): what the verdict rests on. The case's
+    """TRD APL-5 (the applicability design, D5 and D7): what the verdict rests on. The case's
     fingerprint (`courant.fingerprint/1`, or `{"source": "view"}` with no case directory); the
     zone (3: the reading incomplete; else null where applicability was not assessed, which
     `not_assessed` says; else 1, a measured kind, or 2, the reading complete and the kind not
@@ -183,6 +183,33 @@ class CoverageBlock(BaseModel):
     #: accept at insufficient (`Decision.caps`), by code and bar, apart from the advisories, which
     #: also hold results that cap nothing. Absent, never null or empty, where nothing capped.
     caps: tuple[CoverageItem, ...] | None = None
+
+
+class CredibilityRow(BaseModel):
+    """TRD REP-9: one item of a standard (`courant.verify.credibility.CROSSWALK`) against this
+    verdict's evidence: `measured` when a check it names decided, or the input its finding-only
+    checks judge was read (the mesh, the case configuration), or, for the envelope, a zone was
+    assigned, or, for use error, a locked specification was compared with the run; those are in
+    `evidence`. Else `not measured`. `note` says why not, names each abstention, and says what
+    Courant does not measure of the item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    standard: str
+    item: str
+    status: Literal["measured", "not measured"]
+    evidence: tuple[str, ...]
+    note: str
+
+
+class CredibilityBlock(BaseModel):
+    """TRD REP-9, under `report.credibility` only: the crosswalk's rows on this verdict, and the
+    placard (null inside the measured envelope or where no zone was assigned)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    placard: str | None
+    rows: tuple[CredibilityRow, ...]
 
 
 class VerdictV2(BaseModel):
@@ -215,6 +242,10 @@ class VerdictV2(BaseModel):
     #: consumer reads it without the block; `coverage.zone`'s value, never recomputed. Absent,
     #: never null, from a default verdict and where applicability was not assessed.
     zone: Zone | None = None
+    #: TRD REP-9 (T-CRED-REPORT), under `report.credibility` only: the credibility-shaped
+    #: section (`courant.verify.credibility.block`), read from this document's own coverage and
+    #: basis. Absent, never null, otherwise.
+    credibility: CredibilityBlock | None = None
 
     @property
     def accepted(self) -> bool:
@@ -227,9 +258,10 @@ class VerdictV2(BaseModel):
     def to_json(self) -> str:
         """Canonical JSON (VER-9). An absent convergence or conformance block is left out, as in
         version 1, and so are absent advisories and coverage (APL-5), and an absent tier and
-        zone (§32)."""
+        zone (§32), and an absent credibility section (REP-9)."""
         data = self.model_dump(mode="json", by_alias=True)
-        for key in ("convergence", "conformance", "advisories", "coverage", "zone"):
+        for key in ("convergence", "conformance", "advisories", "coverage", "zone",
+                    "credibility"):
             if data.get(key) is None:
                 data.pop(key, None)
         if "coverage" in data and data["coverage"].get("caps") is None:
@@ -285,6 +317,9 @@ def extracted_unconfirmed(spec: Mapping | None) -> bool:
 #: VER-5.16: the value `insufficient.truncated_log` carries, what was inferred said as inferred.
 #: Courant 0.5.0 printed "return code 1" for the same log, a value no process had returned.
 TRUNCATED_LOG_VALUE = "exit code unknown, inferred: the log does not end in End"
+#: GATE-10 (T-BIG-PARALLEL-READ): the value `insufficient.log_over_limit` carries. Nothing was
+#: inferred: the log's end was not read.
+LOG_OVER_LIMIT_VALUE = "exit code unknown: the log's end was not read"
 
 
 def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, *,
@@ -301,6 +336,8 @@ def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, 
     threshold = value = None
     if entry.name == "truncated_log":
         value = TRUNCATED_LOG_VALUE
+    elif entry.name == "log_over_limit":
+        value = LOG_OVER_LIMIT_VALUE
     elif conformance is not None and entry.name == "spec_hash_mismatch":
         threshold, value = conformance.locked_sha256, conformance.spec_sha256
     elif conformance is not None and entry.name == "spec_value_unreadable":
@@ -314,6 +351,9 @@ def insufficient_reason(rule: str, conformance: ConformanceBlock | None = None, 
         # accept, its value and its bar (APL-4 as amended, D5); VER-5.20: the collated directory;
         # VER-5.21: each dictionary not read and why, in plain words (VER-26, VER-27)
         value = not_read
+    elif entry.name == "answer_unsettled":
+        # CONV-15: each criterion that found the answer not settled, and where
+        value = sentences.answer_unsettled_in(not_assessed)
     return Reason(code=entry.code, kind="insufficient", severity="major", summary=entry.sentence,
                   input=entry.input, method=entry.method, threshold=threshold, value=value)
 
@@ -381,6 +421,7 @@ VerdictV1 = Verdict
 
 __all__ = ["EXIT", "FROM_V1", "SCHEMAS", "SCHEMA_V1", "SCHEMA_V2", "TO_V1", "AbstainedItem",
            "Advisory", "AnyVerdict", "ApartField", "Basis", "CoverageBlock", "CoverageItem",
+           "CredibilityBlock", "CredibilityRow",
            "Decision", "ReadingBlock", "RunInfoV2", "Tier", "VerdictV1", "VerdictV2",
            "VerdictValue", "Zone", "as_v1", "as_v2", "basis_of", "extracted_unconfirmed",
            "in_schema", "load_verdict", "to_v2"]

@@ -55,7 +55,7 @@ a list cut mid-write still hanging (review of 0.7.0, A6-1). The ingest, the pipe
 preflight enter it where the mode is known (`foamguard.guarded`); outside every `linear` (a
 reader no verdict path wraps, a fresh thread) a read is what the default mode gives,
 `checks.enabled(FOAM_LINEAR)`. Promoted to the default in 1.0.0, a named GATE-13 exception in
-GATE-17's one commit (T-GATE-DEFAULT; docs/specs/release-1.0.0.md R-IN-1): from then every read
+GATE-17's one commit (T-GATE-DEFAULT; the 1.0.0 release spec R-IN-1): from then every read
 of foamlib in the process is linear.
 
 On any other foamlib nothing is installed (`INSTALLED` is False and `WHY_NOT` says why): the

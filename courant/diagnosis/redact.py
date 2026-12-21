@@ -89,17 +89,17 @@ _SECRETISH = re.compile(
 # is to name what may cross.
 _SOLVER_LINE_PATTERNS = (
     re.compile(r"^\s*Time\s*=\s*[\d.eE+\-]+\s*$"),
-    re.compile(r"smoothSolver|PCG|PBiCG|GAMG|DICPCG|DILUPBiCG", re.I),
-    re.compile(r"Solving for \w+", re.I),
-    re.compile(r"Courant Number", re.I),
-    re.compile(r"continuity errors", re.I),
-    re.compile(r"^\s*bounding \w+", re.I),
+    re.compile(r"smoothSolver|PCG|PBiCG|GAMG|DICPCG|DILUPBiCG", re.IGNORECASE),
+    re.compile(r"Solving for \w+", re.IGNORECASE),
+    re.compile(r"Courant Number", re.IGNORECASE),
+    re.compile(r"continuity errors", re.IGNORECASE),
+    re.compile(r"^\s*bounding \w+", re.IGNORECASE),
     re.compile(r"ExecutionTime|ClockTime"),
-    re.compile(r"FOAM FATAL (ERROR|IO ERROR)", re.I),
+    re.compile(r"FOAM FATAL (ERROR|IO ERROR)", re.IGNORECASE),
     re.compile(r"^\s*(-->|#\d+\s)"),                    # FOAM error continuation
-    re.compile(r"floating point exception|Segmentation fault", re.I),
-    re.compile(r"^\s*(SIMPLE|PIMPLE|PISO) solution converged", re.I),
-    re.compile(r"Final residual|Initial residual", re.I),
+    re.compile(r"floating point exception|Segmentation fault", re.IGNORECASE),
+    re.compile(r"^\s*(SIMPLE|PIMPLE|PISO) solution converged", re.IGNORECASE),
+    re.compile(r"Final residual|Initial residual", re.IGNORECASE),
     re.compile(r"^\s*End\s*$"),
 )
 
@@ -112,7 +112,7 @@ _SOLVER_LINE = re.compile("|".join(
     f"(?i:{p.pattern})" if p.flags & re.IGNORECASE else f"(?:{p.pattern})"
     for p in _SOLVER_LINE_PATTERNS))
 
-_FATAL_MARKER = re.compile(r"FOAM FATAL (ERROR|IO ERROR)", re.I)
+_FATAL_MARKER = re.compile(r"FOAM FATAL (ERROR|IO ERROR)", re.IGNORECASE)
 # Bounded: the reason and its provenance, not an unbounded tail of whatever
 # followed the crash.
 FATAL_BLOCK_LINES = 6
@@ -133,16 +133,23 @@ def redact_log_lines(text: str, *, max_lines: int = 200) -> list[dict]:
     """
     if not text:
         return []
+    from collections import deque
 
-    # (offset, line) of every line the allowlist admits. Which lines are admitted does not depend
+    from courant.watcher.parser import iter_lines
+
+    # (offset, line) of the lines the allowlist admits. Which lines are admitted does not depend
     # on how a line redacts, so only the tail that is returned is redacted (perf-070): on a 10 MB
-    # log that is 200 lines, not 100,000.
-    kept: list[tuple[int, str]] = []
+    # log that is 200 lines, not 100,000. Only that tail is held (T-LOG-LIMIT, GATE-10 as amended
+    # 19 Dec 2026): the lines are read a piece at a time (`iter_lines`) and the last `max_lines`
+    # admitted kept in a deque, never a list of every line (4.0 bytes per byte of log at the
+    # profile's peak). `max_lines` of 0 or less returns every admitted line, as `kept[-0:]` did.
+    kept: deque[tuple[int, str]] | list[tuple[int, str]] = (
+        deque(maxlen=max_lines) if max_lines > 0 else [])
     error_block_remaining = 0
     offset = 0
     admitted = _SOLVER_LINE.search
 
-    for line in text.splitlines(keepends=True):
+    for line in iter_lines(text, keepends=True):
         start = offset
         offset += len(line.encode())
         stripped = line.rstrip("\n")
@@ -167,7 +174,8 @@ def redact_log_lines(text: str, *, max_lines: int = 200) -> list[dict]:
             kept.append((start, stripped))
 
     # Tail, not head: the lines nearest the failure are the useful ones.
-    return [{"offset": at, "text": redact_text(content)} for at, content in kept[-max_lines:]]
+    tail = kept if max_lines > 0 else kept[-max_lines:]
+    return [{"offset": at, "text": redact_text(content)} for at, content in tail]
 
 
 def redact_log_window(text: str, *, max_chars: int = 4_000) -> str:
@@ -219,7 +227,11 @@ def sanitize_value(value: Any, *, key: str | None = None) -> Any:
         return redact_text(value)
 
     if isinstance(value, dict):
-        return {k: sanitize_value(v, key=k) for k, v in value.items()}
+        # A key can be a word of the log: a residual's name (`initial_residuals`), which the case
+        # may have chosen (`residual_renames`). Two keys never cross as one (`key_crossings`).
+        crossed = key_crossings(value)
+        return {(crossed[k] if isinstance(k, str) else k): sanitize_value(v, key=k)
+                for k, v in value.items()}
 
     if isinstance(value, (list, tuple)):
         # A long run of numbers is a field or a mesh, not a diagnostic.
@@ -228,6 +240,77 @@ def sanitize_value(value: Any, *, key: str | None = None) -> Any:
             return list(value[:MAX_NUMERIC_SEQUENCE])
         return [sanitize_value(v) for v in value[:MAX_NUMERIC_SEQUENCE]]
 
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Residual names (the review of T-SOLVES-LIBRARY, major 1)
+# ---------------------------------------------------------------------------
+#
+# A residual's name is the solver's word where the solver chose it (`p`, `U.air`, `h@air` once
+# its region is placed), and the case author's where the case chose it: a function object's
+# `field` (scalarTransport's), MPPICFoam's cloud (`-cloud <word>`, printed as `<cloud>:alpha` and
+# read under `log.scoped_names`, TRD VER-46). An OpenFOAM `word` may hold dots, so such a name can
+# be shaped like a hostname, and it reached the bundle as a key of `residual_series` and of an
+# event's `initial_residuals`, where the kept log line it came from crosses through `redact_text`.
+# Every residual name crosses as `redact_text` gives it (`node47.acme.internal:alpha` ->
+# `<redacted>:alpha`), wherever the bundle carries it, two names never as one (`key_crossings`,
+# the re-review's minor C); a name it leaves alone moves no byte.
+
+
+def _numbered(crossed: str, n: int) -> str:
+    """`crossed` told apart as its `n`th: `<redacted>` -> `<redacted>2` (`<redacted>2:alpha`),
+    after the last `REDACTED` it holds; `#n` appended when it holds none."""
+    at = crossed.rfind(REDACTED)
+    if at < 0:
+        return f"{crossed}#{n}"
+    at += len(REDACTED)
+    return f"{crossed[:at]}{n}{crossed[at:]}"
+
+
+def key_crossings(names) -> dict[str, str]:
+    """{name: what crosses for it} for every string of `names`: `redact_text`'s, and never one
+    two names share (the re-review of T-SOLVES-LIBRARY, minor C). A name `redact_text` leaves
+    alone crosses as itself and keeps its place; each name it changes, in sorted order, takes
+    the first of `crossed`, `_numbered(crossed, 2)`, `_numbered(crossed, 3)`, ... that no other
+    name crosses as (`node47.acme.internal` and `node48.acme.internal` -> `<redacted>` and
+    `<redacted>2`; `h@fluid.zone` and `p_rgh@fluid.zone` likewise), so no series or entry is
+    merged into another's key. Deterministic, and what crosses is crossed again as itself."""
+    named = [n for n in dict.fromkeys(names) if isinstance(n, str)]
+    crossed = {n: redact_text(n) for n in named}
+    taken = {n for n in named if crossed[n] == n}
+    out = {n: n for n in taken}
+    for name in sorted(n for n in named if n not in taken):
+        candidate, n = crossed[name], 2
+        while candidate in taken:
+            candidate, n = _numbered(crossed[name], n), n + 1
+        taken.add(candidate)
+        out[name] = candidate
+    return out
+
+
+def residual_renames(names) -> dict[str, str]:
+    """{name: what crosses for it} for each residual name of `names` that `redact_text` changes,
+    two names never crossing as one (`key_crossings`); empty, and nothing is rewritten, when it
+    changes none."""
+    return {n: c for n, c in key_crossings(names).items() if c != n}
+
+
+def rename_words(value: Any, renames: dict[str, str]) -> Any:
+    """`value` with each name of `renames` written as what crosses for it, in every string and
+    every dictionary key, longest name first."""
+    if not renames:
+        return value
+    if isinstance(value, str):
+        for raw in sorted(renames, key=len, reverse=True):
+            value = value.replace(raw, renames[raw])
+        return value
+    if isinstance(value, dict):
+        return {rename_words(k, renames): rename_words(v, renames) for k, v in value.items()}
+    if isinstance(value, list):
+        return [rename_words(v, renames) for v in value]
+    if isinstance(value, tuple):
+        return tuple(rename_words(v, renames) for v in value)
     return value
 
 
@@ -319,9 +402,12 @@ def sanitize_config_view(config: dict, *, places: list[str] | None = None) -> di
             out[key] = sanitize_value(value, key=key)
 
         elif key == CONFIG_FIELD_PSEUDONYMISED and isinstance(value, dict):
+            # Each patch as `patch_crossings` writes it, the one rule the model's prompt
+            # follows too (`place_bundle_patches`), in sorted-name order.
+            crossed = boundary_crossings(str(name) for name in value)
             out[key] = {
-                f"patch{i}": sanitize_value(fields, key=key)
-                for i, (_name, fields) in enumerate(sorted(value.items()), 1)
+                crossed[str(name)]: sanitize_value(fields, key=key)
+                for name, fields in sorted(value.items())
             }
 
         elif key == CONFIG_FIELD_REASONS and isinstance(value, dict):
@@ -425,27 +511,15 @@ def _is_place(name: str) -> bool:
     return _PLACE.fullmatch(name) is not None
 
 
-class _Placer:
-    """Each name of `places` written as its place, in a string: wherever it stands as a word (not
-    inside a longer run of letters and digits: `h@air`, `system/air/fvSolution`, `air_to_plate`
-    all map, `airfoil` does not), found by one linear scan of the string's letter-and-digit runs
-    and a dictionary, whatever the number of names. A region header keeps its kind word
-    (`Solving for solid region solid` -> `Solving for solid region region2`). `places_only`:
-    leave a name shaped like a place as it is (text the case reader wrote by place)."""
+class _Words:
+    """Each name of `lookup` written as `lookup[name]`, in a string: wherever it stands as a word
+    (not inside a longer run of letters and digits: `h@air`, `system/air/fvSolution`,
+    `air_to_plate` all map, `airfoil` does not), found by one linear scan of the string's
+    letter-and-digit runs and a dictionary, whatever the number of names. The regions'
+    (`_Placer`) and the patches' (`place_bundle_patches`) one way to write a name in text."""
 
-    def __init__(self, places: list[str], *, places_only: bool = False):
-        from courant.case.config import region_pseudonym
-
-        listed = list(places[:MAX_PLACES])
-        self.lookup: dict[str, str] = {}
-        for name in listed:
-            if name and name != _FREE and name not in self.lookup:
-                self.lookup[name] = region_pseudonym(listed, name)
-        for name in places[MAX_PLACES:]:
-            if name:
-                self.lookup.setdefault(name, region_pseudonym((), name))
-        if places_only:
-            self.lookup = {n: p for n, p in self.lookup.items() if not _is_place(n)}
+    def __init__(self, lookup: dict[str, str]):
+        self.lookup = {n: w for n, w in lookup.items() if n}
         #: name by its first run of letters and digits: (name, characters before that run),
         #: longest name first.
         self.index: dict[str, list[tuple[str, int]]] = {}
@@ -457,16 +531,7 @@ class _Placer:
     def text(self, s: str) -> str:
         if not self.lookup or not s:
             return s
-        from courant.watcher.parser import _RE_REGION
-
-        out = []
-        for line in s.splitlines(keepends=True):
-            m = _RE_REGION.match(line)
-            if m and m.group(1) in self.lookup:
-                out.append(line[:m.start(1)] + self.lookup[m.group(1)] + line[m.end(1):])
-            else:
-                out.append(self._words(line))
-        return "".join(out)
+        return self._words(s)
 
     def _words(self, s: str) -> str:
         out, last = [], 0
@@ -494,6 +559,42 @@ class _Placer:
         if isinstance(v, tuple):
             return tuple(self.walk(x) for x in v)
         return v
+
+
+class _Placer(_Words):
+    """Each name of `places` written as its place, in a string, as `_Words` writes a name. A
+    region header keeps its kind word (`Solving for solid region solid` -> `Solving for solid
+    region region2`). `places_only`: leave a name shaped like a place as it is (text the case
+    reader wrote by place)."""
+
+    def __init__(self, places: list[str], *, places_only: bool = False):
+        from courant.case.config import region_pseudonym
+
+        listed = list(places[:MAX_PLACES])
+        lookup: dict[str, str] = {}
+        for name in listed:
+            if name and name != _FREE and name not in lookup:
+                lookup[name] = region_pseudonym(listed, name)
+        for name in places[MAX_PLACES:]:
+            if name:
+                lookup.setdefault(name, region_pseudonym((), name))
+        if places_only:
+            lookup = {n: p for n, p in lookup.items() if not _is_place(n)}
+        super().__init__(lookup)
+
+    def text(self, s: str) -> str:
+        if not self.lookup or not s:
+            return s
+        from courant.watcher.parser import _RE_REGION
+
+        out = []
+        for line in s.splitlines(keepends=True):
+            m = _RE_REGION.match(line)
+            if m and m.group(1) in self.lookup:
+                out.append(line[:m.start(1)] + self.lookup[m.group(1)] + line[m.end(1):])
+            else:
+                out.append(self._words(line))
+        return "".join(out)
 
 
 def _is_word_char(c: str) -> bool:
@@ -584,6 +685,128 @@ def place_bundle_regions(bundle: dict, places: list[str], *, config: bool = True
     return out
 
 
+# ---------------------------------------------------------------------------
+# Patch names (pre-1.1.0; found in the review of T-SOLVES-LIBRARY)
+# ---------------------------------------------------------------------------
+#
+# A patch's name is the case author's word (`turbine_blade_root_v3`; an OpenFOAM `word` may hold
+# dots and hyphens, so `gpu-node-47.acme-internal.net` is one). The cloud's copy of `boundary` has
+# named each patch `patch1`, `patch2`, ... in sorted-name order since 0.5.0
+# (`sanitize_config_view`), but the model's prompt is the bundle `assemble_bundle` builds, which
+# carried the names as the case wrote them: `boundary`'s keys, a finding's text
+# (`bc.overconstrained`) and `mesh_quality`'s `zero_area_patches`. One rule names a patch in both
+# (`patch_crossings`); a key the case reader wrote by place (`inlet@region1`) keeps its place
+# (`boundary_crossings`).
+
+#: A patch as `patch_crossings` writes one.
+_PATCH = re.compile(r"patch[1-9]\d*")
+#: Of a finding, the fields that may name a patch (its `field` is a field's name).
+_PATCH_FINDING_TEXT = ("title", "detail", "location")
+
+
+def patch_crossings(names) -> dict[str, str]:
+    """{patch name: what crosses for it} for every string of `names`: `patch1`, `patch2`, ... in
+    sorted-name order, as the cloud has always numbered them, never one two names share. A name
+    already written so (`patch7`) crosses as itself, so what crosses is crossed again as itself
+    (the agent sanitises and the API sanitises again); every other name takes the lowest number
+    no name holds. Deterministic, whatever order the names come in."""
+    named = sorted({n for n in names if isinstance(n, str)})
+    out = {n: n for n in named if _PATCH.fullmatch(n)}
+    taken = set(out)
+    k = 0
+    for name in named:
+        if name in taken:
+            continue
+        k += 1
+        while f"patch{k}" in taken:
+            k += 1
+        out[name] = f"patch{k}"
+    return out
+
+
+def _patch_split(key: str) -> tuple[str, str]:
+    """(the patch's name, the place the case reader wrote after it: `@region1`, `@a region`, or
+    "") of a `boundary` key (`_place_config` reads the same suffix)."""
+    from courant.watcher.parser import REGION_SEPARATOR
+
+    base, at, suffix = key.rpartition(REGION_SEPARATOR)
+    if at and (_is_place(suffix) or suffix == "a region"):
+        return base, at + suffix
+    return key, ""
+
+
+def boundary_crossings(keys) -> dict[str, str]:
+    """{`boundary` key: what crosses for it}: its patch as `patch_crossings` writes it, then the
+    place the case reader wrote after it (`turbine_root@region1` -> `patch1@region1`). A
+    pseudonym holds no `@`, so two keys never cross as one."""
+    split = {k: _patch_split(k) for k in keys if isinstance(k, str)}
+    crossed = patch_crossings(base for base, _ in split.values())
+    return {k: crossed[base] + at for k, (base, at) in split.items()}
+
+
+def _strings(v: Any, words: _Words) -> Any:
+    """`v` with every string in it (not a dictionary's key) written by `words`."""
+    if isinstance(v, str):
+        return words.text(v)
+    if isinstance(v, dict):
+        return {k: _strings(x, words) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_strings(x, words) for x in v]
+    if isinstance(v, tuple):
+        return tuple(_strings(x, words) for x in v)
+    return v
+
+
+def place_bundle_patches(bundle: dict) -> dict:
+    """A dumped Evidence Bundle with each patch written as what crosses for it (`patch_crossings`
+    over the patches `config_view`'s `boundary` and `mesh_quality`'s `zero_area_patches` name):
+    `boundary`'s keys, in the order read, each keeping the place its reader wrote
+    (`boundary_crossings`); `zero_area_patches`; and the name wherever it stands as a word in a
+    finding's text, the event window, the kept log lines and window, a prior attempt, and the
+    configuration's `unreadable` reasons and `unread_keys`. `bundle` itself when every patch
+    crosses as itself."""
+    view = bundle.get("config_view")
+    view = view if isinstance(view, dict) else None
+    boundary = (view or {}).get(CONFIG_FIELD_PSEUDONYMISED)
+    boundary = boundary if isinstance(boundary, dict) else None
+    mesh = bundle.get("mesh_quality")
+    empty = mesh.get("zero_area_patches") if isinstance(mesh, dict) else None
+    empty = list(empty) if isinstance(empty, (list, tuple)) else None
+    split = {k: _patch_split(k) for k in boundary or {} if isinstance(k, str)}
+    crossed = patch_crossings([*(base for base, _ in split.values()), *(empty or ())])
+    renames = {n: c for n, c in crossed.items() if n != c}
+    if not renames:
+        return bundle
+    words = _Words(renames)
+    out = dict(bundle)
+    if view is not None:
+        placed = dict(view)
+        if boundary is not None:
+            placed[CONFIG_FIELD_PSEUDONYMISED] = {
+                (crossed[split[k][0]] + split[k][1] if k in split else k): fields
+                for k, fields in boundary.items()}
+        for key in (CONFIG_FIELD_REASONS, "unread_keys"):
+            if isinstance(placed.get(key), dict):
+                placed[key] = _strings(placed[key], words)
+        out["config_view"] = placed
+    if empty is not None and isinstance(mesh, dict):
+        out["mesh_quality"] = {**mesh, "zero_area_patches": [
+            crossed[p] if isinstance(p, str) else p for p in empty]}
+    if "log_window" in out:
+        out["log_window"] = _strings(out["log_window"], words)
+
+    def each(key, fields):
+        if isinstance(out.get(key), list):
+            out[key] = [{**x, **{f: _strings(x[f], words) for f in fields if f in x}}
+                        if isinstance(x, dict) else x for x in out[key]]
+
+    each("event_window", ("payload",))
+    each("log_lines", ("text",))
+    each("prior_attempts", ("diff", "outcome"))
+    each("det_findings", _PATCH_FINDING_TEXT)
+    return out
+
+
 def _received_places(bundle: dict) -> list[str]:
     """The places a received bundle's regions are written by (`sanitize_bundle`), from the bundle
     as the boundary caps it: its configuration's `regions` (the first `MAX_PLACES`), the regions
@@ -657,8 +880,11 @@ def sanitize_bundle(bundle: dict) -> dict:
 
     # Residual series: downsample rather than drop — the shape is the evidence.
     series = clean.get("residual_series") or {}
+    # Its keys are residual names, which the case may have chosen (`residual_renames`); two
+    # never cross as one (`key_crossings`).
+    crossed = key_crossings(str(field) for field in series)
     clean["residual_series"] = {
-        str(field): [float(x) for x in values[:MAX_NUMERIC_SEQUENCE]]
+        crossed[str(field)]: [float(x) for x in values[:MAX_NUMERIC_SEQUENCE]]
         for field, values in series.items()
         if isinstance(values, (list, tuple))
     }

@@ -116,10 +116,14 @@ FORKS: dict[str, str] = {"esi": "ESI", "foundation": "Foundation", "opencfd": "O
 #: is read and not measured. Every other pair read is tier 3 (not supported): another fork, ESI
 #: v2112 and older, Foundation 8 and older, a `dev` or development build, and any release these
 #: lists do not name. ARC-14 keeps the fork out of the decision code, so the lists live here and
-#: `tier` is the one place a pair's tier is decided.
-TIER_1: tuple[Pair, ...] = tuple(Pair("esi", v) for v in ("v2406", "v2412", "v2512", "v2606"))
-TIER_1B: tuple[Pair, ...] = (Pair("esi", "v2312"), Pair("esi", "v2506"), Pair("foundation", "10"),
-                             Pair("foundation", "13"), Pair("foundation", "14"))
+#: `tier` is the one place a pair's tier is decided. ADP-6 as amended 17 Dec 2026: for 1.1.0,
+#: tier 1 is every ESI release of the last three years (ESI v2312 and v2506 moved from tier 1b,
+#: their fixtures committed and their solver tables packaged; T-TIER1-ESI-1-1-0), and tier 1b is
+#: Foundation 10, 13 and 14. `scripts/matrix_check.py` and the RM-21 script read these lists.
+TIER_1: tuple[Pair, ...] = tuple(Pair("esi", v) for v in ("v2312", "v2406", "v2412", "v2506",
+                                                          "v2512", "v2606"))
+TIER_1B: tuple[Pair, ...] = (Pair("foundation", "10"), Pair("foundation", "13"),
+                             Pair("foundation", "14"))
 TIER_2: tuple[Pair, ...] = (Pair("esi", "v2212"), Pair("esi", "v2306"), Pair("foundation", "9"),
                             Pair("foundation", "11"), Pair("foundation", "12"))
 #: The pairs D3 names as read (tiers 1, 1b and 2): tier 2 when not measured.

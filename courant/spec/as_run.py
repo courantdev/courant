@@ -299,9 +299,14 @@ class AsRun:
     def __init__(self, case_dir: str | Path, run: Run | None = None, *, macros: bool = False,
                  by_solver: bool = False, solver: bool = False,
                  turbulence_block: bool = False, whole: bool = False,
-                 compressed: bool = False, pair: Pair | None = None):
+                 compressed: bool = False, pair: Pair | None = None, stop_reason: bool = False):
         self.case = Path(case_dir)
         self.run = run
+        #: TRD VER-40 (`run.stop_reason`, behind --checks next): the endTime item reads why the
+        #: run stopped (`courant.spec.stop_reason`): a run stopped from outside before the
+        #: endTime is short of it, and a `runTimeControl` the log does not show met is not the
+        #: case's own stop.
+        self.stop_reason = stop_reason
         #: TRD APL-8: the (fork, version) pair the run was read as (the verdict's, or the
         #: drafter's reading of its reference), which the solver lookups here take (the regions
         #: and the mesh, `solver_mesh`); None when unread. Every caller in the package names it.
@@ -597,7 +602,14 @@ class AsRun:
             return deck.Found(f"stopAt {stop}", _CONTROL,
                               note=f"system/controlDict sets stopAt {stop}: the solver stops "
                                    f"{how}, not at its endTime {_fmt(end)}")
-        how, reached, basis = end_against(self.run, end, rel=rel, control_text=text)
+        # VER-40: only a stop the log shows is the case's own; controlDict's runTimeControl alone
+        # "may end it" (DO-4) no longer counts as one (`end_against`'s `logged_only`).
+        how, reached, basis = end_against(self.run, end, rel=rel, control_text=text,
+                                          logged_only=self.stop_reason)
+        if how == "unknown" and self.stop_reason:
+            short = self._stopped_short(end, rel, text)
+            if short is not None:
+                return short
         if how in ("unknown", "reached"):
             return found
         if how == "own":
@@ -606,6 +618,22 @@ class AsRun:
         return deck.Found(reached, run.log_name,
                           note=f"the run ended at t = {_fmt(reached)} ({run.log_name}), "
                                f"{how} its endTime {_fmt(end)}")
+
+    def _stopped_short(self, end: float, rel: float, text: str) -> deck.Found | None:
+        """VER-40: a run that did not end, stopped from outside (the clock, the launcher, a
+        signal, as the log quotes it) with its last step short of `end`: the time it reached,
+        cited. None otherwise (a log that only stops is VER-5.16's, not a nonconformance)."""
+        from courant.spec import stop_reason
+
+        stop = stop_reason.read(self.run, end_time=end, control_text=text, rel=rel)
+        run = self.run
+        if (stop is None or run is None or not stop.from_outside or stop.at is None
+                or end - stop.at <= max(rel * abs(end), run.last_delta_t or 0.0)):
+            return None
+        return deck.Found(stop.at, run.log_name,
+                          note=f"the run was stopped from outside at t = {_fmt(stop.at)} "
+                               f"({run.log_name}: '{(stop.evidence or '')[:120]}'), before its "
+                               f"endTime {_fmt(end)}")
 
     # ---------------------------------------------------------------- the turbulence model
     def _model(self, item, found: deck.Found) -> deck.Found:
@@ -796,7 +824,7 @@ class AsRun:
             # Binary as well as ascii (FLD-7): the tutorials' own `writeFormat binary` writes
             # a binary polyMesh, and the mesh items are not checked on a mesh left unread.
             owner = polymesh.read_labels(d / "owner", binary=True)
-            neighbour = polymesh.read_labels(d / "neighbour", binary=True)
+            neighbour = polymesh.read_neighbour(d / "neighbour", owner, binary=True)  # VER-41
             cells = polymesh.cell_count(owner, neighbour, polymesh.noted_cells(d / "owner"))
         except polymesh.UnsupportedFormat as exc:       # "owner is binary: convert it ..."
             return SolvedMesh(where, note=f"{where}/{exc}")
@@ -951,14 +979,17 @@ class AsRun:
                                f"{said} ({how}), so the scale it was solved at is not known")
 
 
-def control_text(case: str | Path, whole: bool = False) -> str:
+def control_text(case: str | Path, whole: bool = False, *, cannot_tell: bool = False) -> str:
     """`system/controlDict`'s comment-stripped text ("" when it cannot be read), for the entries
     the end time is judged on (`stopAt`, a `runTimeControl` function object). With `whole`
     (`spec.read_whole`, `--checks next`) read as the solver reads it (`deck.expand`): an
     `#include`d function object is seen, as simpleCar's `#include "runTimeControls"` (deck-oracle
-    DO-4); without it as 0.7.0 reads it, as written. `#includeFunc` is not followed."""
+    DO-4); without it as 0.7.0 reads it, as written. `#includeFunc` is not followed. With
+    `cannot_tell` (`deck._read_text`'s; VER-40's stop reason, behind `--checks next`) a `system/`
+    that cannot be searched is "" too; without it `Path.is_file`'s exception reaches the caller,
+    whose handler says it (`AsRun.read`), as 0.7.0's did."""
     case = Path(case)
-    text, _ = deck._read_text(case, _CONTROL)
+    text, _ = deck._read_text(case, _CONTROL, cannot_tell=cannot_tell)
     if text and whole:
         try:
             return deck.expand(text, case / _CONTROL, case)
@@ -967,8 +998,8 @@ def control_text(case: str | Path, whole: bool = False) -> str:
     return text or ""
 
 
-def end_against(run: Run | None, end: float, *, rel: float,
-                control_text: str = "") -> tuple[str, float | None, str | None]:
+def end_against(run: Run | None, end: float, *, rel: float, control_text: str = "",
+                logged_only: bool = False) -> tuple[str, float | None, str | None]:
     """Where the run ended against `end`, the endTime it was given: (how, the time its last step
     reached, a basis). One definition, for the endTime item (SPEC-13) and the verdict's
     not-checked line on a run without one (`sentences.ENDED_SHORT`).
@@ -980,19 +1011,53 @@ def end_against(run: Run | None, end: float, *, rel: float,
     - "own": short of it, on a criterion of the case's own: the solver printed its own stop
       (`... solution converged in N iterations`, `stopping calculation`), or `control_text`
       (the case's controlDict) holds a `runTimeControl` function object;
-    - "before" or "past": anywhere else."""
+    - "before" or "past": anywhere else.
+
+    `logged_only` (TRD VER-40, `run.stop_reason`, behind --checks next): only a stop the log
+    shows is the case's own; a `runTimeControl` in `control_text` alone ("may end it", DO-4) is
+    not one. Every reader of the end under that switch passes it here, so the rule is one: the
+    endTime item (`AsRun._end_time`), the ended-short line (`pipeline._ended_elsewhere`) and
+    `stop_reason.read`."""
     if run is None or not run.ended or run.last_time is None:
         return "unknown", None, None
     reached = run.last_time
-    if abs(reached - end) <= max(rel * abs(end), run.last_delta_t or 0.0):
+    if _against(run, end, rel=rel) == "reached":
         return "reached", reached, None
     if reached < end and run.own_stop:
         return "own", reached, (f"the run ended at {_fmt(reached)} on its own criterion "
                                 f"({run.log_name}: '{run.own_stop[:80]}')")
-    if reached < end and _RUN_TIME_CONTROL.search(control_text):
+    if reached < end and not logged_only and _RUN_TIME_CONTROL.search(control_text):
         return "own", reached, (f"the run ended at {_fmt(reached)}; the case's runTimeControl "
                                 "function object may end it")
-    return ("before" if reached < end else "past"), reached, None
+    return _against(run, end, rel=rel), reached, None
+
+
+def _against(run: Run, end: float, *, rel: float) -> str:
+    """Where `run`'s last step stands against `end`: "reached" within one time step, or `rel`,
+    of it; else "before" or "past". The one comparison `end_against` and `how_far` make; the run
+    has a last time (`Run.last_time`)."""
+    reached = cast(float, run.last_time)
+    if abs(reached - end) <= max(rel * abs(end), run.last_delta_t or 0.0):
+        return "reached"
+    return "before" if reached < end else "past"
+
+
+def how_far(run: Run | None, end: float | None, *,
+            rel: float) -> tuple[float | None, str | None, float | None]:
+    """How far a run's log got, whether or not it ended (TRD VER-39: the sentence of a log whose
+    end is unknown, VER-5.16): (its last time step, where that stands against `end` as
+    `end_against` compares it, `_against`: "reached", "before" or "past", or None with no `end`;
+    the last `ExecutionTime` the log printed, in seconds, or None). (None, None, None) when no
+    step carries a time."""
+    if run is None or run.last_time is None:
+        return None, None, None
+    from courant.events import EventKind
+
+    clock = next((float(e.payload.exec_time) for e in reversed(run.events)
+                  if e.kind is EventKind.RESIDUAL
+                  and getattr(e.payload, "exec_time", None) is not None), None)
+    where = _against(run, end, rel=rel) if end is not None else None
+    return run.last_time, where, clock
 
 
 def _cell_total(counts) -> int:

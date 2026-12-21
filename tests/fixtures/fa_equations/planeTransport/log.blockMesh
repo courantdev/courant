@@ -1,0 +1,93 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : blockMesh
+Date   : Dec 18 2026
+Time   : 17:10:07
+Host   :
+PID    : 223
+I/O    : uncollated
+Case   :
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Creating block mesh from "system/blockMeshDict"
+No non-linear block edges defined
+No non-planar block faces defined
+Creating topology blocks
+
+Creating topology patches - from boundary section
+
+Creating block mesh topology - scaling/transform applied later
+
+Check topology
+
+	Basic statistics
+		Number of internal faces : 4
+		Number of boundary faces : 16
+		Number of defined boundary faces : 16
+		Number of undefined boundary faces : 0
+	Checking patch -> block consistency
+
+Creating block offsets
+Creating merge list (topological search)...
+
+Creating polyMesh from blockMesh
+Creating patches
+Creating cells
+Creating points with scale (0.1 0.1 0.1)
+    Block 0 cell size :
+        i : 0.005 .. 0.005
+        j : 0.0025 .. 0.0025
+        k : 0.01 .. 0.01
+
+    Block 1 cell size :
+        i : 0.005 .. 0.005
+        j : 0.0025 .. 0.0025
+        k : 0.01 .. 0.01
+
+    Block 2 cell size :
+        i : 0.005 .. 0.005
+        j : 0.0025 .. 0.0025
+        k : 0.01 .. 0.01
+
+    Block 3 cell size :
+        i : 0.005 .. 0.005
+        j : 0.0025 .. 0.0025
+        k : 0.01 .. 0.01
+
+No patch pairs to merge
+
+Writing polyMesh with 0 cellZones
+----------------
+Mesh Information
+----------------
+  boundingBox: (0 0 0) (0.4 0.1 0.01)
+  nPoints: 6642
+  nCells: 3200
+  nFaces: 12920
+  nInternalFaces: 6280
+----------------
+Patches
+----------------
+  patch 0 (start: 6280 size: 40) name: inlet
+  patch 1 (start: 6320 size: 160) name: bound
+  patch 2 (start: 6480 size: 40) name: outlet
+  patch 3 (start: 6520 size: 3200) name: bottom
+  patch 4 (start: 9720 size: 1200) name: top1
+  patch 5 (start: 10920 size: 1200) name: top2
+  patch 6 (start: 12120 size: 800) name: outflow
+
+End
+

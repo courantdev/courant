@@ -22,6 +22,11 @@ alone for an empty list), the label and scalar widths and the byte order from th
 `arch` line, never guessed; anything else is refused with a reason rather than half-read. A
 caller that does not ask gets the refusal it always got. Each file is noted for the verdict's
 manifest once its bytes are read, parsed or not (VER-14, `reads.reading`).
+
+`neighbour` is read through `read_neighbour` alone. Under `mesh.neighbour_padding` (TRD VER-41,
+`--checks next`) it is read as `polyMesh::initMesh` reads it: a list as long as `owner`, the
+boundary faces padded with -1 as older writers wrote it, is cut at its first -1, and a negative
+label left is refused (`init_mesh_neighbour`).
 """
 
 from __future__ import annotations
@@ -30,6 +35,9 @@ import gzip
 import re
 import sys
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -72,6 +80,39 @@ def cell_count(owner: np.ndarray, neighbour: np.ndarray, noted: int | None = Non
     return top
 
 
+def face_geometry(points: np.ndarray, faces) -> tuple[np.ndarray, np.ndarray]:
+    """(centres, area vectors) of `faces` over `points`, as OpenFOAM builds them
+    (`primitiveMesh::makeFaceCentresAndAreas`, the module docstring), vectorised by face size:
+    the one construction, of a cell mesh's faces (`Mesh`) and of a finite-area mesh's faces,
+    which are its polyMesh's (`faMesh::calcFaceCentres`; `courant.case.area_courant`)."""
+    centres = np.empty((len(faces), 3))
+    areas = np.empty((len(faces), 3))
+    sizes = np.fromiter((len(f) for f in faces), dtype=np.int64, count=len(faces))
+    chunks = [(n, idx[k:k + _CHUNK]) for n in np.unique(sizes)
+              for idx in (np.nonzero(sizes == n)[0],) for k in range(0, len(idx), _CHUNK)]
+    for n, idx in chunks:                     # in chunks, so the temporaries stay small
+        p = points[np.stack([np.asarray(faces[i]) for i in idx])]       # (m, n, 3)
+        if n == 3:
+            areas[idx] = 0.5 * np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+            centres[idx] = p.mean(axis=1)
+            continue
+        est = p.mean(axis=1)
+        nxt = np.roll(p, -1, axis=1)
+        tri_n = np.cross(nxt - p, est[:, None] - p)      # 2 x triangle area vectors
+        tri_c = (p + nxt + est[:, None]) / 3.0
+        sum_n = tri_n.sum(axis=1)
+        mag = np.linalg.norm(sum_n, axis=1)
+        real = mag >= ROOTVSMALL
+        unit = np.zeros_like(sum_n)
+        unit[real] = sum_n[real] / mag[real, None]
+        w = np.einsum("mnk,mk->mn", tri_n, unit)
+        c = est.copy()
+        c[real] = (w[real, :, None] * tri_c[real]).sum(axis=1) / w[real].sum(axis=1)[:, None]
+        centres[idx] = c
+        areas[idx] = np.where(real[:, None], 0.5 * sum_n, 0.0)
+    return centres, areas
+
+
 @dataclass(frozen=True)
 class Mesh:
     points: np.ndarray                  # (P, 3)
@@ -96,34 +137,8 @@ class Mesh:
 
     @cached_property
     def _face_geometry(self) -> tuple[np.ndarray, np.ndarray]:
-        """(centres, areas), vectorised by face size."""
-        faces = self.faces
-        centres = np.empty((len(faces), 3))
-        areas = np.empty((len(faces), 3))
-        sizes = np.fromiter((len(f) for f in faces), dtype=np.int64, count=len(faces))
-        chunks = [(n, idx[k:k + _CHUNK]) for n in np.unique(sizes)
-                  for idx in (np.nonzero(sizes == n)[0],) for k in range(0, len(idx), _CHUNK)]
-        for n, idx in chunks:                     # in chunks, so the temporaries stay small
-            p = self.points[np.stack([np.asarray(faces[i]) for i in idx])]       # (m, n, 3)
-            if n == 3:
-                areas[idx] = 0.5 * np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
-                centres[idx] = p.mean(axis=1)
-                continue
-            est = p.mean(axis=1)
-            nxt = np.roll(p, -1, axis=1)
-            tri_n = np.cross(nxt - p, est[:, None] - p)      # 2 x triangle area vectors
-            tri_c = (p + nxt + est[:, None]) / 3.0
-            sum_n = tri_n.sum(axis=1)
-            mag = np.linalg.norm(sum_n, axis=1)
-            real = mag >= ROOTVSMALL
-            unit = np.zeros_like(sum_n)
-            unit[real] = sum_n[real] / mag[real, None]
-            w = np.einsum("mnk,mk->mn", tri_n, unit)
-            c = est.copy()
-            c[real] = (w[real, :, None] * tri_c[real]).sum(axis=1) / w[real].sum(axis=1)[:, None]
-            centres[idx] = c
-            areas[idx] = np.where(real[:, None], 0.5 * sum_n, 0.0)
-        return centres, areas
+        """(centres, areas), vectorised by face size (`face_geometry`)."""
+        return face_geometry(self.points, self.faces)
 
     @property
     def face_centres(self) -> np.ndarray:
@@ -333,6 +348,18 @@ def _widths(arch: str | None, path: Path) -> tuple[np.dtype, np.dtype]:
     return np.dtype(f"<i{int(sizes['label']) // 8}"), np.dtype(f"<f{int(sizes['scalar']) // 8}")
 
 
+@contextmanager
+def inflating(path) -> Iterator[None]:
+    """While `path` is read, a `.gz` cut short (`EOFError`) or corrupt (`zlib.error`) raises a
+    `ValueError`, as a file that does not parse: not read. The one rule for a `.gz` that does not
+    inflate, of the mesh reader (`_raw`), its cost bounds (`mesh.polymesh_bytes`,
+    `mesh._over_bounds`) and the area Courant number's reads (`courant.case.area_courant`)."""
+    try:
+        yield
+    except (EOFError, zlib.error) as exc:       # cut short or corrupt: not read, a ValueError
+        raise ValueError(f"{Path(path).name} cannot be decompressed: {exc}") from None
+
+
 def _raw(path: Path) -> bytes:
     """The file's bytes; a `.gz` one decompressed, to the bound `_body` holds it to."""
     if path.suffix != ".gz":
@@ -340,11 +367,8 @@ def _raw(path: Path) -> bytes:
     from courant.case import mesh
 
     bound = mesh.POLYMESH_MAX_BYTES
-    try:
-        with gzip.open(path, "rb") as fh:
-            raw = fh.read(bound + 1)
-    except (EOFError, zlib.error) as exc:       # cut short or corrupt: not read, a ValueError
-        raise ValueError(f"{path.name} cannot be decompressed: {exc}") from None
+    with inflating(path), gzip.open(path, "rb") as fh:
+        raw = fh.read(bound + 1)
     if len(raw) > bound:
         raise ValueError(f"{path.name} decompresses past the reader's {bound // 2**20} MiB bound")
     return raw
@@ -525,10 +549,75 @@ def read_labels(path: str | Path, *, binary: bool = False) -> np.ndarray:
     return _read(Path(path), lambda p: _label_list(p, binary))
 
 
+#: Whether `neighbour` is read as `polyMesh::initMesh` reads it (`mesh.neighbour_padding`, TRD
+#: VER-41, behind `--checks next`): set by `as_init_mesh` where the mode is known (the ingest's
+#: case reader, the verdict, `courant preflight`, `courant spec`). None, outside every one: what
+#: the default mode gives (`shrinks_padding`), so a promotion turns it on for every reader.
+_INIT_MESH: ContextVar[bool | None] = ContextVar("courant_neighbour_padding", default=None)
+
+
+@contextmanager
+def as_init_mesh(on: bool) -> Iterator[None]:
+    """The `neighbour` readers within read as `polyMesh::initMesh` does when `on`
+    (`enabled(NEIGHBOUR_PADDING, checks)`); off, the list as the file holds it."""
+    token = _INIT_MESH.set(bool(on))
+    try:
+        yield
+    finally:
+        _INIT_MESH.reset(token)
+
+
+def shrinks_padding() -> bool:
+    """Whether the readers here run under `mesh.neighbour_padding` (`as_init_mesh`), else what
+    the default mode gives."""
+    on = _INIT_MESH.get()
+    if on is None:
+        from courant.verify.checks import NEIGHBOUR_PADDING, enabled
+
+        return enabled(NEIGHBOUR_PADDING)
+    return on
+
+
+def init_mesh_neighbour(owner: np.ndarray, neighbour: np.ndarray, *,
+                        on: bool | None = None) -> np.ndarray:
+    """`neighbour` as v2406's `polyMesh::initMesh` reads it (src/OpenFOAM/meshes/polyMesh/
+    polyMeshInitMesh.C), when `on` (None: `shrinks_padding()`). A list as long as `owner` is the
+    older writers' padded form: "For backward compatibility ... shrink to remove the -1s padding",
+    cut at its first -1 whatever follows. Then a negative label left is initMesh's FatalError
+    ("Illegal cell label"), raised as a ValueError. A shorter list is never shrunk. Off, the list
+    as read (numpy then reads a -1 as the last cell). The one rule; asked by `read_neighbour`."""
+    if not (shrinks_padding() if on is None else on):
+        return neighbour
+    if len(neighbour) == len(owner):
+        pad = np.flatnonzero(neighbour == -1)
+        if len(pad):
+            neighbour = neighbour[:pad[0]]
+    bad = np.flatnonzero(neighbour < 0)
+    if len(bad):
+        raise ValueError(f"Illegal cell label {int(neighbour[bad[0]])} in neighbour addressing "
+                         f"for face {int(bad[0])}")
+    return neighbour
+
+
+def read_neighbour(path: str | Path, owner: np.ndarray, *, binary: bool = False) -> np.ndarray:
+    """A polyMesh's `neighbour` file, plain or `.gz` (binary only when `binary`, FLD-7), read as
+    the solver reads it beside its `owner` (`init_mesh_neighbour`, TRD VER-41). The one reader of
+    `neighbour`: the mesh reader's, the spec's as-run mesh's and the resolution floor's. Noted
+    for the manifest once its bytes are read (VER-14)."""
+    return init_mesh_neighbour(owner, read_labels(path, binary=binary))
+
+
 def read_points(path: str | Path, *, binary: bool = False, max_n: int | None = None) -> np.ndarray:
     """A polyMesh `points` file, (P, 3); a binary one only when `binary` (FLD-7). More than
     `max_n` points is refused from the list's size, before it is parsed. Noted (VER-14)."""
     return _read(Path(path), lambda p: _points(p, max_n, binary))
+
+
+def read_faces(path: str | Path, *, binary: bool = False,
+               max_faces: int | None = None) -> tuple[np.ndarray, ...]:
+    """A polyMesh `faces` file, each face its point labels; a binary one only when `binary`
+    (FLD-7). More than `max_faces` faces is refused from the list's size. Noted (VER-14)."""
+    return _read(Path(path), lambda p: _faces(p, max_faces, binary))
 
 
 def _read(path: Path, parse):
@@ -717,7 +806,7 @@ def _read_mesh(path, max_faces: int | None, binary: bool = False) -> Mesh:
                                                      binary))
     faces = _read(path("faces"), lambda p: _faces(p, max_faces, binary))
     owner = _read(path("owner"), lambda p: _label_list(p, binary))
-    neighbour = _read(path("neighbour"), lambda p: _label_list(p, binary))
+    neighbour = read_neighbour(path("neighbour"), owner, binary=binary)       # VER-41
     boundary = _read(path("boundary"), lambda p: _boundary(p, binary))
     n_cells = cell_count(owner, neighbour, noted_cells(path("owner")))
     return Mesh(points=points, faces=faces, owner=owner, neighbour=neighbour,

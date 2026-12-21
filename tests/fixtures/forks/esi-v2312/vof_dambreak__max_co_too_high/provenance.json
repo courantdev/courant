@@ -1,0 +1,88 @@
+{
+ "cap_s": 900,
+ "case": "vof_dambreak",
+ "command": [
+  "docker",
+  "run",
+  "--rm",
+  "--pull",
+  "never",
+  "--network",
+  "none",
+  "--cpus",
+  "2",
+  "--name",
+  "courant-forkfix-esi-v2312-vof-dambreak--max-co-too-high",
+  "--user",
+  "1002:1002",
+  "-v",
+  "<work>:/work",
+  "--entrypoint",
+  "/bin/bash",
+  "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "-lc",
+  "source /usr/lib/openfoam/openfoam2312/etc/bashrc 2>/dev/null || true\n(\nset -e\ncp -r \"$FOAM_TUTORIALS/multiphase/interFoam/laminar/damBreak/damBreak\" /tmp/case\ncd /tmp/case\n[ -d 0.orig ] && [ ! -d 0 ] && cp -r 0.orig 0 || true\nfoamDictionary -entry endTime -set 0.3 system/controlDict > /dev/null\nfoamDictionary -entry 'maxCo' -set '10' system/controlDict > /dev/null\n)\necho $? > /work/stage.exit\nif [ \"$(cat /work/stage.exit)\" = 0 ]; then\n  cd /tmp/case\n  timeout -k 30 900 bash -c 'blockMesh > log.blockMesh 2>&1 && setFields > log.setFields 2>&1 && interFoam > log.interFoam 2>&1'\n  echo $? > /work/run.exit\nfi\n[ -d /tmp/case ] && cp -r /tmp/case /work/case\nexit 0\n"
+ ],
+ "cores": 2.0,
+ "date": "2026-12-18T02:11:10+00:00",
+ "expect_end": null,
+ "fault": {
+  "commands": [
+   "foamDictionary -entry 'maxCo' -set '10' system/controlDict > /dev/null"
+  ],
+  "expects_code": "NUM.CFL_VIOLATION",
+  "id": "max_co_too_high",
+  "override": null,
+  "silent": false
+ },
+ "files": {
+  "inputs.tar.gz": "6e289f2d2f03f9d4a9385a61c29827f973ad0c2d96d63c92518621da67f65524",
+  "log.blockMesh.gz": "de25a9dcd41078f22307d543f4146ae8ac1452101999b5a757cbeac3216e3cc6",
+  "log.interFoam.gz": "ee4b267c674b85428248f2f7c655361f718e14681c067982eb131fd9bb56d612",
+  "log.setFields.gz": "237ebb6d41db74e71aada358a03e781a8881c9fcf7616d926406eee739854b8d"
+ },
+ "fork": "esi",
+ "generator": {
+  "cases_sha256": "fc4f6b5632f2824c41047e52fde0904d25e439bb517943d67e53af14382effe6",
+  "commit": "ed016ede2fd1d3b4b72a61fc3e057e5c93379612",
+  "script": "scripts/fork_fixtures.py",
+  "script_sha256": "c3089f2adbee605c9346d41a902040221bd3d9208e8a9fb26b60eba00c44adcc"
+ },
+ "healthy": false,
+ "image": {
+  "architecture": "amd64",
+  "given": "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "id": "sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2",
+  "kind": "digest",
+  "labels": {
+   "org.opencontainers.image.ref.name": "ubuntu",
+   "org.opencontainers.image.version": "22.04"
+  },
+  "lock_name": "openfoam-esi-2312",
+  "os": "linux",
+  "reference": "opencfd/openfoam-default:2312",
+  "repo_digests": [
+   "opencfd/openfoam-default@sha256:097e45046a74ee1dae3e6135df0c42723ba55092d246e7c9932f3bfa1e89b7b2"
+  ]
+ },
+ "pre": [
+  "blockMesh",
+  "setFields"
+ ],
+ "run": "vof_dambreak__max_co_too_high",
+ "schema": "courant.fork-fixture/1",
+ "solver": "interFoam",
+ "solver_version": "v2312",
+ "status": {
+  "error": null,
+  "run_exit": 0,
+  "seconds": 1.8,
+  "stage_exit": 0,
+  "timed_out": false
+ },
+ "tutorial": "multiphase/interFoam/laminar/damBreak/damBreak",
+ "tutorials": {
+  "in_image": true
+ },
+ "version": "esi-v2312"
+}

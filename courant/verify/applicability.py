@@ -1,5 +1,5 @@
-"""Where each check applies, and the decision it feeds (TRD APL-3, APL-4; docs/specs/
-spec-applicability.md D3, D4, D6, D10).
+"""Where each check applies, and the decision it feeds (TRD APL-3, APL-4; the applicability
+spec D3, D4, D6, D10).
 
 Every registry entry of `courant.verify.kinds` gets `applies(subject) -> (bool, why)` here,
 attached with `dataclasses.replace` (`REGISTRY`, `BY_ID`), without rewriting an entry:
@@ -164,23 +164,39 @@ def _value(v):
     return list(v) if isinstance(v, tuple) else v
 
 
+def measured_kinds(env: dict) -> tuple[str, ...]:
+    """TRD ADP-13 (T-ENVELOPE-ZONE-MEASURED): the kinds of `env` a run may be a member of, sorted:
+    those whose pair, the membership's `fork` (`envelope_document` holds it equal to the pair the
+    kind was made on; `fingerprint.pair_of_fact`), is in the measured set, `courant.forks.MEASURED`
+    (the one definition, which holds an admitted candidate). A pair's kinds are packaged before it
+    is measured (R-VER-15), and a kind of a pair outside the set is no kind the error rates were
+    measured on: zone 1 needs a measured pair. A kind whose pair cannot be told is none."""
+    from courant import forks
+    from courant.case.fingerprint import pair_of_fact
+
+    return tuple(sorted(n for n, k in env["kinds"].items()
+                        if pair_of_fact(k["membership"].get("fork")) in forks.MEASURED))
+
+
 def in_envelope(fingerprint, env: dict | None = None) -> tuple[str | None, str]:
     """(the measured kind the fingerprint is a member of, why), or (None, why it is outside).
 
     A member agrees with a kind's membership key on every fact it read; a fact not read
     (`unknown`) matches any value, since it is no evidence that the case is another kind. Of
-    several kinds that agree, the first by name."""
+    several kinds that agree, the first by name. Only the kinds of measured pairs are asked
+    (`measured_kinds`): the envelope's other kinds place no run, in or out."""
     env = env if env is not None else envelope()
     if env is None:
         return None, NOT_ASSESSED_NO_ENVELOPE
     mine = {k: _value(v) for k, v in fingerprint.membership()}
-    for name in sorted(env["kinds"]):
+    names = measured_kinds(env)
+    for name in names:
         key = env["kinds"][name]["membership"]
         if all(mine.get(f) == UNKNOWN or mine.get(f) == key.get(f) for f in key):
             unread = membership_unread(fingerprint, name, env)
             return name, (f"a measured kind ({name})"
                           + (f"; not read: {', '.join(unread)}" if unread else ""))
-    return _outside(mine, env)
+    return _outside(mine, env, names)
 
 
 def membership_unread(fingerprint, kind: str | None, env: dict | None = None) -> tuple[str, ...]:
@@ -193,9 +209,19 @@ def membership_unread(fingerprint, kind: str | None, env: dict | None = None) ->
     return tuple(sorted(f for f in env["kinds"][kind]["membership"] if mine.get(f) == UNKNOWN))
 
 
-def _outside(mine: dict, env: dict) -> tuple[None, str]:
+def _outside(mine: dict, env: dict, names: tuple[str, ...]) -> tuple[None, str]:
+    if not names:
+        # no kind is asked: say why (no pair measured, as when the supported-versions table is
+        # refused, or no kind of a measured pair packaged), not the first fact the run read
+        from courant import forks
+
+        if not forks.MEASURED:
+            return None, ("outside the measured envelope: no pair is measured"
+                          + ("; the supported-versions table is refused (courant doctor says why)"
+                             if forks.REFUSED else ""))
+        return None, "outside the measured envelope: it holds no kind of a measured pair"
     for f in env.get("membership") or sorted(mine):
-        seen = {_json(env["kinds"][n]["membership"].get(f)) for n in env["kinds"]}
+        seen = {_json(env["kinds"][n]["membership"].get(f)) for n in names}
         if mine.get(f) != UNKNOWN and _json(mine.get(f)) not in seen:
             return None, f"outside the measured envelope: {f} {_shown(mine.get(f))} is no measured kind's"
     return None, "outside the measured envelope: no measured kind has these facts together"
@@ -239,7 +265,7 @@ class Subject:
     #: reference's value for each fact it pins, the run's for the rest); None: `fingerprint`.
     #: Only the envelope (`kind`) is asked of it; laws and contracts read the run's own facts.
     envelope_fingerprint: object | None = field(default=None, compare=False)
-    #: TRD VER-30 (`reader.rm40_gaps`): the verdict's one answer of `reading.prescribed_flow`
+    #: TRD VER-30 (`reader.prescribed_flow`, by default from 1.1.0): the verdict's one answer of `reading.prescribed_flow`
     #: (the switch and the line; None: not prescribed), asked once by the pipeline of the case
     #: and the log; `...`: not handed (the pre-run check), asked by `viscosity_used`.
     prescribed: object = field(default=..., compare=False)
@@ -288,6 +314,27 @@ class Subject:
 
 
 # ---------------------------------------------------------------- the bars
+def _area_series_alone(subject: Subject) -> bool:
+    """TRD APL-17 as amended (`fa.equations`): whether `cfl.max` judged only the area Courant
+    number computed from the case (`CheckContext.computed_courant`), on the limit it was judged
+    on (`checkers.area_fixed_step`): the switch is on, the verdict's solver solves on the area
+    mesh alone and reads no `adjustTimeStep`, and the log printed no Courant number."""
+    from courant.verify import checks
+
+    if not checks.enabled(checks.FA_EQUATIONS, subject.checks):
+        return False
+    from courant.case.area_courant import solves_on_area_alone
+    from courant.diagnosis.checkers import area_fixed_step
+    from courant.events import EventKind
+
+    if not solves_on_area_alone(subject.solver, pair=subject.pair):
+        return False
+    if any(getattr(e.payload, "courant_max", None) is not None for e in subject.events
+           if e.kind is EventKind.RESIDUAL):
+        return False
+    return area_fixed_step(subject.solver, pair=subject.pair)
+
+
 def bar_of(code: str, subject: Subject) -> str | None:
     """Which bar a finding or result of `code` fired on, for a two-bar id (`kinds.BAR_EVIDENCE`),
     re-asked of the one definition its check asked; None for a one-bar id."""
@@ -302,7 +349,7 @@ def bar_of(code: str, subject: Subject) -> str | None:
     )
 
     if code == "cfl.max":
-        return courant_bar(subject.config)
+        return courant_bar(subject.config, fixed_step=_area_series_alone(subject))
     events = list(subject.events)
     if code == "convergence.residual" and not judged_on_the_bar(subject.config, subject.checks):
         peak = peak_courant(events)
@@ -338,11 +385,17 @@ Answer = tuple[bool, str]
 def _steady_courant(s: Subject) -> Answer:
     """VER-13a (`cfl.steady`), as `cfl.*`'s applicability: a declared steady solve's Courant
     number is pseudo-time and decides nothing (`checkers.steady_courant`, the one definition)."""
-    from courant.diagnosis.checkers import steady_courant
+    from courant.diagnosis.checkers import local_euler_courant, steady_courant
 
     why = steady_courant(s.config, s.log_text, s.checks)
     if why is not None:
         return False, f"a declared steady solve ({why}): its Courant number decides nothing (VER-13a)"
+    # VER-38 (c), under `reader.noaccept`: on local time stepping the printed number is the
+    # global step's, and each cell takes its own (`checkers.local_euler_courant`).
+    lts = local_euler_courant(s.config, s.log_text, s.checks)
+    if lts is not None:
+        return False, (f"local time stepping ({lts}): the Courant number printed is the global "
+                       "step's, and each cell takes its own (VER-38)")
     return True, "not a declared steady solve"
 
 
@@ -361,7 +414,8 @@ def _laminar_regime(s: Subject) -> Answer:
 def viscosity_used(*, config, solver: str | None, case_dir: str | None,
                    checks: str, prescribed=..., events=()) -> Answer:
     """`physics.nu`'s own condition: a viscosity the run's equations use. Not on a prescribed
-    flow (TRD VER-30, behind `reader.rm40_gaps`; `reading.prescribed_flow`, the one fact): the
+    flow (TRD VER-30, `reader.prescribed_flow`, by default from 1.1.0; `reading.prescribed_flow`,
+    the one fact): the
     solver's own loop then skips the rest of each outer iteration after the phase fraction's
     advection (interIsoFoam.C:168, `if (pimple.frozenFlow()) { continue; }`), so `UEqn.H`,
     `pEqn.H` and `turbulence->correct()` (interIsoFoam.C:173, 178 and 183), the only equations a
@@ -388,6 +442,34 @@ def _viscosity_used(s: Subject) -> Answer:
                           checks=s.checks, prescribed=s.prescribed, events=s.events)
 
 
+def volume_mesh_solved(s: Subject) -> Answer:
+    """TRD APL-17 (T-FA-MESH, behind `mesh.finite_area`): the volume-mesh rules' own condition, a
+    solver that solves on the volume mesh. False only when every Exec line of the log that names
+    a solver (`solvers.exec_lines` filtered by `solvers.names_a_solver`, the primitives
+    `solvers.solver_exec` reads; never the controlDict's `application`, which a case can rename)
+    names one that solves only on the finite-area mesh, by the run's pair's generated table
+    (`solvers.solves_on_area_only`): the carrier mesh's aspect ratio, non-orthogonality and
+    skewness then say nothing of what was solved. Not the last solver alone: a log written by a
+    volume solver and then a finite-area one (`(icoFoam; sphereSurfactantFoam) > log.run`) holds
+    a solve on the volume mesh, and the rules apply (the review of a283bf3e). No log, no Exec
+    line naming a solver, a solver the table does not hold: the rules apply (D10)."""
+    from courant.case import solvers
+    from courant.verify.checks import FA_MESH, enabled
+
+    if not enabled(FA_MESH, s.checks):
+        return True, "a solver that solves on the volume mesh"
+    ran = [e.program for e in solvers.exec_lines(s.log_text) if solvers.names_a_solver(e.program)]
+    if ran and all(solvers.solves_on_area_only(p, pair=s.pair) is True for p in ran):
+        names = ", ".join(dict.fromkeys(ran))
+        return False, (f"the log's solver, {names}, solves only on the finite-area mesh, so "
+                       "the volume mesh's quality says nothing of what it solved (APL-17)")
+    return True, "a solver that solves on the volume mesh"
+
+
+def _volume_mesh_solved(s: Subject) -> Answer:
+    return volume_mesh_solved(s)
+
+
 #: TRD VER-30 (T-GATE-READERS-1, requirement (3); the review of 70e0cadd): why an entry marked
 #: `kinds.Entry.advisory_only` (`bounds.phase_fraction_overshoot`, a tolerance chosen from four
 #: runs of one kind of case, no measured rule) never decides. `applies` answers it before
@@ -401,7 +483,9 @@ ADVISORY_ONLY = ("an advisory with no measured rule (a tolerance chosen from fou
 
 
 #: The conditions that were switches of their own (D3), by entry id; they act on every run.
-#: `physics.nu`'s (TRD VER-30, `viscosity_used`) acts only behind `reader.rm40_gaps`.
+#: `physics.nu`'s (TRD VER-30, `viscosity_used`) acts only under `reader.prescribed_flow` (by
+#: default from 1.1.0); the
+#: volume-mesh rules' (TRD APL-17, `volume_mesh_solved`) only behind `mesh.finite_area`.
 _OWN_CONDITIONS = {
     "cfl.max@own": _steady_courant,
     "cfl.max@default": _steady_courant,
@@ -409,6 +493,9 @@ _OWN_CONDITIONS = {
     "cfl.absurd_at_start": _steady_courant,
     "physics.laminar_unstable": _laminar_regime,
     "physics.nu": _viscosity_used,
+    "mesh.aspect_ratio": _volume_mesh_solved,
+    "mesh.non_orthogonality": _volume_mesh_solved,
+    "mesh.skewness": _volume_mesh_solved,
 }
 
 
@@ -474,34 +561,67 @@ def _patch_mach(patch: str, u: dict, t: dict, gas) -> float | None:
 
     if gas is None:
         return None
-    gamma, r = gas
     own_u, own_t = u.get(patch) or {}, t.get(patch) or {}
     vel, temp = own_u.get("value"), own_t.get("value")
     if own_u.get("type") != "fixedValue" or not vel or len(vel) != 3 \
             or own_t.get("type") != "fixedValue" or not temp \
             or len(set(temp)) != 1 or temp[0] <= 0:
         return None
+    if callable(gas):                   # VER-38 (a): a JANAF gas, at the patch's own T
+        gas = gas(temp[0])
+        if gas is None:
+            return None
+    gamma, r = gas
     return math.sqrt(sum(x * x for x in vel)) / math.sqrt(gamma * r * temp[0])
 
 
+def _janaf_at(janaf):
+    """TRD VER-38 (a): (gamma, R) of a JANAF perfect gas (`_foam_reader.janaf_gas`) at a
+    temperature, from its Cp there (`regime.janaf_cp`, None outside [Tlow, Thigh]), or None at
+    every temperature where molWeight is not a finite number above zero."""
+    import math
+
+    from courant.case.regime import R_UNIVERSAL, janaf_cp
+
+    try:
+        mw = float(janaf["molWeight"])
+    except (KeyError, TypeError, ValueError):
+        mw = math.nan
+    # janaf_cp's own condition (finite, above zero): no R where it reads no Cp
+    r = R_UNIVERSAL / mw if math.isfinite(mw) and mw > 0 else None
+
+    def at(temp: float):
+        cp = janaf_cp(janaf, temp) if r is not None else None
+        return (cp / (cp - r), r) if cp is not None and cp > r else None
+    return at
+
+
 def _supersonic(s: Subject) -> str | None:
+    return _supersonic_read(s)[0]
+
+
+def _supersonic_read(s: Subject) -> tuple[str | None, bool]:
     """What was read that shows the flow through every over-constrained patch
     (`CaseConfig.overconstrained_patches`) may be supersonic, in words, or None: each patch's
     own Mach number (`_patch_mach`), at least `SUPERSONIC_MACH`, a = sqrt(gamma R T),
     R = R_universal / molWeight, gamma = Cp / (Cp - R). A supersonic condition elsewhere in the
     case (a `supersonicFreestream` far field) clears no patch, and one patch whose Mach number is
     not read, or is below the bar, keeps the law deciding (the second review of 0.8.0, C1). What
-    cannot be read shows nothing."""
+    cannot be read shows nothing.
+
+    `_supersonic_read` gives the words and whether a JANAF gas's Cp was read for them (TRD
+    VER-38 (a), under `reader.noaccept`): where no `hConst` Cp is read, the case's own JANAF
+    gas (`_foam_reader.janaf_gas`) at each patch's own fixed T (`_janaf_at`)."""
     from courant.case._foam_reader import patch_entries
     from courant.case.regime import R_UNIVERSAL
     from courant.verify import checks
 
     c, case = s.config, s.case_dir
     if c is None or not case or getattr(c, "regions", None):
-        return None
+        return None, False
     bad = c.overconstrained_patches(s.checks)
     if not bad:
-        return None
+        return None, False
     compressed = checks.enabled("case.zero_compressed", s.checks)
     u = patch_entries(case, "0/U", compressed) or {}
     t = patch_entries(case, "0/T", compressed) or {}
@@ -511,14 +631,23 @@ def _supersonic(s: Subject) -> str | None:
         r = R_UNIVERSAL / mw
         if cp > r:
             gas = (cp / (cp - r), r)
+    janaf = False
+    if gas is None and checks.enabled(checks.READER_NOACCEPT, s.checks):
+        from courant.case._foam_reader import janaf_gas
+
+        read = janaf_gas(case)
+        if read is not None:
+            gas, janaf = _janaf_at(read), True
     machs = []
     for patch in bad:
         mach = _patch_mach(patch, u, t, gas)
         if mach is None or mach < SUPERSONIC_MACH:
-            return None
+            return None, False
         machs.append(mach)
     return ("an inlet Mach number of " + ", ".join(f"{m:.3g}" for m in machs)
-            + f" (at least {SUPERSONIC_MACH:g})")
+            + f" (at least {SUPERSONIC_MACH:g})"
+            + (", from the JANAF gas's Cp at each patch's own T (VER-38)" if janaf else "")), \
+        janaf
 
 
 def _overconstrained(s: Subject) -> Answer:
@@ -549,6 +678,41 @@ def overconstrained_holds(*, config, solver: str | None, case_dir: str | None,
     (`courant.verify.policy.held_by_own_condition`)."""
     return _overconstrained(Subject(fingerprint=None, config=config, solver=solver,
                                     case_dir=case_dir, checks=checks))
+
+
+def noaccept(code: str, s: Subject) -> str | None:
+    """TRD VER-38: when a reader correction that cannot accept (`reader.noaccept`) is what sets
+    the finding or result `code` (a registry entry's id, or its code) aside on this subject, the
+    words for it, which begin with the code; else None. (a) `bc.overconstrained` set aside on a
+    Mach number read from a JANAF gas's Cp (`_supersonic_read`); (c) a `cfl.*` entry set aside on
+    local time stepping (`checkers.local_euler_courant`, where VER-13a's steady solve does not
+    already set it aside). The policy holds a provisional accept with any of them
+    `insufficient` (`policy.apply_noaccept`)."""
+    from courant.verify import checks
+
+    if not checks.enabled(checks.READER_NOACCEPT, s.checks):
+        return None
+    name = code.split("@", 1)[0]
+    if name.startswith("cfl."):
+        from courant.diagnosis.checkers import local_euler_courant, steady_courant
+
+        if steady_courant(s.config, s.log_text, s.checks) is None:
+            lts = local_euler_courant(s.config, s.log_text, s.checks)
+            if lts is not None:
+                return (f"{name}, set aside on local time stepping ({lts}) by a reader "
+                        "correction not yet measured (VER-38)")
+    if name == "bc.overconstrained" and _supersonic_read(s)[1]:
+        return (f"{name}, set aside on an inlet Mach number read from the JANAF gas's Cp at the "
+                "patch's own temperature by a reader correction not yet measured (VER-38)")
+    return None
+
+
+def noaccept_held(code: str, *, config, solver: str | None, case_dir: str | None, checks: str,
+                  log_text: str | None = None) -> str | None:
+    """`noaccept` asked without the applicability decision, of the subject the default path's
+    `held_by_own_condition` asks (`overconstrained_holds`'s)."""
+    return noaccept(code, Subject(fingerprint=None, config=config, solver=solver,
+                                  case_dir=case_dir, checks=checks, log_text=log_text))
 
 
 def _steady_bars(s: Subject) -> dict[str, float]:
@@ -810,6 +974,11 @@ class Decision:
     envelope_reason: str | None = None
     membership_source: str | None = None
     membership_unread: tuple[str, ...] = ()
+    #: TRD VER-38 (`reader.noaccept`): for each finding or result above INFO or OK that a reader
+    #: correction which cannot accept set aside (`noaccept`), the words for it. Not serialised:
+    #: the policy holds a provisional accept with any of them `insufficient`
+    #: (`policy.apply_noaccept`), and the verdict names them.
+    noaccept: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
         fp = self.fingerprint
@@ -829,5 +998,5 @@ __all__ = [
     "PAIR_NOT_MEASURED", "REGISTRY", "Advisory", "Decision", "Item", "Subject", "applies",
     "bar_of", "capped", "entry_for",
     "envelope", "envelope_document", "envelope_json", "in_envelope", "kind_name",
-    "stops_on_its_own",
+    "measured_kinds", "stops_on_its_own",
 ]

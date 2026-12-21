@@ -52,7 +52,7 @@ run, and is not tested. Claude Desktop, VS Code, Windsurf and Gemini CLI take th
 | `check_convergence` | Where the monitored answer stopped changing |
 | `preflight` | The setup check before a solve |
 | `spec_check` | A case against a task specification, without a log |
-| `draft_spec` | A specification drafted from a reference case, and its hash; writes nothing |
+| `draft_spec` | A specification drafted from a reference case, and its hash; the tool itself writes nothing (usage counts may be recorded and sent after it, [NETWORK.md](NETWORK.md)) |
 | `explain_code` | What a code in a verdict means, what to change, what is not checked |
 | `list_failure_modes` | The failure modes Courant can name |
 | `verifier_certification` | The error rates published for this version |
@@ -66,3 +66,12 @@ directory that holds it, where the server will not start until you name one (exi
 `--timeout SECONDS` bounds how long a tool call may read (the same default as `courant verify
 --timeout`); a call stopped at the limit is answered with one line naming the limit and the file
 being read.
+
+`verify_run`'s `log_read_limit` is `courant verify --log-read-limit`: Courant reads at most 512 MiB
+of a solver log and judges a longer log on its head (`insufficient`); a size such as `"4GiB"`
+reads more of it and can only raise the limit. A call may raise it only as far as the server
+allows: `--max-log-read-limit SIZE` (default 512 MiB, so no call raises it), set by whoever runs
+the server, since a raised limit costs the host memory and time in proportion to it (about 3
+bytes of memory per character, up to 6 for a log holding an emoji, and minutes per GiB). Raise
+`--timeout` with it: a call's own `timeout` can only lower the server's. A verdict read with a
+raised limit states it in `tool.log_read_limit`, so it is never taken for the default's.

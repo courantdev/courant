@@ -216,13 +216,29 @@ class CaseConfig(BaseModel):
     #: dictionary or a view (`from_dict`, `from_view`): it is not what the case's files say, so no
     #: dump carries it and every view keeps its bytes.
     pair: Pair | None = Field(default=None, exclude=True)
+    #: TRD VER-35 (`residual.linear_last`, behind `--checks next`): the field the run's solver
+    #: solves as its one linear scalar equation, when the pipeline read that solver (the log's)
+    #: in v2406's generated set and found no source declared in the case directory
+    #: (`convergence.linear_solver_of`); None otherwise. Set by the pipeline beside `pair`, never
+    #: from a dictionary or a view, and never dumped, so every view and document keeps its bytes.
+    linear_solver: str | None = Field(default=None, exclude=True)
+    #: TRD APL-17 as amended 18 Dec 2026 (`fa.equations`, behind `--checks next`): for a run whose
+    #: log's solver solves on the area mesh alone (`solvers.solves_on_area_only`), whether its
+    #: area march is declared steady, read from `system/finite-area/faSchemes` by the case
+    #: reader's rule (`area_courant.steady_area_march`: every `ddtSchemes` entry steadyState, the
+    #: file read whole); None for any other run, or with the switch off. `checkers.
+    #: declares_steady` answers from it, so `steady_courant` and the reading check ask one
+    #: question. Set by the pipeline beside `pair`, never from a dictionary or a view, and never
+    #: dumped, so every view and document keeps its bytes.
+    area_ddt_steady: bool | None = Field(default=None, exclude=True)
 
     @classmethod
     def from_dict(cls, data: dict) -> "CaseConfig":
         """A configuration from a plain dictionary. `ddt_read_whole` is never taken from one: it
         says the case reader read `system/fvSchemes` itself, which a dictionary can only state
         (TRD VER-13a; `read_case_config` sets it on what this returns)."""
-        d = {k: v for k, v in data.items() if k not in ("ddt_read_whole", "pair")}
+        d = {k: v for k, v in data.items()
+             if k not in ("ddt_read_whole", "pair", "linear_solver", "area_ddt_steady")}
         if "linear_solvers" in d and d["linear_solvers"]:
             d["linear_solvers"] = {
                 k: (v if isinstance(v, LinearSolverSpec)
@@ -242,7 +258,9 @@ class CaseConfig(BaseModel):
         if not view:
             return None
         try:
-            config = cls.model_validate({k: v for k, v in view.items() if k != "pair"})
+            config = cls.model_validate({k: v for k, v in view.items()
+                                         if k not in ("pair", "linear_solver",
+                                                       "area_ddt_steady")})
         except Exception:  # noqa: BLE001 — not a configuration view: none, as with no view
             return None
         if read_here or not config.ddt_read_whole:
@@ -256,7 +274,9 @@ class CaseConfig(BaseModel):
                   solver: str | None = None,
                   merge_values: bool = False, compressed: bool = False,
                   patches: bool = False,
-                  pair: Pair | None = None) -> "CaseConfig":  # pragma: no cover - needs a case
+                  pair: Pair | None = None,
+                  braced: bool = False,
+                  area: bool = False) -> "CaseConfig":  # pragma: no cover - needs a case
         """Parse a real OpenFOAM case with foamlib (live path). `buoyancy=False` leaves out
         `constant/g`, and so the wall faces read from the mesh files (TRD VER-17), as the gate
         does under the default `--checks` (GATE-13). `directives=True` reads a dictionary whose
@@ -280,14 +300,20 @@ class CaseConfig(BaseModel):
         the mesh's patches as v2406 resolves `boundaryField` (`case.boundary_patches`, `--checks
         next`, VER-3g). `pair` is the (fork, version) pair the caller read the run as
         (`forks.pair_of`), which the reader's solver lookups take and the configuration keeps
-        (`CaseConfig.pair`); None, the default, when the caller has no reading (APL-8)."""
+        (`CaseConfig.pair`); None, the default, when the caller has no reading (APL-8).
+        `braced=True` reads a `fvSchemes` whose `divSchemes` value holds one braced dictionary
+        when two reads agree entry for entry (`case.braced_values`, `--checks next`, TRD
+        VER-34); without it such a file is `unreadable`, as before. `area=True` reads a
+        finite-area-only solver's `system/finite-area/faSolution` solver entries into
+        `linear_solvers` (`fa.equations`, `--checks next`, TRD APL-17 as amended 18 Dec 2026);
+        without it the file is not opened."""
         from courant.case._foam_reader import read_case_config
 
         return read_case_config(case_dir, buoyancy=buoyancy, directives=directives,
                                 steady_ddt=steady_ddt, zero_unlisted=zero_unlisted,
                                 regions=regions, regions_whole=regions_whole, solver=solver,
                                 merge_values=merge_values, compressed=compressed,
-                                patches=patches, pair=pair)
+                                patches=patches, pair=pair, braced=braced, area=area)
 
     def regions_read_whole(self) -> bool:
         """Whether every region's own dictionaries the reader reads (`system/<region>/fvSchemes`,

@@ -1,0 +1,106 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       polyBoundaryMesh;
+    location    "constant/rightSolid/polyMesh";
+    object      boundary;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+9
+(
+    maxX
+    {
+        type            patch;
+        nFaces          4;
+        startFace       52;
+    }
+    minZ
+    {
+        type            patch;
+        inGroups        1(wall);
+        nFaces          7;
+        startFace       56;
+    }
+    maxZ
+    {
+        type            patch;
+        inGroups        1(wall);
+        nFaces          0;
+        startFace       63;
+    }
+    rightSolid_to_bottomWater
+    {
+        type            mappedWall;
+        inGroups        2(wall mappedPatch);
+        nFaces          32;
+        startFace       63;
+        sampleMode      nearestPatchFace;
+        sampleRegion    bottomWater;
+        samplePatch     bottomWater_to_rightSolid;
+    }
+    rightSolid_to_topAir
+    {
+        type            mappedWall;
+        inGroups        2(wall mappedPatch);
+        nFaces          32;
+        startFace       95;
+        sampleMode      nearestPatchFace;
+        sampleRegion    topAir;
+        samplePatch     topAir_to_rightSolid;
+    }
+    rightSolid_to_heater
+    {
+        type            mappedWall;
+        inGroups        2(wall mappedPatch);
+        nFaces          0;
+        startFace       127;
+        sampleMode      nearestPatchFace;
+        sampleRegion    heater;
+        samplePatch     heater_to_rightSolid;
+    }
+    procBoundary2to0
+    {
+        type            processor;
+        inGroups        1(processor);
+        nFaces          5;
+        startFace       127;
+        matchTolerance  0.0001;
+        transform       unknown;
+        myProcNo        2;
+        neighbProcNo    0;
+    }
+    procBoundary2to1
+    {
+        type            processor;
+        inGroups        1(processor);
+        nFaces          1;
+        startFace       132;
+        matchTolerance  0.0001;
+        transform       unknown;
+        myProcNo        2;
+        neighbProcNo    1;
+    }
+    procBoundary2to3
+    {
+        type            processor;
+        inGroups        1(processor);
+        nFaces          7;
+        startFace       133;
+        matchTolerance  0.0001;
+        transform       unknown;
+        myProcNo        2;
+        neighbProcNo    3;
+    }
+)
+
+// ************************************************************************* //

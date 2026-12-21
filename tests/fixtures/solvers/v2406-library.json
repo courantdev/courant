@@ -1,0 +1,806 @@
+{
+ "library_trees": [
+  "src/ODE",
+  "src/TurbulenceModels/compressible",
+  "src/TurbulenceModels/incompressible",
+  "src/TurbulenceModels/phaseCompressible",
+  "src/TurbulenceModels/phaseIncompressible",
+  "src/TurbulenceModels/turbulenceModels",
+  "src/combustionModels",
+  "src/dynamicFvMesh",
+  "src/dynamicMesh",
+  "src/engine",
+  "src/faOptions",
+  "src/fileFormats",
+  "src/finiteArea",
+  "src/finiteVolume",
+  "src/fvOptions",
+  "src/functionObjects",
+  "src/lagrangian/DSMC",
+  "src/lagrangian/basic",
+  "src/lagrangian/coalCombustion",
+  "src/lagrangian/distributionModels",
+  "src/lagrangian/intermediate",
+  "src/lagrangian/molecularDynamics/molecularMeasurements",
+  "src/lagrangian/molecularDynamics/molecule",
+  "src/lagrangian/molecularDynamics/potential",
+  "src/lagrangian/spray",
+  "src/meshTools",
+  "src/optimisation",
+  "src/overset",
+  "src/phaseSystemModels",
+  "src/randomProcesses",
+  "src/regionFaModels",
+  "src/regionModels/pyrolysisModels",
+  "src/regionModels/regionModel",
+  "src/regionModels/surfaceFilmModels",
+  "src/sampling",
+  "src/surfMesh",
+  "src/thermophysicalModels/SLGThermo",
+  "src/thermophysicalModels/barotropicCompressibilityModel",
+  "src/thermophysicalModels/basic",
+  "src/thermophysicalModels/chemistryModel",
+  "src/thermophysicalModels/laminarFlameSpeed",
+  "src/thermophysicalModels/radiation",
+  "src/thermophysicalModels/reactionThermo",
+  "src/thermophysicalModels/solidChemistryModel",
+  "src/thermophysicalModels/solidThermo",
+  "src/thermophysicalModels/specie",
+  "src/thermophysicalModels/thermophysicalProperties",
+  "src/transportModels"
+ ],
+ "not_named": [
+  {
+   "at": "src/faOptions/sources/derived/jouleHeatingSource/jouleHeatingSource.C:126",
+   "var": "V_",
+   "via": "faOption"
+  },
+  {
+   "at": "src/faOptions/sources/derived/jouleHeatingSource/jouleHeatingSource.C:137",
+   "var": "V_",
+   "via": "faOption"
+  },
+  {
+   "at": "src/functionObjects/initialisation/hydrostaticPressure/hydrostaticPressure.C:135",
+   "var": "ph_rgh",
+   "via": "functionObject"
+  },
+  {
+   "at": "src/functionObjects/solvers/electricPotential/electricPotential.C:365",
+   "var": "eV",
+   "via": "functionObject"
+  },
+  {
+   "at": "src/functionObjects/solvers/energyTransport/energyTransport.C:379",
+   "var": "s",
+   "via": "functionObject"
+  },
+  {
+   "at": "src/functionObjects/solvers/energyTransport/energyTransport.C:411",
+   "var": "s",
+   "via": "functionObject"
+  },
+  {
+   "at": "src/functionObjects/solvers/scalarTransport/scalarTransport.C:288",
+   "var": "s",
+   "via": "functionObject"
+  },
+  {
+   "at": "src/functionObjects/solvers/scalarTransport/scalarTransport.C:326",
+   "var": "s",
+   "via": "functionObject"
+  },
+  {
+   "at": "src/functionObjects/solvers/scalarTransport/scalarTransport.C:346",
+   "var": "s",
+   "via": "functionObject"
+  }
+ ],
+ "schema": "v2406-solvers/3",
+ "script": "scripts/v2406_solvers.py --library",
+ "selectable": {
+  "faOption": [
+   {
+    "at": "src/faOptions/sources/derived/jouleHeatingSource/jouleHeatingSource.C:126",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/faOptions/sources/derived/jouleHeatingSource/jouleHeatingSource.C:137",
+    "template": null,
+    "type": null
+   }
+  ],
+  "functionObject": [
+   {
+    "at": "src/functionObjects/initialisation/hydrostaticPressure/hydrostaticPressure.C:135",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/functionObjects/solvers/electricPotential/electricPotential.C:365",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/functionObjects/solvers/energyTransport/energyTransport.C:379",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/functionObjects/solvers/energyTransport/energyTransport.C:411",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/functionObjects/solvers/scalarTransport/scalarTransport.C:288",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/functionObjects/solvers/scalarTransport/scalarTransport.C:326",
+    "template": null,
+    "type": null
+   },
+   {
+    "at": "src/functionObjects/solvers/scalarTransport/scalarTransport.C:346",
+    "template": null,
+    "type": null
+   }
+  ],
+  "fvOption": [
+   {
+    "at": "src/fvOptions/sources/derived/jouleHeatingSource/jouleHeatingSource.C:160",
+    "template": "{word}:V",
+    "type": "scalar"
+   },
+   {
+    "at": "src/fvOptions/sources/derived/jouleHeatingSource/jouleHeatingSource.C:170",
+    "template": "{word}:V",
+    "type": "scalar"
+   }
+  ],
+  "model": [
+   {
+    "at": "applications/solvers/combustion/PDRFoam/PDRModels/turbulence/PDRkEpsilon/PDRkEpsilon.C:174",
+    "base": "RASModel",
+    "template": "epsilon",
+    "type": "scalar",
+    "word": "PDRkEpsilon"
+   },
+   {
+    "at": "applications/solvers/combustion/PDRFoam/PDRModels/turbulence/PDRkEpsilon/PDRkEpsilon.C:192",
+    "base": "RASModel",
+    "template": "k",
+    "type": "scalar",
+    "word": "PDRkEpsilon"
+   },
+   {
+    "at": "applications/solvers/combustion/PDRFoam/XiModels/transport/transport.C:119",
+    "base": "XiModel",
+    "template": "Xi",
+    "type": "scalar",
+    "word": "transport"
+   }
+  ],
+  "packingModel": [
+   {
+    "at": "src/lagrangian/intermediate/submodels/MPPIC/PackingModels/Implicit/Implicit.C:215",
+    "template": "{word}:alpha",
+    "type": "scalar"
+   }
+  ]
+ },
+ "selectable_trees": {
+  "faOption": [
+   "src/faOptions"
+  ],
+  "functionObject": [
+   "src/functionObjects"
+  ],
+  "fvOption": [
+   "src/fvOptions"
+  ],
+  "packingModel": [
+   "src/lagrangian/intermediate/submodels/MPPIC/PackingModels"
+  ]
+ },
+ "solvers": {
+  "DPMDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "DPMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "MPPICDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "MPPICFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "MPPICInterFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "PDRFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "SRFPimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "SRFSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "XiDyMFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "XiEngineFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "XiFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "acousticFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "adjointOptimisationFoam": {
+   "fields": [],
+   "not_followed": [
+    {
+     "at": "src/optimisation/adjointOptimisation/adjoint/optimisation/optimisationManager/optimisationManager/optimisationManager.C:444",
+     "call": "primalSolvers_[psI].solve()"
+    },
+    {
+     "at": "src/optimisation/adjointOptimisation/adjoint/optimisation/optimisationManager/optimisationManager/optimisationManager.C:454",
+     "call": "adjointSolverManagers_[amI].solveAdjointEquations()"
+    }
+   ]
+  },
+  "adjointShapeOptimizationFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "boundaryFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "buoyantBoussinesqPimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "buoyantBoussinesqSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "buoyantPimpleFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "buoyantSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "cavitatingDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "cavitatingFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "chemFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "chtMultiRegionFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "chtMultiRegionSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "chtMultiRegionTwoPhaseEulerFoam": {
+   "fields": [
+    {
+     "at": "src/phaseSystemModels/reactingEuler/twoPhaseSystem/twoPhaseSystem.C:313",
+     "template": "alpha.{phase}",
+     "type": "scalar",
+     "via": "class"
+    }
+   ],
+   "not_followed": [
+    {
+     "at": "src/phaseSystemModels/reactingEuler/multiphaseSystem/PhaseSystems/PopulationBalancePhaseSystem/PopulationBalancePhaseSystem.C:251",
+     "call": "fluid.solve()"
+    }
+   ]
+  },
+  "coalChemistryFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "coldEngineFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "compressibleInterDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "compressibleInterFilmFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "compressibleInterFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "compressibleInterIsoFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "compressibleMultiphaseInterFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "dnsFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "driftFluxFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "dsmcFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "electrostaticFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "engineFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "financialFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "fireFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "icoFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "icoReactingMultiphaseInterFoam": {
+   "fields": [
+    {
+     "at": "src/phaseSystemModels/multiphaseInter/phasesSystem/multiphaseSystem/multiphaseSystem.C:340",
+     "template": "alpha.{phase}",
+     "type": "scalar",
+     "via": "class"
+    }
+   ],
+   "not_followed": [
+    {
+     "at": "applications/solvers/multiphase/icoReactingMultiphaseInterFoam/YEqns.H:53",
+     "call": "phase.solveYi()"
+    }
+   ]
+  },
+  "icoUncoupledKinematicParcelDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "icoUncoupledKinematicParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "interCondensatingEvaporatingFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "interFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "interIsoFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "interMixingFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "interPhaseChangeDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "interPhaseChangeFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "kinematicParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "laplacianFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "liquidFilmFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "magneticFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "mdEquilibrationFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "mdFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "mhdFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "multiphaseEulerFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "multiphaseInterFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "nonNewtonianIcoFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overBuoyantPimpleDyMFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "overCompressibleInterDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overInterDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overInterPhaseChangeDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overLaplacianDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overPimpleDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overPotentialFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overRhoPimpleDyMFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "overRhoSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "overSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "pimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "pisoFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "porousSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "potentialFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "potentialFreeSurfaceDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "potentialFreeSurfaceFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "reactingFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "reactingHeterogenousParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "reactingMultiphaseEulerFoam": {
+   "fields": [],
+   "not_followed": [
+    {
+     "at": "src/phaseSystemModels/reactingEuler/multiphaseSystem/PhaseSystems/PopulationBalancePhaseSystem/PopulationBalancePhaseSystem.C:251",
+     "call": "fluid.solve()"
+    }
+   ]
+  },
+  "reactingParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "reactingTwoPhaseEulerFoam": {
+   "fields": [
+    {
+     "at": "src/phaseSystemModels/reactingEuler/twoPhaseSystem/twoPhaseSystem.C:313",
+     "template": "alpha.{phase}",
+     "type": "scalar",
+     "via": "class"
+    }
+   ],
+   "not_followed": [
+    {
+     "at": "src/phaseSystemModels/reactingEuler/multiphaseSystem/PhaseSystems/PopulationBalancePhaseSystem/PopulationBalancePhaseSystem.C:251",
+     "call": "fluid.solve()"
+    }
+   ]
+  },
+  "rhoCentralFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "rhoPimpleAdiabaticFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "rhoPimpleFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "rhoPorousSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "rhoReactingBuoyantFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "rhoReactingFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "rhoSimpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "scalarTransportFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "shallowWaterFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "simpleCoalParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "simpleFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "simpleReactingParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "simpleSprayFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "solidDisplacementFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "solidEquilibriumDisplacementFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "solidFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "sonicDyMFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "sonicFoam": {
+   "fields": [
+    {
+     "at": "src/finiteVolume/cfdTools/compressible/rhoEqn.H:45",
+     "template": "rho",
+     "type": "scalar",
+     "via": "header"
+    }
+   ],
+   "not_followed": []
+  },
+  "sonicLiquidFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "sphereSurfactantFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "sprayDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "sprayFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "surfactantFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "thermoFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "twoLiquidMixingFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "twoPhaseEulerFoam": {
+   "fields": [
+    {
+     "at": "src/phaseSystemModels/twoPhaseEuler/twoPhaseSystem/twoPhaseSystem/twoPhaseSystem.C:501",
+     "template": "alpha.{phase}",
+     "type": "scalar",
+     "via": "class"
+    }
+   ],
+   "not_followed": []
+  },
+  "uncoupledKinematicParcelDyMFoam": {
+   "fields": [],
+   "not_followed": []
+  },
+  "uncoupledKinematicParcelFoam": {
+   "fields": [],
+   "not_followed": []
+  }
+ },
+ "source": "opencfd/openfoam-default@sha256:dd5aa20630a55722663bf83ba0cb74870cba130081303e32e3865007fa2aa35a (sources tar sha256 a954673509c47402716ac6024752fc0c74e3eba06c3584d970a000be5d138ccc; library tar sha256 5375c722894368e3577035f6b7e078fd2379055111bce42cb36d577fb97fcc97)",
+ "tree": "applications/solvers"
+}

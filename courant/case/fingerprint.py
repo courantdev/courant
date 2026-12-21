@@ -418,15 +418,8 @@ class _Reading:
         return os.path.join(str(self.case), *rel.split("/"))
 
     def _exists(self, rel: str) -> bool | None:
-        """Whether `rel` is there (a link followed); None when that cannot be told."""
-        from courant.case.reads import may_read, unknown
-
-        p = self._path(rel)
-        if not may_read(p):
-            return None
-        if unknown(p) is not None:
-            return None
-        return os.path.exists(p)
+        """Whether `rel` is there (a link followed); None when that cannot be told (`_there`)."""
+        return _there(str(self.case), rel)
 
     def _known_app(self) -> bool:
         return solvers.is_known(self.app, "next", pair=self.pair)
@@ -891,37 +884,89 @@ class _Reading:
         return groups
 
     def _turbulence_file(self, candidates: tuple[str, ...]) -> tuple[str, str]:
-        """(turbulence, turbulence_model) from the first of `candidates` that is there."""
-        from courant.case._foam_reader import _entries_of, _get, turbulence_entries
-        from courant.case.reads import plain_or_gz
+        """(turbulence, turbulence_model) from the first of `candidates` that is there
+        (`turbulence_in`, the one reading)."""
+        return turbulence_in(str(self.case), candidates)
 
-        for rel in candidates:
-            if self._exists(rel) is None:
-                raise _NotRead(rel)
-            path = plain_or_gz(self._path(rel))
-            if not os.path.lexists(path):
-                continue
-            f = _open(path, rel)
-            _directive_free(_entries_of(f), rel)          # a top-level directive: not read (M3)
-            data = turbulence_entries(f)
-            sim = str(data.get("turbulence_type", "")).strip()
-            if sim not in ("laminar", "RAS", "LES"):
-                raise _NotRead(rel)
-            if sim == "laminar":
-                block = _get(f, "laminar")
-                if block is None:
-                    return "laminar", "Stokes"                # laminarModel.C, no `laminar` block
-                model = _get(f, "laminar", "model") or _get(f, "laminar", "laminarModel")
-                if not isinstance(model, str) or not _WORD.fullmatch(model):
-                    raise _NotRead(rel)
-                return "laminar", model
-            if data.get("turbulence_switch") is False:
-                return sim, "off"
-            model = data.get("turbulence_model")
+
+def _there(case: str, rel: str) -> bool | None:
+    """Whether `rel` is there in `case` (a link followed); None when that cannot be told (a
+    confinement refuses it, MCP-3, or a directory on the way cannot be searched)."""
+    from courant.case.reads import may_read, unknown
+
+    p = os.path.join(case, *rel.split("/"))
+    if not may_read(p):
+        return None
+    if unknown(p) is not None:
+        return None
+    return os.path.exists(p)
+
+
+def turbulence_in(case: str, candidates: tuple[str, ...]) -> tuple[str, str]:
+    """(turbulence, turbulence_model) from the first of `candidates` (case-relative turbulence
+    dictionaries) that is there: the one reading of what a turbulence dictionary selects, read
+    whole (a top-level directive or macro is not read, M3; `_open`, guarded and noted, VER-14) or
+    `_NotRead`. `laminar` with its stress model (`Stokes` when no `laminar` block is written,
+    laminarModel.C), `RAS` or `LES` with the model, or `off` when its `turbulence` switch is off.
+    The fingerprint's turbulence fact and `region_is_laminar` (TRD VER-37) ask it."""
+    from courant.case._foam_reader import _entries_of, _get, turbulence_entries
+    from courant.case.reads import plain_or_gz
+
+    for rel in candidates:
+        if _there(case, rel) is None:
+            raise _NotRead(rel)
+        path = plain_or_gz(os.path.join(case, *rel.split("/")))
+        if not os.path.lexists(path):
+            continue
+        f = _open(path, rel)
+        _directive_free(_entries_of(f), rel)          # a top-level directive: not read (M3)
+        data = turbulence_entries(f)
+        sim = str(data.get("turbulence_type", "")).strip()
+        if sim not in ("laminar", "RAS", "LES"):
+            raise _NotRead(rel)
+        if sim == "laminar":
+            block = _get(f, "laminar")
+            if block is None:
+                return "laminar", "Stokes"                # laminarModel.C, no `laminar` block
+            model = _get(f, "laminar", "model") or _get(f, "laminar", "laminarModel")
             if not isinstance(model, str) or not _WORD.fullmatch(model):
                 raise _NotRead(rel)
-            return sim, model
-        raise _NotRead(candidates[-1])
+            return "laminar", model
+        if data.get("turbulence_switch") is False:
+            return sim, "off"
+        model = data.get("turbulence_model")
+        if not isinstance(model, str) or not _WORD.fullmatch(model):
+            raise _NotRead(rel)
+        return sim, model
+    raise _NotRead(candidates[-1])
+
+
+def region_is_laminar(case: str, region: str) -> bool:
+    """TRD VER-37 (T-REGION-LAMINAR): whether `region`'s own turbulence dictionaries
+    (`TURBULENCE_FILES` under `constant/<region>/`) are read whole as laminar: at least one is
+    there, and every one there reads `laminar` (`turbulence_in`, each asked alone). v2406 opens
+    `turbulenceProperties` (`turbulenceModel::propertiesName`), OpenFOAM.org `momentumTransport`;
+    both are asked, so a region holding the two is laminar only when both say so. False for
+    anything else: a file absent everywhere, one that cannot be told there, read only in part,
+    a macro or directive, RAS or LES. Read-only; each file read is noted (VER-14)."""
+    from courant.case._foam_reader import TURBULENCE_FILES
+    from courant.case.reads import plain_or_gz
+
+    found = False
+    for rel in (f"constant/{region}/{f.split('/')[-1]}" for f in TURBULENCE_FILES):
+        there = _there(case, rel)
+        if there is None:
+            return False
+        if not os.path.lexists(plain_or_gz(os.path.join(case, *rel.split("/")))):
+            continue
+        try:
+            sim, _model = turbulence_in(case, (rel,))
+        except _NotRead:
+            return False
+        if sim != "laminar":
+            return False
+        found = True
+    return found
 
 
 #: Where each fact is read from, for a reading that failed in a way no reader named.

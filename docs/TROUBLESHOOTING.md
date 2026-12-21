@@ -3,7 +3,7 @@
 Start with `courant doctor`: it says which Python and install route it found, whether `courant`
 on your `PATH` is this installation, whether the MCP extra is installed, and the supported
 OpenFOAM versions. `courant doctor ./my_case` adds the fork, version, tier and zone it reads in a
-case. It contacts nothing.
+case. It opens no network connection of its own.
 
 ```bash
 courant doctor
@@ -35,6 +35,7 @@ table below say what to do.
 | `spec confirm` | the inputs could not be read, or an option was refused | Check the specification file, and that `--date` is `YYYY-MM-DD` |
 | `spec lock` | the inputs could not be read, or an option was refused | Check the specification file exists and is JSON |
 | `report` | not an archive or a pack this build reads, or an option was refused | Give it the folder `verify --pack` wrote or the archive `precheck` wrote. A pack or archive whose evidence fails its own check is 5, not 4 |
+| `pack check` | the public key is not 32 bytes of hex, this install has no `cryptography` package, or another courant version made the pack | Give `--public-key` as the signer's 64 hex characters, never a file name. Without `cryptography`, install it into Courant's own environment: `pip install 'cryptography>=42'`. A pack another version made is re-checked with that version, as the line names |
 | `history` | a path does not exist, or the page would be written over a record or report it lists or through a link, or could not be written | Name existing record files or folders, and write `--html` to a new file |
 | `explain` | no entry has this id | Copy the code as the verdict prints it (`residual.not_converged`, `insufficient.no_output`, `VER-5.3`); `courant explain exit` for the exit codes |
 | `mcp` | a start-up refusal: no `--root` where the default would be `/`, the home directory or one that holds it, or the MCP extra is missing | Name the directories the agent may read with `--root DIR`. Install the extra: `pip install 'courant-dev[mcp]'` into Courant's own environment ([MCP](MCP.md)) |

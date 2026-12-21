@@ -356,7 +356,8 @@ def test_hash_seed_does_not_change_the_output():
             " for k in ('b/f:p','a/f:p','c/f:p')];"
             "print(json.dumps(assess(m,{'p':v},Clock(),RunMeta(regime='steady')).as_dict(),sort_keys=True))")
     outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
-                           env={"PYTHONHASHSEED": seed, "PATH": "/usr/bin:/bin"}, cwd=ROOT).stdout
+                           env={"COURANT_TELEMETRY": "0", "PYTHONHASHSEED": seed,
+                                "PATH": "/usr/bin:/bin"}, cwd=ROOT).stdout
             for seed in ("0", "12345")}
     assert len(outs) == 1
 

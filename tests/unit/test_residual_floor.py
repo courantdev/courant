@@ -614,7 +614,15 @@ def test_pitzdailys_own_loose_tolerance_still_loosens(tmp_path):
         text = fh.read()
     v = _verify_sidecar(text, PITZ_RC, tmp_path, "next")
     assert (v.verdict, v.rule) == ("accept", "VER-5.6")
-    assert not [s for s in v.not_assessed if "residualControl" in s]
+    # No sentence that the case's own tolerances were not reached or not evaluated. VER-40's
+    # stop line (`sentences.STOPPED`, under `run.stop_reason`) names residualControl because it
+    # was met; it is the opposite fact and is pinned by its own tests.
+    stop = sentences.STOPPED.split("{", 1)[0]
+    assert not [s for s in v.not_assessed if "residualControl" in s and not s.startswith(stop)]
+    stopped = ("Why the run stopped (log.simpleFoam): its residualControl was met at t = 269 "
+               "('SIMPLE solution converged in 269 iterations'), before its endTime 300; the "
+               "case's own stopping criteria (residualControl) were met.")
+    assert [s for s in v.not_assessed if s.startswith(stop)] == [stopped]
     assert residual_bar(_steady(PITZ_RC), "p", "next") == 1e-2
 
 

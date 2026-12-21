@@ -1,5 +1,5 @@
 """One time limit, enforced by ending a child process (TRD GATE-10 as amended 27 Nov 2026,
-docs/specs/release-1.0.0.md R-IN-1; T-IN-TIMEOUT).
+the 1.0.0 release spec R-IN-1; T-IN-TIMEOUT).
 
 `courant verify` and `courant gate` read each run in a child ended at the limit
 (`courant.verify.limit`): a read that never returns is exit 4 with one line naming the limit, the
@@ -388,3 +388,57 @@ def test_at_the_limit_courant_verify_leaves_no_process(tmp_path):
     assert parent.returncode == 4
     assert kids, "no reading child was seen"
     assert _gone(kids), [p for p in kids if _alive(p)]
+
+
+# ------------------------------------------------------------------ ended from outside
+# GATE-10 as amended 18 Dec 2026 (T-BIG-PARALLEL-READ): RM-45's reading of a 1.6 GB log was ended
+# by a box's memory guard (SIGTERM) and said "the reading process ended without an answer (exit
+# code -15)", an internal error. A child ended by a signal says which, the file and the limit.
+def _note_then_end(path: str, how: str) -> None:
+    """A reader that opens `path` (so the child tells the parent) and then ends: by `how`, a
+    signal's name, or "exit" (no answer sent)."""
+    from courant.case import reads
+
+    with reads.reading(path):
+        Path(path).read_bytes()
+    if how == "exit":
+        os._exit(3)
+    os.kill(os.getpid(), getattr(signal, how))
+    time.sleep(30)
+
+
+@pytest.mark.parametrize("how", ["SIGTERM", "SIGKILL"])
+def test_a_child_ended_from_outside_names_the_signal_the_file_and_the_limit(tmp_path, how):
+    log = tmp_path / "log.chtMultiRegionFoam"
+    log.write_text("Time = 1\n")
+    got = limit.run_limited(_note_then_end, (str(log), how), 60, root=tmp_path)
+    assert isinstance(got, limit.Ended) and isinstance(got, limit.TimedOut)
+    assert (got.signum, got.file, got.seconds) == (getattr(signal, how), log.name, 60.0)
+    said = got.sentence()
+    assert said.startswith(f"reading log.chtMultiRegionFoam was ended by {how} from outside "
+                           "Courant after "), said
+    assert "within the time limit of 60 s, so the run was not judged" in said, said
+    assert "without an answer" not in said and str(tmp_path) not in said
+
+
+def test_a_child_ended_by_its_own_alarm_says_the_limit_and_the_file(tmp_path):
+    log = tmp_path / "log.x"
+    log.write_text("Time = 1\n")
+    got = limit.run_limited(_note_then_end, (str(log), "SIGALRM"), 60, root=tmp_path)
+    assert type(got) is limit.TimedOut and got == limit.TimedOut(60.0, "log.x")
+
+
+def test_a_child_that_exits_without_an_answer_is_an_internal_error_naming_the_file(tmp_path):
+    log = tmp_path / "log.x"
+    log.write_text("Time = 1\n")
+    with pytest.raises(RuntimeError, match=r"without an answer \(exit code 3\) while reading log\.x$"):
+        limit.run_limited(_note_then_end, (str(log), "exit"), 60, root=tmp_path)
+
+
+def test_courant_verify_says_the_signal_in_one_line_and_exits_4(tmp_path, monkeypatch):
+    ended = limit.Ended(600.0, "log.chtMultiRegionFoam", signum=signal.SIGTERM, after=180.0)
+    monkeypatch.setattr(limit, "run_limited", lambda *a, **k: ended)
+    out = CliRunner().invoke(app, ["verify", str(_duct(tmp_path))])
+    assert out.exit_code == 4, out.output
+    assert f"courant verify: {ended.sentence()}" in out.output
+    assert "internal error" not in out.output and "Traceback" not in out.output

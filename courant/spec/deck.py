@@ -23,6 +23,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISREG
 from typing import cast
 
 from courant.case import reads
@@ -66,6 +67,51 @@ def strip_comments(text: str) -> str:
     # entry after them (TST-14's fuzzer found it). Followed by a word character the braces
     # delimit the name, so it is left alone and stays unresolved rather than misread.
     return _BRACED_MACRO.sub(r"$\1", text)
+
+
+def lib_name(token: str) -> str | None:
+    """A `libs` word as the library it names, without its `lib` and `.so` or `.dylib`
+    (dlLibraryTable::fullname): `"libforces.so"` is `forces`; None for a word that is not a
+    library's name. The one implementation: `courant.case.reynolds` reads controlDict's `libs`
+    with it, and the private repository's sandbox scanner imports it."""
+    name = token.strip().strip('"')
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.so|\.dylib)?", name):
+        return None
+    name = re.sub(r"\.(?:so|dylib)$", "", name)
+    return name[3:] if name.startswith("lib") and len(name) > 3 else name
+
+
+def strip_comments_as_read(text: str) -> str:
+    """`//` and `/* */` comments blanked, newlines kept, quoted strings left intact.
+
+    OpenFOAM's tokenizer reads a `//` inside a quoted string as two characters, so a
+    stripper that is not string-aware would hide whatever follows it on the line. `strip_comments`
+    is not string-aware, and stays as it is because the default reads with it; a reading that must
+    be the solver's asks whether the two agree (`courant.case.reynolds._Budget`, TRD VER-47).
+    Moved here from the private repository's sandbox scanner, which imports it, so there is one
+    implementation.
+    """
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append("\n" * text.count("\n", i, j))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def _without_block_comments(text: str) -> str:
@@ -956,14 +1002,29 @@ def parse_value(raw: str, *, text: bool = False, solver: bool = False,
 
 
 # ---------------------------------------------------------------- the reader
-def _read_text(case: Path, rel: str, gunzip: bool = False) -> tuple[str | None, str | None]:
+def _read_text(case: Path, rel: str, gunzip: bool = False, *, raw: bool = False,
+               cannot_tell: bool = False) -> tuple[str | None, str | None]:
     """`rel`'s text, its comments stripped, or (None, why not). With `gunzip`
     (`case.zero_compressed`, `--checks next`, VER-3f) a `.gz` is decompressed as OpenFOAM reads it
-    (`_gunzip`); without it the bytes are read as text, as 0.7.0 read them."""
+    (`_gunzip`); without it the bytes are read as text, as 0.7.0 read them. With `raw` the text is
+    given as written, comments and all (`courant.case.reynolds._Budget`, TRD VER-47).
+
+    Where a directory on the way cannot be searched, Python 3.11's `Path.is_file` raises
+    (`PermissionError`) here, and the caller's handler says it (`read`'s, `as_run.AsRun.read`'s),
+    so the default's document keeps its bytes (GATE-13). With `cannot_tell` (a reader behind `--checks next` alone: VER-40's stop
+    reason, `as_run.control_text`) the path is tested by `reads.kind`, the one test of a case
+    path, and such a file is a gap, "could not be read", never a traceback."""
     p = case / rel
     if not reads.may_read(p):            # MCP-3: asked before it is looked for, so a path outside
         return None, f"{rel} could not be read: outside the allowed roots"  # is refused alike
-    if not p.is_file():
+    if cannot_tell:
+        found = reads.kind(p, S_ISREG)
+        if found is None:
+            exc = reads.unknown(p)
+            return None, f"{rel} could not be read: {reads.reason(exc) if exc else 'not looked at'}"
+    else:
+        found = p.is_file()
+    if not found:
         return None, f"{rel} does not exist"
     try:
         with reads.reading(p):                           # VER-14; MCP-3
@@ -972,7 +1033,7 @@ def _read_text(case: Path, rel: str, gunzip: bool = False) -> tuple[str | None, 
         return None, f"{rel} could not be read: {reads.reason(exc)}"
     except ValueError as exc:                            # cut short, corrupt, past the bound
         return None, f"{rel} could not be read: {exc}"
-    return strip_comments(text), None
+    return (text if raw else strip_comments(text)), None
 
 
 def _gunzip(p: Path) -> str:

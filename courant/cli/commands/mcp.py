@@ -2,7 +2,8 @@
 
     courant mcp --root ~/runs        # stdio; give this command to Claude Code, Cursor, ...
 
-Equivalent to `courant-mcp`. Every tool is read-only and confined to the roots given.
+Equivalent to `courant-mcp`. Every tool is read-only on your cases and confined to the roots given
+(the server records usage counts per call unless usage is off: docs/NETWORK.md).
 
     courant mcp --print-config --root ~/runs                  # Claude Code, Codex and Cursor
     courant mcp --print-config --client codex --root ~/runs   # one of them (MCP-6)
@@ -14,12 +15,14 @@ import json
 import os
 import shlex
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import typer
 
 from courant.cli import exits
-from courant.mcp.server import TIMEOUT_HELP
+from courant.mcp.server import MAX_LOG_READ_LIMIT_HELP, TIMEOUT_HELP
 
 #: MCP-6: the clients `--print-config --client` names, in the order they are printed.
 CLIENTS = ("claude-code", "codex", "cursor")
@@ -99,7 +102,7 @@ def client_config(roots: list[str], client: str | None = None) -> str:
     run = [*pre, *args]
     uvx = _uvx(args)
 
-    head = [("# Courant's MCP server (MCP-6). Every tool is read-only and reads only under the "
+    head = [("# Courant's MCP server (MCP-6). Every tool is read-only on your cases and reads only under the "
              "--root directories."),
             (f"# The command is this installation of courant, by absolute path. To install it "
              f"elsewhere: pip install '{courant.DISTRIBUTION}[mcp]' (PyPI's `courant` is another "
@@ -155,13 +158,36 @@ def _limit(value: float | None) -> float | None:
         raise typer.BadParameter(str(exc)) from None
 
 
+def _read_limit(value: str | None) -> int | None:
+    """`--max-log-read-limit`'s value, held to the one validator of a log read limit
+    (`ingest.log_read_limit`, None at the default): anything else a usage error (64)."""
+    from courant.verify import InputError
+    from courant.verify.ingest import log_read_limit
+
+    try:
+        return log_read_limit(value)
+    except InputError as exc:
+        raise typer.BadParameter(str(exc).replace("--log-read-limit", "--max-log-read-limit")
+                                 ) from None
+
+
 def mcp(
     root: list[str] = typer.Option(None, "--root", help="A directory the agent may read runs from. Repeatable. Default: the current directory, unless that is /, your home directory or a directory that holds it (/Users, /home)."),
     print_config: bool = typer.Option(False, "--print-config", help="Print the client configuration (Claude Code, Codex, Cursor) for this server and exit."),
     client: str = typer.Option(None, "--client", help="With --print-config: one client's configuration (claude-code, codex or cursor). Default: all three."),
     timeout: float = typer.Option(None, "--timeout", callback=_limit, help=TIMEOUT_HELP),
+    max_log_read_limit: str = typer.Option(None, "--max-log-read-limit", metavar="SIZE", callback=_read_limit, help=MAX_LOG_READ_LIMIT_HELP),
 ) -> None:
     """Serve Courant's read-only tools to an AI agent over MCP (stdio)."""
+    start(root, print_config, client, timeout, max_log_read_limit=max_log_read_limit)
+
+
+def start(root: list[str] | None, print_config: bool, client: str | None,
+          timeout: float | None, before: Callable[[Mapping[str, str]], Any] | None = None,
+          max_log_read_limit: int | None = None) -> None:
+    """`courant mcp`'s body: refuse, print the configuration, or `serve` with `before`, the
+    sender hook (`courant/cli/main.py` passes `courant.usage.entry.before_serving`), which
+    `serve` runs after every refusal, before the first message (T-USAGE-MCP-FIX F2)."""
     from courant.mcp.server import NEEDS_EXTRA, candidate_refused, extra_missing, unconfined_default
 
     if client is not None and client not in CLIENTS:
@@ -182,7 +208,10 @@ def mcp(
     if extra_missing():                                     # the optional extra (MCP-10)
         print(f"courant mcp {NEEDS_EXTRA}", file=sys.stderr)
         raise typer.Exit(exits.UNREADABLE)
-    from courant.mcp.server import TIMEOUT, build
+    from courant.mcp.server import TIMEOUT, serve
 
-    build(list(root) if root else ["."],
-          timeout=TIMEOUT if timeout is None else timeout).run("stdio")
+    # The one start of `courant-mcp` and `courant mcp` (T-USAGE-MCP): the sender hook, when
+    # given, then the start-up line, then stdio; a refused start above never reaches it.
+    raised = {} if max_log_read_limit is None else {"max_log_read_limit": max_log_read_limit}
+    serve(list(root) if root else ["."], timeout=TIMEOUT if timeout is None else timeout,
+          before=before, **raised)

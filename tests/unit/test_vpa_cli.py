@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -101,23 +102,44 @@ def test_vpa_cli_3_a_cut_gzip_log_does_not_abort_a_batch(tmp_path):
     assert r.exit_code in (0, 2, 3, 4)
 
 
-def test_vpa_ingest_4_a_log_that_cannot_be_opened_is_an_input_error(tmp_path, monkeypatch):
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0,
+                    reason="a file with no read permission is still read by root")
+def test_vpa_ingest_4_a_log_that_cannot_be_opened_is_an_input_error(tmp_path):
     """VPA-INGEST-4: a log that cannot be opened (PermissionError) is an InputError naming the
-    file, not a traceback."""
+    file, not a traceback. The log is made unreadable on disk (mode 000), so the test holds
+    whichever reader opens it: since T-BIG-PARALLEL-READ that is `ingest.read_log`'s bounded
+    read, not `Path.read_text`, which an earlier version of this test patched (the release
+    review of 1.1.0, export-2)."""
     from courant.verify.ingest import from_log
 
     log = tmp_path / "run.log"
     log.write_text("Time = 1\nEnd\n")
-    real = Path.read_text
+    log.chmod(0)
+    try:
+        with pytest.raises(InputError, match="run.log") as raised:
+            from_log(log)
+        assert "Permission" in str(raised.value), raised.value
+    finally:
+        log.chmod(0o644)
 
-    def denied(self, *a, **k):
-        if self == log:
-            raise PermissionError(13, "Permission denied", str(self))
-        return real(self, *a, **k)
 
-    monkeypatch.setattr(Path, "read_text", denied)
-    with pytest.raises(InputError, match="run.log"):
-        from_log(log)
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="file modes do not deny the superuser, or there are none")
+def test_vpa_ingest_4_a_log_without_read_permission_is_an_input_error(tmp_path):
+    """VPA-INGEST-4: the same, with the denial the file system makes (mode 000), plain and
+    gzipped."""
+    from courant.verify.ingest import from_log
+
+    for name, data in (("run.log", b"Time = 1\nEnd\n"),
+                       ("run.log.gz", gzip.compress(b"Time = 1\nEnd\n"))):
+        log = tmp_path / name
+        log.write_bytes(data)
+        log.chmod(0)
+        try:
+            with pytest.raises(InputError, match=name.replace(".", r"\.")):
+                from_log(log)
+        finally:
+            log.chmod(0o600)
 
 
 def test_vpa_ingest_4_a_sidecar_that_is_not_an_object_is_an_input_error(tmp_path):

@@ -26,7 +26,7 @@ def _log(path: Path) -> Path:
 
 def _courant(*args: str, cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run([COURANT, *args], cwd=cwd, capture_output=True, text=True, timeout=120, check=False,
-                          env={"PATH": "/usr/bin:/bin", "HOME": str(cwd)})
+                          env={"COURANT_TELEMETRY": "0", "PATH": "/usr/bin:/bin", "HOME": str(cwd)})
 
 
 def test_sec070_11_a_run_named_by_two_groups_with_other_specs_is_refused(tmp_path):

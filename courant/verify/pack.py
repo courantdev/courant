@@ -47,6 +47,33 @@ VERDICT, REPORT, MANIFEST = "verdict.json", "report.md", "inputs.manifest"
 
 SPEC = "spec.json"
 
+#: Every file a pack can hold, in the order `write_pack` writes them (the manifest last; its
+#: signature, `packsig.SIG`, is written after it). The one list of the pack's names: `names_of`,
+#: `packsig.own_names`, `packsig.foreign` and `write_pack` read it (review finding p-3).
+PACK_NAMES = (VERDICT, REPORT, SPEC, MANIFEST)
+
+
+def names_of(meta: dict) -> set[str]:
+    """The files a pack whose manifest has this meta holds: every name in `PACK_NAMES` but
+    spec.json, and spec.json when the meta names it (`pack_files` sets `meta["spec"]` exactly
+    when it writes one)."""
+    return {n for n in PACK_NAMES if n != SPEC or meta.get("spec") == SPEC}
+
+
+def written_names(pack_dir: str | Path) -> set[str]:
+    """The files an earlier pack in `pack_dir` wrote, as its manifest there claims them
+    (`names_of`); the empty set where there is no manifest, or one that is a link or cannot be
+    read as a pack's. Only these may be removed or counted as a pack's own (review finding
+    p-1: a file is never removed on the strength of its name alone)."""
+    path = Path(pack_dir) / MANIFEST
+    if path.is_symlink() or not path.is_file():
+        return set()
+    try:
+        _entries, meta = read_manifest(Path(pack_dir))
+    except (ManifestError, OSError):
+        return set()
+    return names_of(meta)
+
 
 def checks_of(verdict_doc: object) -> str:
     """The checks mode a verdict document says it was judged under (`tool.checks`, GATE-13):
@@ -55,6 +82,30 @@ def checks_of(verdict_doc: object) -> str:
     compared, so a claim that is not true of the run still fails the comparison."""
     tool = verdict_doc.get("tool") if isinstance(verdict_doc, dict) else None
     return "next" if isinstance(tool, dict) and tool.get("checks") == "next" else "default"
+
+
+def log_read_limit_of(verdict_doc: object) -> int | None:
+    """The log read limit a verdict document says it was read with (`tool.log_read_limit`,
+    GATE-10 as amended 19 Dec 2026), or None for the default's: the one reading, for a pack's
+    re-check and a record's, which re-derive with it as they do in their checks mode
+    (`checks_of`). Anything but a whole number is handed on as it is, so the re-derivation refuses
+    it (`ingest.log_read_limit`) and the check fails."""
+    tool = verdict_doc.get("tool") if isinstance(verdict_doc, dict) else None
+    return tool.get("log_read_limit") if isinstance(tool, dict) else None
+
+
+def limit_refused(read_limit: object) -> str | None:
+    """Why a pack's or a record's verdict cannot be re-derived with the log read limit it states
+    (`log_read_limit_of`), or None: a stated limit `ingest.log_read_limit` refuses (below the
+    default, not a size: a tampered verdict) fails the check in words, a MISMATCH, not an
+    internal error (T-LOG-LIMIT's review)."""
+    from courant.verify.ingest import InputError, log_read_limit
+
+    try:
+        log_read_limit(cast("str | int | None", read_limit))
+    except InputError as exc:
+        return f"its verdict states a log read limit Courant does not read with: {exc}"
+    return None
 
 
 #: The modes `checks_of` can read back from a verdict: a pack or a record is written only in one.
@@ -104,6 +155,8 @@ def pack_files(verdict: AnyVerdict, target_name: str, case_json_name: str | None
             "error_rates": about.error_rates()}                 # GATE-12
     if log is not None:
         meta["log"] = log
+    if verdict.tool.log_read_limit is not None:         # GATE-10: only then, so others keep bytes
+        meta["log_read_limit"] = verdict.tool.log_read_limit
     if spec_bytes is None and spec_path is not None:
         spec_bytes = Path(spec_path).read_bytes()
     if spec_bytes is not None:
@@ -117,19 +170,37 @@ def pack_files(verdict: AnyVerdict, target_name: str, case_json_name: str | None
 
 def write_pack(verdict: AnyVerdict, out_dir: str | Path, target_name: str,
                case_json_name: str | None = None, *, spec_path: str | Path | None = None,
-               spec_locked_sha256: str | None = None, log: str | None = None) -> Path:
+               spec_locked_sha256: str | None = None, log: str | None = None,
+               sign_key=None) -> Path:
     """Write the pack. A task specification travels inside it, so the pack re-derives on its
     own; its hash is already bound into the verdict's conformance block. So does a named log's
-    place in the case (`log`, `log_in_case`)."""
+    place in the case (`log`, `log_in_case`). With `sign_key` (a key `packsig.load_key` read),
+    `pack.sig` is written last, over the files written in this run (TRD REC-4); a directory that
+    holds anything a pack does not write is refused first (`packsig.refuse_foreign`,
+    SignatureError), before a byte is written; a `spec.json` no earlier pack there wrote is such
+    a thing. A `spec.json` an earlier pack wrote (its manifest names it, `written_names`) that
+    this run does not write is removed, and so is a `pack.sig` this run does not write, so
+    neither describes a pack it does not belong to; a `spec.json` no pack wrote is the user's
+    and is left. Without a key, no other byte changes."""
     files = pack_files(verdict, target_name, case_json_name, spec_path=spec_path,
                        spec_locked_sha256=spec_locked_sha256, log=log)
     out = Path(out_dir)
     if out.is_symlink():                                 # SEC070-5: the pack stays where named
         raise OSError(f"the pack directory {out} is a symbolic link; name the directory itself")
+    from courant.verify.packsig import SIG, refuse_foreign, sign_pack
+
+    if sign_key is not None:
+        refuse_foreign(out)
+    earlier = written_names(out)                 # read before this run's manifest replaces it
     out.mkdir(parents=True, exist_ok=True)
-    for name in (VERDICT, REPORT, SPEC, MANIFEST):
+    for name in PACK_NAMES:
         if name in files:
             _write(out / name, files[name])
+    for stale in sorted(earlier - set(files)) + [SIG]:   # an earlier pack's, never this pack's
+        if stale not in files and ((out / stale).is_symlink() or (out / stale).is_file()):
+            (out / stale).unlink()
+    if sign_key is not None:
+        sign_pack(out, sign_key, names=list(files))
     return out
 
 
@@ -290,15 +361,16 @@ def _difference(listed: list[tuple[str, int, str]], read: list[tuple[str, int, s
     return "its lines are not the verdict's inputs line for line"
 
 
-def _mode_of(pack: Path) -> str:
-    """The checks a pack's verdict says it ran (`checks_of`). A `--checks next` verdict states
-    its coverage (TRD APL-5), so it is re-derived in its own mode. An unreadable verdict is
-    "default"."""
+def _mode_of(pack: Path) -> tuple[str, object]:
+    """The checks a pack's verdict says it ran (`checks_of`), and the log read limit it was read
+    with (`log_read_limit_of`). A `--checks next` verdict states its coverage (TRD APL-5), so it
+    is re-derived in its own mode, and with its own limit. An unreadable verdict is "default",
+    with the default's limit."""
     try:
         doc = json.loads((pack / VERDICT).read_text())
     except (OSError, ValueError):
-        return "default"
-    return checks_of(doc)
+        return "default", None
+    return checks_of(doc), log_read_limit_of(doc)
 
 
 def check_pack(pack_dir: str | Path, root: str | Path, *,
@@ -403,15 +475,20 @@ def check_pack(pack_dir: str | Path, root: str | Path, *,
                            f"{', '.join(extra[:3])}{more} there, which this log pack's verdict "
                            "did not; a case directory is re-verified from its own pack "
                            "(courant verify CASE --pack DIR)")
-    mode = _mode_of(pack)
+    mode, read_limit = _mode_of(pack)
+    if meta.get("log_read_limit") != read_limit:        # GATE-10: the manifest names the verdict's
+        return False, ("the manifest's log read limit is not the one its verdict was read with: "
+                       f"{meta.get('log_read_limit')!r} and {read_limit!r}")
+    if (refused := limit_refused(read_limit)) is not None:
+        return False, refused
     if case_dir:
         verdict = verify_path(root, spec=spec, spec_locked_sha256=locked, checks=mode,
-                              log=None if log is None else root / log)
+                              log=None if log is None else root / log, log_read_limit=read_limit)
         what, scope = f"the case directory {root}", [] if log is None else [f"its log {log}"]
     else:
         cj = root / sidecar if sidecar else None
         verdict = verify_path(root / cast(str, target), cj, spec=spec, spec_locked_sha256=locked,
-                              checks=mode)
+                              checks=mode, log_read_limit=read_limit)
         what = f"{target} under {root}"
         scope = [f"a log with its sidecar {sidecar}" if sidecar else "a log, no sidecar"]
     scope.append("no specification" if carried is None else (

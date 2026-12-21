@@ -1,4 +1,5 @@
-"""Local CLI state — ``~/.courant/``.
+"""Local CLI state — ``~/.courant/``: the previous product's layout, kept for its tests. No 1.0
+command reads it; there is no Courant account, API token or upload queue (docs/NETWORK.md).
 
     config.toml        user settings, hand-editable
     credentials.json   the API token, mode 0600

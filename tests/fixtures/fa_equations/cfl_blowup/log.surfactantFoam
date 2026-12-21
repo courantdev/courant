@@ -1,0 +1,68 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2406                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _be01ca78-20240625 OPENFOAM=2406 version=2406
+Arch   : "LSB;label=32;scalar=64"
+Exec   : surfactantFoam
+Date   : Dec 18 2026
+Time   : 16:18:13
+Host   :
+PID    : 501
+I/O    : uncollated
+Case   :
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+Create finite-area mesh
+Reading field Cs
+Reading transportProperties
+
+Reading diffusivity D
+
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0
+
+Starting time loop
+
+Time = 1
+DILUPBiCG:  Solving for Cs, Initial residual = 1, Final residual = 8.27411e-07, No Iterations 21
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0.00475662
+ExecutionTime = 0.03 s  ClockTime = 0 s
+
+Time = 2
+DILUPBiCG:  Solving for Cs, Initial residual = 0.260819, Final residual = 2.47862e-07, No Iterations 18
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0.00942205
+ExecutionTime = 0.04 s  ClockTime = 0 s
+
+Time = 3
+DILUPBiCG:  Solving for Cs, Initial residual = 0.21101, Final residual = 6.84772e-07, No Iterations 15
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0.0138723
+ExecutionTime = 0.04 s  ClockTime = 0 s
+
+Time = 4
+DILUPBiCG:  Solving for Cs, Initial residual = 0.195478, Final residual = 5.26197e-07, No Iterations 14
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0.017896
+ExecutionTime = 0.05 s  ClockTime = 0 s
+
+Time = 5
+DILUPBiCG:  Solving for Cs, Initial residual = 0.19656, Final residual = 4.98956e-07, No Iterations 13
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0.0212839
+ExecutionTime = 0.06 s  ClockTime = 0 s
+
+Time = 6
+DILUPBiCG:  Solving for Cs, Initial residual = 0.20556, Final residual = 2.51746e-07, No Iterations 13
+Total mass of surfactant: sum((Cs*S)) [1 0 0 0 0 0 0] 0.0239114
+ExecutionTime = 0.06 s  ClockTime = 0 s
+
+End
+

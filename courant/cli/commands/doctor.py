@@ -6,22 +6,22 @@ the shipped table was refused, why: every accept is then withheld). Given a case
 version the gate reads there, read as `courant verify` reads it (in its child process, under its
 one time limit, GATE-10), D3's tier and the zone. Rows that do not concern the gate are not shown.
 
-It contacts nothing, with one exception the user asks for by name: `--models` reads
-OpenRouter's public model listing (no key) and names the host before it does
-(docs/NETWORK.md). The previous product's cloud account commands (`login`, `logout`,
-`whoami`) and doctor's probe of its API are gone: there is no Courant service to reach.
+It contacts nothing itself; only `--models`, which the user asks for by name, reads OpenRouter's
+public model listing (no key) and names the host before it does (docs/NETWORK.md). Its network
+row also reads whether usage counts are on, as `courant usage status` says it, and creates
+nothing. The previous product's cloud account commands (`login`, `logout`,
+`whoami`) and doctor's probe of its API are gone: there is no Courant account or API to sign in
+to; the one Courant service is the usage endpoint, which doctor does not contact.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
 import sys
 import sysconfig
 from collections.abc import Mapping, Sequence
-from itertools import pairwise
 from pathlib import Path
 
 import typer
@@ -31,6 +31,9 @@ from rich.table import Table
 
 from courant import DISTRIBUTION, __version__
 from courant.cli import exits
+from courant.install_route import editable_url, under
+from courant.install_route import inputs as route_inputs
+from courant.install_route import route as fine_route
 from courant.verify import limit
 
 console = Console()
@@ -59,7 +62,8 @@ def doctor(
     case: str = typer.Argument(
         None, show_default=False,
         help="a case directory or a solver log: also say the fork and version the gate reads "
-             "there, its tier and its zone (read as courant verify reads it; nothing is written)"),
+             "there, its tier and its zone (read as courant verify reads it; the command itself "
+             "writes nothing)"),
     checks: str = typer.Option(
         None, "--checks", show_default=False,
         help="with CASE: read it under these checks, as on courant verify ('default', the "
@@ -87,8 +91,8 @@ def doctor(
 ) -> None:
     """Check what Courant needs on this machine (Python, PATH, the install route, the MCP extra,
     the supported OpenFOAM versions) and, given a case, the version, tier and zone the gate reads
-    there. The first thing to run when something is off. Contacts nothing; only --models contacts
-    OpenRouter."""
+    there. The first thing to run when something is off. Contacts nothing itself; only --models
+    contacts OpenRouter."""
     if bundle:
         from courant.verify import support
         from courant.verify.schema import canonical_json
@@ -100,7 +104,7 @@ def doctor(
             # One line on stderr, never wrapped (VER-10: every exit 4 prints one reason line).
             print(f"courant doctor: {exc}", file=sys.stderr)
             raise typer.Exit(exits.UNREADABLE) from exc
-        console.print(f"support bundle written: {out} (nothing was sent)", markup=False)
+        console.print(f"support bundle written: {out} (not sent; Courant never sends a bundle)", markup=False)
         return
     if models:
         _show_models()
@@ -163,9 +167,7 @@ def _print(rows: Sequence[Row]) -> None:
 def installation_rows() -> list[Row]:
     """The rows that describe this installation, in their order."""
     frozen = bool(getattr(sys, "frozen", False))
-    route, route_ok, route_detail = install_route(
-        frozen=frozen, prefix=sys.prefix, base_prefix=sys.base_prefix,
-        direct_url=_direct_url(), env=os.environ)
+    route, route_ok, route_detail = install_route(**route_inputs())
     return [
         ("version", True, __version__),
         ("python", *python_row(requires_python(), tuple(sys.version_info[:3]), frozen=frozen,
@@ -177,8 +179,20 @@ def installation_rows() -> list[Row]:
         _foamlib_row(),
         _model_row(),
         # Said, because "does it phone home" is the question a security review asks first.
-        ("network", True, "doctor contacted nothing; which commands do: docs/NETWORK.md"),
+        ("network", True, _network_detail()),
     ]
+
+
+def _network_detail() -> str:
+    """The network row: doctor itself contacts nothing, and whether usage counts are on, in the words
+    `courant usage status` prints, from the same function (`_describe` of `record.decide`).
+    `decide` without `look` creates nothing and reads no more than the recorder would."""
+    from courant.cli.commands.usage import _describe
+    from courant.usage import record
+
+    return (f"doctor itself contacted nothing; usage counts: "
+            f"{_describe(record.decide(os.environ))}; the usage sender and the commands that "
+            "contact something: docs/NETWORK.md")
 
 
 def requires_python() -> str | None:
@@ -241,7 +255,7 @@ def _user_install() -> bool:
         root = str(metadata.distribution(DISTRIBUTION).locate_file(""))
     except metadata.PackageNotFoundError:
         return False
-    return _under(root, site.getusersitepackages())
+    return under(root, site.getusersitepackages())
 
 
 def own_scripts(frozen: bool, *, in_venv: bool | None = None,
@@ -279,50 +293,28 @@ def path_row(found: str | None, own: Sequence[str], *, route: str) -> tuple[bool
     return None, f"PATH finds {found} first; this installation's courant is in {here}"
 
 
-def _direct_url() -> str | None:
-    """The distribution's `direct_url.json` (PEP 610), which says an editable install."""
-    from importlib import metadata
-
-    try:
-        return metadata.distribution(DISTRIBUTION).read_text("direct_url.json")
-    except metadata.PackageNotFoundError:
-        return None
-
-
-def _under(prefix: str, root: str | None) -> bool:
-    if not root:
-        return False
-    root = os.path.abspath(os.path.expanduser(root))
-    try:
-        return os.path.commonpath([os.path.abspath(prefix), root]) == root
-    except ValueError:                                  # different drives
-        return False
-
-
-def _follows(parts: Sequence[str], first: str, seconds: tuple[str, ...]) -> bool:
-    return any(a == first and b in seconds for a, b in pairwise(parts))
+#: Doctor's five words for the fine routes `courant.install_route.route` tells apart (GATE-19).
+DOCTOR_WORD = {"installer": "installer", "binary": "installer", "uvx": "uv", "uv-tool": "uv",
+               "pipx": "pipx", "pip": "pip", "source": "source"}
 
 
 def install_route(*, frozen: bool, prefix: str, base_prefix: str, direct_url: str | None,
-                  env: Mapping[str, str]) -> tuple[str, bool | None, str]:
+                  env: Mapping[str, str], marker: str | None = None,
+                  ) -> tuple[str, bool | None, str]:
     """Which of the routes the installer lists (`ROUTES`) put Courant here, read from this
-    process: (route, mark, detail). The route is `installer`, `source`, `pipx`, `uv` or `pip`."""
-    if frozen:
+    process: (route, mark, detail). The route is `installer`, `source`, `pipx`, `uv` or `pip`:
+    `courant.install_route.route`'s answer, mapped to doctor's words (`DOCTOR_WORD`)."""
+    word = DOCTOR_WORD[fine_route(frozen=frozen, marker=marker, prefix=prefix,
+                                  base_prefix=base_prefix, direct_url=direct_url, env=env)]
+    if word == "installer":
         return "installer", True, "the installer's single-file binary; courant update replaces it"
-    try:
-        url = json.loads(direct_url) if direct_url else {}
-    except ValueError:
-        url = {}
-    if isinstance(url, dict) and isinstance(url.get("dir_info"), dict) \
-            and url["dir_info"].get("editable"):
+    if word == "source":
+        url = editable_url(direct_url) or {}
         return "source", True, (f"a source checkout, installed editable into {prefix} "
                                 f"(from {url.get('url', 'a local directory')})")
-    parts = Path(prefix).parts
-    pipx_home = env.get("PIPX_HOME")
-    if _follows(parts, "pipx", ("venvs",)) or \
-            _under(prefix, os.path.join(pipx_home, "venvs") if pipx_home else None):
+    if word == "pipx":
         return "pipx", True, f"pipx, in {prefix}; pipx upgrade {DISTRIBUTION} updates it"
-    if _follows(parts, "uv", ("tools", "archive-v0")) or _under(prefix, env.get("UV_TOOL_DIR")):
+    if word == "uv":
         return "uv", True, f"uv, in {prefix}"
     if os.path.realpath(prefix) != os.path.realpath(base_prefix):
         return "pip", True, f"pip, in the virtual environment {prefix}"

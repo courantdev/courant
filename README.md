@@ -18,13 +18,15 @@ With Python 3.11 or 3.12, pipx, uvx and pip work too
 ([every route](https://github.com/courantdev/courant/blob/main/docs/INSTALL.md)).
 
 <!-- measured:begin -->
-Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2406 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
+Accepts are given on the OpenFOAM versions Courant's error rates were measured on: **OpenFOAM v2312 (ESI) and OpenFOAM v2406 (ESI) and OpenFOAM v2412 (ESI) and OpenFOAM v2506 (ESI) and OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**. On every other fork and version it reads, an accept is withheld (`insufficient`).
 <!-- measured:end -->
 ([Supported versions](https://github.com/courantdev/courant/blob/main/docs/VERSIONS.md))
 
 What it does not do: it does not judge another solver's output, quantify discretisation error
 from a single mesh, compare a result with an experiment, or accept a run on an OpenFOAM version
-it reads and has not measured, nor one whose version it cannot read. It needs no account and sends nothing.
+it reads and has not measured, nor one whose version it cannot read. It needs no account. It
+sends usage counts by default, never a file, a path or a value; what each event holds, and how to
+turn them off (`COURANT_TELEMETRY=0`): [NETWORK.md](https://github.com/courantdev/courant/blob/main/docs/NETWORK.md).
 
 **[courant.dev](https://courant.dev)** &middot;
 [Documentation](#documentation) &middot;
@@ -102,9 +104,9 @@ with no network), what each needs on the machine, and the four binaries a releas
 [Install](https://github.com/courantdev/courant/blob/main/docs/INSTALL.md). Windows is not
 tested.
 
-## Try it offline
+## Try it
 
-These run on the real OpenFOAM runs that ship inside the package, with no network:
+These run on this machine, on the real OpenFOAM runs that ship inside the package:
 
 ```bash
 courant demo                     # four real runs and an HTML report
@@ -257,9 +259,9 @@ It also lives in this repository as
 pinned to a release by its tag and by `courant-version` (whose default there is `latest`):
 
 ```yaml
-- uses: courantdev/courant/.github/actions/courant-gate@v1.0.1
+- uses: courantdev/courant/.github/actions/courant-gate@v1.1.0
   with:
-    courant-version: 1.0.1
+    courant-version: 1.1.0
     paths: runs/*.log.gz
     spec: task/spec.json
     spec-sha256: ${{ vars.TASK_SPEC_SHA256 }}
@@ -273,18 +275,18 @@ run, which any CI system shows. Inputs, outputs and pinning by commit: [the Acti
 | Command | What it does |
 |---|---|
 | `courant verify <case or log>` | `accept`, `reject` or `insufficient` (exit 0, 2 or 3; `courant.verdict/2`), with the basis it was judged on and what was not checked. `--spec` with `--spec-sha256` checks every value a task specification names against the case. `--html`, `--report md`, `--json`, `--pack` and `--check-pack` (an evidence pack anyone can re-derive), `--batch` with `--junit`, `--record`, `--about` |
-| `courant spec init / hash / check / lock / confirm / extract` | Draft a task specification from a reference case, lock it by hash, and check a case against it before or after its run. `extract` (a model drafting a specification from the task's text) exits 4 and contacts nothing until a model is measured for extraction |
+| `courant spec init / hash / check / lock / confirm / extract` | Draft a task specification from a reference case, lock it by hash, and check a case against it before or after its run. `extract` (a model drafting a specification from the task's text) exits 4 and opens no network connection of its own until a model is measured for extraction |
 | `courant gate` | The CI check, and the [GitHub Action](https://github.com/courantdev/courant/tree/main/.github/actions/courant-gate): verify the runs a repository names, one summary row per run, one evidence pack per run |
 | `courant preflight <case>` | A broken setup, caught before the solver spends anything |
 | `courant convergence <case>` | Where the monitored answer stopped changing, and the iterations, wall clock and core-hours after it |
 | `courant watch <case>` | A read-only live advisory while the solver runs, with `--exit-on-fail` for job scripts |
 | `courant audit <dir>` | What a folder of runs cost, and how much of it bought nothing |
-| `courant precheck <dir>` | One offline archive of a folder's evidence packs and a summary, to send instead of the cases: no log, deck, mesh or field file unless `--include-logs`, run names replaced with `--redact-paths`. `--check` verifies an archive you received |
-| `courant test run --judge …` | The Courant Test: score a judge on real OpenFOAM runs. A model judge (`llm:`) stops with exit 3 and contacts nothing until that model is measured for judging (see NETWORK.md) |
+| `courant precheck <dir>` | One archive of a folder's evidence packs and a summary, to send instead of the cases: no log, deck, mesh or field file unless `--include-logs`, run names replaced with `--redact-paths`. `--check` verifies an archive you received |
+| `courant test run --judge …` | The Courant Test: score a judge on real OpenFOAM runs. A model judge (`llm:`) stops with exit 3, with no network connection of its own, until that model is measured for judging (see NETWORK.md) |
 | `courant mcp` | The same tools for any AI agent over MCP, read-only and confined to the directories named; `score_agent_output` tells an agent, before it reports, whether its run is a silent error |
 | `courant report <pack or archive>` | The Verification Report of checked evidence: one HTML file and its Markdown |
 | `courant explain <code>` | What a code in a verdict means, what to change and what is not checked; `courant explain exit` for every exit code |
-| `courant history` | The verdicts recorded with `--record`, and one static page that links them. Local files only |
+| `courant history` | The verdicts recorded with `--record`, and one static page that links them. Reads local files only |
 | `courant doctor [case]` | What Courant needs on this machine (Python, `PATH`, the install route, the MCP extra, the supported versions) and, given a case, the version, tier and zone it reads there; a support bundle you send yourself |
 | `courant update`, `courant version` | A signed update of the binary; the version |
 
@@ -313,15 +315,21 @@ Start with the [Quickstart](https://github.com/courantdev/courant/blob/main/docs
 
 ## Configuration and the network
 
-Courant has no account, no telemetry and no service of its own, and needs no configuration to
-verify a run. What it reads when it is there:
+Courant has no account and needs no configuration to verify a run. From 1.1.0 it sends usage
+counts (what each event holds is listed in NETWORK.md; never a file, a path or a value) to
+usage.courant.dev by default, after a one-line notice; `COURANT_TELEMETRY=0`,
+`DO_NOT_TRACK=1` or `courant usage off` turns them off, and `courant usage show` prints what
+would be sent ([NETWORK.md](https://github.com/courantdev/courant/blob/main/docs/NETWORK.md)).
+What it reads when it is there:
 
 | Setting | What it does |
 |---|---|
 | `courant.toml` | For `courant gate` and `courant verify --batch`: `fail-on`, `pack-store`, `courant-version`, and `[[run]]` tables of `paths`, `outputs`, `spec` and `spec-sha256`. An unknown key is an error that names it |
 | `COURANT_GATE_*` | Every `courant gate` option but `--jobs`, `--cache` and `--debug` as an environment variable; the Action sets them from its inputs |
-| `COURANT_CACHE_DIR` | Where `courant verify --batch` and `courant gate --cache` keep the verdict cache (else `$XDG_CACHE_HOME/courant/verdicts`, else `~/.cache/courant/verdicts`); for `--batch`, off by default where `CI` is set; for `courant gate`, off unless `--cache` |
+| `COURANT_CACHE_DIR` | Where `courant verify --batch` and `courant gate --cache` keep the verdict cache (else `$XDG_CACHE_HOME/courant/verdicts` where that variable is an absolute path, else `~/.cache/courant/verdicts`; a relative `XDG_CACHE_HOME` is ignored, as the XDG Base Directory spec says); for `--batch`, off by default where `CI` is set; for `courant gate`, off unless `--cache` |
 | `COURANT_DEBUG=1` | Print the traceback of an internal error, as `--debug` does |
+| `COURANT_TELEMETRY=0` | Usage counts off (also `false`, `off` or `no`); `courant usage off` keeps the choice in a file instead |
+| `DO_NOT_TRACK=1` | Usage counts off, as `COURANT_TELEMETRY=0` does |
 | `COURANT_REQUIRE_SIGNATURE=1` | On Linux, the installer refuses a binary whose signature it cannot check (on macOS it refuses without it) |
 | `COURANT_REQUIRE_SIGNATURE=0` | On macOS, where the installer cannot check the signature, it installs after the checksum alone and says so (without it, it refuses) |
 | `COURANT_SKIP_VERIFY=1` | On a machine with neither `sha256sum` nor `shasum`, the installer installs the binary without comparing its SHA-256 (without it, it refuses) |
@@ -339,7 +347,8 @@ paths = ["runs/*.log.gz"]
 
 The checks never use the network. A command contacts something only when that is its purpose
 and you ran it, and it names the host first: `courant update` (github.com), `courant doctor
---models`, and a language model you name
+--models`, and a language model you name; with usage on, the usage sender, a separate process
+the first-run notice names, contacts usage.courant.dev
 ([NETWORK.md](https://github.com/courantdev/courant/blob/main/docs/NETWORK.md)).
 
 ## From Python
