@@ -3,6 +3,29 @@
 Each release's full notes are published with the release, at
 https://github.com/courantdev/courant/releases.
 
+## 1.1.0
+
+- **Three more OpenFOAM versions are measured, OpenFOAM v2312 (ESI), OpenFOAM v2412 (ESI) and
+  OpenFOAM v2506 (ESI)**, beside v2406, v2512 and v2606. An accept is given on these six and on no
+  other version ([docs/VERSIONS.md](docs/VERSIONS.md)).
+- **Usage counts are sent by default, after a one-line notice.** They hold the command, the option
+  names, the exit code and the like, never a file, a path or a value
+  ([docs/NETWORK.md](docs/NETWORK.md)). Off: `COURANT_TELEMETRY=0`, `DO_NOT_TRACK=1`, `courant
+  usage off`, or `usage: false` in the GitHub Action. 1.0.0 and 1.0.1 sent none.
+- **Signed evidence packs.** `courant verify --pack DIR --sign-key KEY` signs a pack, and `courant
+  pack check` verifies the signature and re-derives the verdict. Both need the `cryptography`
+  package.
+- **More runs are read by default**: coupled multi-region energy solves, steady solvers with one
+  linear equation, solvers that name their steps differently, the fields a solver's own library
+  solves, prescribed flows and finite-area solvers.
+- **Verdicts say more of why** a run is `insufficient` or rejected.
+- **A solver log is read up to 512 MiB.** A longer one is `insufficient`, with the code
+  `insufficient.log_over_limit`. `--log-read-limit` reads more.
+- **A grid-convergence study** over a mesh family, as a Python API. `courant verify` does not call
+  it.
+
+No existing exit code, verdict name, finding id or report name changes its meaning.
+
 ## 1.0.1
 
 - **Two more OpenFOAM versions are measured, OpenFOAM v2512 (ESI) and OpenFOAM v2606 (ESI)**, so
